@@ -35,7 +35,7 @@ public class XenoView : UIViewController
         
         _componentEngine.SetDensity(scalFactor);
         
-        int rootPageId = Compose.Column(_componentEngine, gap: 20f,
+        int rootPageId = Compose.Column(_componentEngine, 20f, 40f, 0f,
             Compose.Box(_componentEngine, width: 200f, height: 50f, backgroundColor: 0xFFFF0000), // Red header box
             Compose.Row(_componentEngine, gap: 10f,
                 Compose.Box(_componentEngine, width: 90f, height: 90f, backgroundColor: 0xFF00FF00), // Green box left

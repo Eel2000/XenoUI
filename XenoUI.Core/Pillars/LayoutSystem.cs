@@ -27,16 +27,19 @@ public class LayoutSystem
                 Measure(childId, cacheMemory);
                 
                 ref var childCache = ref cacheMemory.LayoutCache.Get(childId);
+                ref var childStyle = ref cacheMemory.Styles.Get(childId);
+                float childOuterWidth = childCache.DesiredWidth + childStyle.MarginLeft + childStyle.MarginRight;
+                float childOuterHeight = childCache.DesiredHeight + childStyle.MarginTop + childStyle.MarginBottom;
                 
                 if(style.LayoutDirection == LayoutDirection.Horizontal)
                 {
-                    accumulatedWidth += childCache.DesiredWidth;
-                    accumulatedHeight = Math.Max(accumulatedHeight, childCache.DesiredHeight);
+                    accumulatedWidth += childOuterWidth;
+                    accumulatedHeight = Math.Max(accumulatedHeight, childOuterHeight);
                 }
                 else // LayoutDirection.Vertical
                 {
-                    accumulatedWidth = Math.Max(accumulatedWidth, childCache.DesiredWidth);
-                    accumulatedHeight += childCache.DesiredHeight;
+                    accumulatedWidth = Math.Max(accumulatedWidth, childOuterWidth);
+                    accumulatedHeight += childOuterHeight;
                 }
             }
 
@@ -49,6 +52,9 @@ public class LayoutSystem
                     accumulatedHeight += totalGap;
             }
         }
+
+        accumulatedWidth += style.PaddingLeft + style.PaddingRight;
+        accumulatedHeight += style.PaddingTop + style.PaddingBottom;
         
         // Finalize DesiredSize: Explicit style takes priority over wrapping auto-content
         ref var cache = ref cacheMemory.LayoutCache.Get(id);
@@ -73,21 +79,25 @@ public class LayoutSystem
         if (children == null || children.Count == 0) return;
 
         ref var style = ref cacheMemory.Styles.Get(id);
-        float currentX = x;
-        float currentY = y;
+        float currentX = x + style.PaddingLeft;
+        float currentY = y + style.PaddingTop;
 
         foreach (int childId in children)
         {
             ref var childCache = ref cacheMemory.LayoutCache.Get(childId);
+            ref var childStyle = ref cacheMemory.Styles.Get(childId);
+
+            float childX = currentX + childStyle.MarginLeft;
+            float childY = currentY + childStyle.MarginTop;
 
             // Cascade down the rendering bounds hierarchy
-            ArrangeEntity(childId, currentX, currentY, childCache.DesiredWidth, childCache.DesiredHeight, cacheMemory);
+            ArrangeEntity(childId, childX, childY, childCache.DesiredWidth, childCache.DesiredHeight, cacheMemory);
 
             // Shift placement pens based on axis orientations
             if (style.LayoutDirection == LayoutDirection.Horizontal)
-                currentX += childCache.DesiredWidth + style.Gap;
+                currentX += childStyle.MarginLeft + childCache.DesiredWidth + childStyle.MarginRight + style.Gap;
             else
-                currentY += childCache.DesiredHeight + style.Gap;
+                currentY += childStyle.MarginTop + childCache.DesiredHeight + childStyle.MarginBottom + style.Gap;
         }
     }
     
