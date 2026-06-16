@@ -18,7 +18,8 @@ public static class Compose
     private static int CreateBase(XenoEngine engine, LayoutDirection type)
     {
         var style = new StyleComponent { LayoutDirection = type };
-        var visual = new VisualComponent{ Color = 0xFF000000, CornerRadius = 0 };
+        // Containers are structural by default; keep them visually transparent.
+        var visual = new VisualComponent{ Color = 0x00000000, CornerRadius = 0 };
 
         return engine.CreateEntity(style, visual);
     }

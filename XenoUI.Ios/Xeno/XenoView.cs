@@ -1,3 +1,4 @@
+using SkiaSharp;
 using SkiaSharp.Views.iOS;
 using XenoUI.Core.Compisitor;
 using XenoUI.Core.Pillars;
@@ -28,6 +29,7 @@ public class XenoView : UIViewController
         base.ViewDidLoad();
         
         _componentEngine = new();
+        _componentEngine.ShowDebugBounds = true;
         
         var scalFactor = (float)UIScreen.MainScreen.Scale;
         
@@ -52,10 +54,14 @@ public class XenoView : UIViewController
         // 6. Extract the backing surface physical pixel dimensions
         float physicalWidth = e.Info.Width;
         float physicalHeight = e.Info.Height;
+        
+        var canvas = e.Surface.Canvas;
+        
+        canvas.Clear(SKColors.White); // Clear the canvas with a white background before rendering
 
         // 7. Fire the Engine Heartbeat! 
         // Skia canvas, physical sizes, and the compiled page ID are pushed downstream
-        _componentEngine.Refresh(e.Surface.Canvas, physicalWidth, physicalHeight, _rootPageEntityId);
+        _componentEngine.Refresh(canvas, physicalWidth, physicalHeight, _rootPageEntityId);
     }
     
     protected override void Dispose(bool disposing)
