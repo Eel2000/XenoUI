@@ -1,3 +1,7 @@
+using SkiaSharp;
+using XenoUI.Core.Compisitor;
+using XenoUI.Core.Components.Enums;
+using XenoUI.Core.Components.Primary;
 using XenoUI.Core.Doddb;
 
 namespace XenoUI.Core.Pillars;
@@ -6,10 +10,286 @@ public class XenoEngine
 {
     public readonly XenoUICacheMemory XenoUICacheMemory;
     public readonly LayoutSystem LayoutSystem;
-    
+    public readonly RenderSystem RenderSystem;
+
+    private float _lastLogicalWidth;
+    private float _lastLogicalHeight;
+
+    public float ScreenDensity { get; private set; } = 1.0f;
+    public bool ShowDebugBounds { get; set; }
+
     public XenoEngine()
     {
         XenoUICacheMemory = new XenoUICacheMemory();
         LayoutSystem = new LayoutSystem();
+        RenderSystem = new RenderSystem();
+    }
+
+    /// <summary>
+    /// Sets the screen density factor used for dp-to-pixel conversion.
+    /// </summary>
+    /// <param name="density"></param>
+    public void SetDensity(float density)
+    {
+        ScreenDensity = density;
+    }
+
+    /// <summary>
+    /// Creates a button with the specified dimensions and background color, and registers it within the system for use in the UI layout.
+    /// </summary>
+    /// <param name="style"></param>
+    /// <param name="visual"></param>
+    /// <returns></returns>
+    public int CreateEntity(StyleComponent style, VisualComponent visual)
+    {
+        // we use the styles id as the main index for all it corresponding neighboring components,
+        // so we push the style component first to get its id, then we push the visual component using the same id.
+        var id = XenoUICacheMemory.CreateEntity(style, visual);
+
+        return id;
+    }
+
+    /// <summary>
+    /// Establishes a parent-child relationship in the layout tree.
+    /// </summary>
+    public void AddChild(int parentId, int childId)
+    {
+        // CRITICAL SYNC STEP: Tell the layout system how these entities nest together
+        LayoutSystem.AddChild(parentId, childId, XenoUICacheMemory);
+
+        // Track parent linkage for dirty propagation
+        ref var childState = ref XenoUICacheMemory.EntityStates.Get(childId);
+        childState.ParentId = parentId;
+        MarkDirty(parentId, LayoutDirtyFlags.Children | LayoutDirtyFlags.Measure | LayoutDirtyFlags.Arrange);
+    }
+
+    // ─── Dirty Tracking ────────────────────────────────────────────
+
+    /// <summary>
+    /// Marks an entity dirty and propagates layout-affecting flags up the parent chain.
+    /// Visual-only flags stay local — they don't affect ancestor layout.
+    /// </summary>
+    public void MarkDirty(int id, LayoutDirtyFlags flags)
+    {
+        ref var state = ref XenoUICacheMemory.EntityStates.Get(id);
+        state.Dirty |= flags;
+
+        // Visual-only changes don't affect parent sizes/positions
+        var propagateFlags = flags & ~LayoutDirtyFlags.Visual;
+        if (propagateFlags == LayoutDirtyFlags.None) return;
+
+        int parentId = state.ParentId;
+        while (parentId >= 0)
+        {
+            ref var parentState = ref XenoUICacheMemory.EntityStates.Get(parentId);
+            parentState.Dirty |= propagateFlags;
+            parentId = parentState.ParentId;
+        }
+    }
+
+    // ─── Style Mutation ────────────────────────────────────────────
+
+    /// <summary>Returns a direct ref into the slab for advanced callers.</summary>
+    public ref StyleComponent GetStyle(int id) => ref XenoUICacheMemory.Styles.Get(id);
+
+    /// <summary>Full style replacement — marks full layout dirty.</summary>
+    public void SetStyle(int id, StyleComponent style)
+    {
+        XenoUICacheMemory.Styles.Get(id) = style;
+        MarkDirty(id, LayoutDirtyFlags.Measure | LayoutDirtyFlags.Arrange);
+    }
+
+    public void SetSize(int id, float width, float height)
+    {
+        ref var style = ref XenoUICacheMemory.Styles.Get(id);
+        style.Width = width;
+        style.Height = height;
+        MarkDirty(id, LayoutDirtyFlags.Measure | LayoutDirtyFlags.Arrange);
+    }
+
+    public void SetSpacing(int id, Spacing padding, Spacing margin)
+    {
+        ref var style = ref XenoUICacheMemory.Styles.Get(id);
+        style.PaddingLeft = padding.Left;   style.PaddingTop = padding.Top;
+        style.PaddingRight = padding.Right; style.PaddingBottom = padding.Bottom;
+        style.MarginLeft = margin.Left;     style.MarginTop = margin.Top;
+        style.MarginRight = margin.Right;   style.MarginBottom = margin.Bottom;
+        MarkDirty(id, LayoutDirtyFlags.Measure | LayoutDirtyFlags.Arrange);
+    }
+
+    public void SetGap(int id, float gap)
+    {
+        ref var style = ref XenoUICacheMemory.Styles.Get(id);
+        style.Gap = gap;
+        MarkDirty(id, LayoutDirtyFlags.Measure | LayoutDirtyFlags.Arrange);
+    }
+
+    public void SetLayoutDirection(int id, LayoutDirection dir)
+    {
+        ref var style = ref XenoUICacheMemory.Styles.Get(id);
+        style.LayoutDirection = dir;
+        MarkDirty(id, LayoutDirtyFlags.Measure | LayoutDirtyFlags.Arrange);
+    }
+
+    // ─── Visual Mutation ───────────────────────────────────────────
+
+    /// <summary>Returns a direct ref into the slab for advanced callers.</summary>
+    public ref VisualComponent GetVisual(int id) => ref XenoUICacheMemory.Visuals.Get(id);
+
+    public void SetVisual(int id, VisualComponent visual)
+    {
+        XenoUICacheMemory.Visuals.Get(id) = visual;
+        MarkDirty(id, LayoutDirtyFlags.Visual);
+    }
+
+    /// <summary>Color-only change — skips layout entirely on next frame.</summary>
+    public void SetColor(int id, uint color)
+    {
+        ref var visual = ref XenoUICacheMemory.Visuals.Get(id);
+        visual.Color = color;
+        MarkDirty(id, LayoutDirtyFlags.Visual);
+    }
+
+    // ─── Hierarchy Mutation ────────────────────────────────────────
+
+    public void RemoveChild(int parentId, int childId)
+    {
+        if (XenoUICacheMemory.ChildrenMap.TryGetValue(parentId, out var list))
+            list.Remove(childId);
+
+        ref var childState = ref XenoUICacheMemory.EntityStates.Get(childId);
+        childState.ParentId = -1;
+        MarkDirty(parentId, LayoutDirtyFlags.All);
+    }
+
+    public void InsertChild(int parentId, int childId, int index)
+    {
+        if (!XenoUICacheMemory.ChildrenMap.TryGetValue(parentId, out var list))
+        {
+            list = new List<int>();
+            XenoUICacheMemory.ChildrenMap[parentId] = list;
+        }
+        list.Insert(index, childId);
+
+        ref var childState = ref XenoUICacheMemory.EntityStates.Get(childId);
+        childState.ParentId = parentId;
+        MarkDirty(parentId, LayoutDirtyFlags.All);
+    }
+
+    public void Reparent(int childId, int newParentId)
+    {
+        ref var childState = ref XenoUICacheMemory.EntityStates.Get(childId);
+        int oldParent = childState.ParentId;
+
+        if (oldParent >= 0)
+            RemoveChild(oldParent, childId);
+
+        AddChild(newParentId, childId);
+    }
+
+    // ─── Entity Removal ────────────────────────────────────────────
+
+    /// <summary>
+    /// Soft-deletes an entity and all its descendants. The slab slots remain
+    /// allocated but are skipped by layout and render systems.
+    /// </summary>
+    public void DestroyEntity(int id)
+    {
+        ref var state = ref XenoUICacheMemory.EntityStates.Get(id);
+        if (!state.IsAlive) return;
+
+        int parentId = state.ParentId;
+
+        // Detach from parent
+        if (parentId >= 0)
+            RemoveChild(parentId, id);
+
+        // Recursively destroy the subtree
+        DestroyEntitySubtree(id);
+
+        // Dirty the former parent so it relayouts without this child
+        if (parentId >= 0)
+            MarkDirty(parentId, LayoutDirtyFlags.All);
+    }
+
+    private void DestroyEntitySubtree(int id)
+    {
+        ref var state = ref XenoUICacheMemory.EntityStates.Get(id);
+        if (!state.IsAlive) return;
+
+        if (XenoUICacheMemory.ChildrenMap.TryGetValue(id, out var children))
+        {
+            foreach (var childId in children)
+                DestroyEntitySubtree(childId);
+        }
+
+        state.IsAlive = false;
+        XenoUICacheMemory.ChildrenMap.Remove(id);
+    }
+
+    // ─── Frame Heartbeat ───────────────────────────────────────────
+
+    /// <summary>
+    /// The heart-beat of the engine. Coordinates layout calculations 
+    /// and visual rendering onto the physical glass.
+    /// Skips layout passes when the tree is clean (incremental layout).
+    /// </summary>
+    public void Refresh(SKCanvas canvas, float width, float height, int rootPageEntityId)
+    {
+        float safeDensity = ScreenDensity <= 0f ? 1f : ScreenDensity;
+        float logicalWidth = width / safeDensity;
+        float logicalHeight = height / safeDensity;
+
+        // Screen resize forces full relayout from root
+        bool sizeChanged = Math.Abs(logicalWidth - _lastLogicalWidth) > 0.01f
+                        || Math.Abs(logicalHeight - _lastLogicalHeight) > 0.01f;
+        if (sizeChanged)
+        {
+            MarkDirty(rootPageEntityId, LayoutDirtyFlags.Measure | LayoutDirtyFlags.Arrange);
+            _lastLogicalWidth = logicalWidth;
+            _lastLogicalHeight = logicalHeight;
+        }
+
+        ref var rootState = ref XenoUICacheMemory.EntityStates.Get(rootPageEntityId);
+
+        // Only run layout if something structural changed
+        if ((rootState.Dirty & (LayoutDirtyFlags.Measure | LayoutDirtyFlags.Children)) != 0)
+        {
+            // 1. Measure the root entity and all its children recursively to determine their desired sizes
+            LayoutSystem.Measure(rootPageEntityId, logicalWidth, logicalHeight, XenoUICacheMemory);
+        }
+
+        if ((rootState.Dirty & (LayoutDirtyFlags.Arrange | LayoutDirtyFlags.Children)) != 0)
+        {
+            // 2. Calculate the layout positions of all entities based on their desired sizes and parent-child relationships
+            LayoutSystem.ArrangeEntity(rootPageEntityId, 0f, 0f, logicalWidth, logicalHeight, XenoUICacheMemory);
+        }
+
+        // Clear dirty flags post-order after layout
+        ClearDirtyFlags(rootPageEntityId);
+
+        // 3. Hand the final calculated transforms over to Skia to blit pixels to the screen
+        RenderSystem.Render(canvas, XenoUICacheMemory, ScreenDensity, ShowDebugBounds);
+    }
+
+    /// <summary>
+    /// Recursively clears all dirty flags after a successful layout pass.
+    /// </summary>
+    private void ClearDirtyFlags(int id)
+    {
+        ref var state = ref XenoUICacheMemory.EntityStates.Get(id);
+        state.Dirty = LayoutDirtyFlags.None;
+
+        if (XenoUICacheMemory.ChildrenMap.TryGetValue(id, out var children))
+        {
+            foreach (var childId in children)
+                ClearDirtyFlags(childId);
+        }
+    }
+
+    public void Dispose()
+    {
+        XenoUICacheMemory.Dispose();
+        RenderSystem.ClearCache();
     }
 }

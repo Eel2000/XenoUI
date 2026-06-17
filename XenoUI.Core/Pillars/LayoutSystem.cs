@@ -1,4 +1,3 @@
-using Facebook.Yoga;
 using XenoUI.Core.Components.Enums;
 using XenoUI.Core.Doddb;
 
@@ -13,149 +12,333 @@ namespace XenoUI.Core.Pillars;
 public class LayoutSystem
 {
     /// <summary>
-    /// Represents a collection of layout nodes managed by the layout system.
-    /// This list is used to store and organize nodes that participate in the
-    /// layout calculations, enabling structured management and rendering of the UI elements.
+    /// Pass 1: Measure (Bottom-Up)
+    /// Recursively measures children first, then computes this entity's desired size.
+    /// Accepts parent constraints (maxWidth, maxHeight) for cross-axis stretching.
+    /// Skips clean subtrees when dirty flags are not set.
     /// </summary>
-    private readonly List<Node> _nodes = new();
-
-    /// <summary>
-    /// Serves as the primary node in the layout system hierarchy.
-    /// This node acts as the root for all layout calculations and
-    /// provides the foundational context for organizing and rendering
-    /// child nodes within the system.
-    /// </summary>
-    private readonly Node _rootNode;
-
-    public LayoutSystem()
+    public void Measure(int id, float maxWidth, float maxHeight, XenoUICacheMemory cacheMemory)
     {
-        _rootNode = new Node();
+        ref var entityState = ref cacheMemory.EntityStates.Get(id);
+
+        // Skip dead entities
+        if (!entityState.IsAlive) return;
+
+        // Skip clean subtrees — cached DesiredWidth/Height still valid
+        if ((entityState.Dirty & (LayoutDirtyFlags.Measure | LayoutDirtyFlags.Children)) == 0)
+            return;
+
+        ref var style = ref cacheMemory.Styles.Get(id);
+
+        cacheMemory.ChildrenMap.TryGetValue(id, out var children);
+
+        // Compute the inner content box available to children
+        float paddingH = style.PaddingLeft + style.PaddingRight;
+        float paddingV = style.PaddingTop + style.PaddingBottom;
+        float innerW = (style.Width > 0 ? style.Width : maxWidth) - paddingH;
+        float innerH = (style.Height > 0 ? style.Height : maxHeight) - paddingV;
+        if (innerW < 0) innerW = 0;
+        if (innerH < 0) innerH = 0;
+
+        float accumulatedWidth = 0;
+        float accumulatedHeight = 0;
+
+        if (children != null && children.Count > 0)
+        {
+            bool isHorizontal = style.LayoutDirection == LayoutDirection.Horizontal;
+
+            foreach (var childId in children)
+            {
+                ref var childEntityState = ref cacheMemory.EntityStates.Get(childId);
+                if (!childEntityState.IsAlive) continue;
+
+                ref var childStyle = ref cacheMemory.Styles.Get(childId);
+
+                // Determine the max constraints to pass to each child
+                float childMaxW = innerW;
+                float childMaxH = innerH;
+
+                // Cross-axis stretch: if parent stretches and child has no explicit cross size,
+                // the child should fill the cross axis. We pass the full inner cross size as the max.
+                // (The child's DesiredSize will be set to this if no explicit size is given.)
+
+                Measure(childId, childMaxW, childMaxH, cacheMemory);
+
+                ref var childCache = ref cacheMemory.LayoutCache.Get(childId);
+
+                // Apply cross-axis stretch after measure: if parent says Stretch and child
+                // has no explicit cross size, expand the child's desired cross size
+                CrossAxisAlignment childCrossAlign = childStyle.AlignSelf != CrossAxisAlignment.Start
+                    ? childStyle.AlignSelf
+                    : style.CrossAxisAlignment;
+
+                if (childCrossAlign == CrossAxisAlignment.Stretch)
+                {
+                    if (isHorizontal && childStyle.Height <= 0)
+                    {
+                        float availCross = innerH - childStyle.MarginTop - childStyle.MarginBottom;
+                        if (availCross > childCache.DesiredHeight)
+                            childCache.DesiredHeight = availCross;
+                    }
+                    else if (!isHorizontal && childStyle.Width <= 0)
+                    {
+                        float availCross = innerW - childStyle.MarginLeft - childStyle.MarginRight;
+                        if (availCross > childCache.DesiredWidth)
+                            childCache.DesiredWidth = availCross;
+                    }
+                }
+
+                float childOuterWidth = childCache.DesiredWidth + childStyle.MarginLeft + childStyle.MarginRight;
+                float childOuterHeight = childCache.DesiredHeight + childStyle.MarginTop + childStyle.MarginBottom;
+
+                if (isHorizontal)
+                {
+                    accumulatedWidth += childOuterWidth;
+                    accumulatedHeight = Math.Max(accumulatedHeight, childOuterHeight);
+                }
+                else // LayoutDirection.Vertical
+                {
+                    accumulatedWidth = Math.Max(accumulatedWidth, childOuterWidth);
+                    accumulatedHeight += childOuterHeight;
+                }
+            }
+
+            // Count alive children for gap calculation
+            int aliveCount = 0;
+            foreach (var childId in children)
+            {
+                ref var childEntityState = ref cacheMemory.EntityStates.Get(childId);
+                if (childEntityState.IsAlive) aliveCount++;
+            }
+
+            if (aliveCount > 1)
+            {
+                float totalGap = style.Gap * (aliveCount - 1);
+                if (style.LayoutDirection == LayoutDirection.Horizontal)
+                    accumulatedWidth += totalGap;
+                else
+                    accumulatedHeight += totalGap;
+            }
+        }
+
+        accumulatedWidth += paddingH;
+        accumulatedHeight += paddingV;
+
+        // Finalize DesiredSize: Explicit style takes priority over wrapping auto-content
+        ref var cache = ref cacheMemory.LayoutCache.Get(id);
+        cache.DesiredWidth = style.Width > 0 ? style.Width : accumulatedWidth;
+        cache.DesiredHeight = style.Height > 0 ? style.Height : accumulatedHeight;
     }
 
     /// <summary>
-    /// Registers an entity in the layout system by creating a new node for it and
-    /// attaching it to the specified parent node or to the root node if no parent is specified.
+    /// Pass 2: Arrange (Top-Down)
+    /// Distributes layout positions with flex alignment and writes them straight to the Transform slab.
+    /// Supports MainAxisAlignment (Start, Center, End, SpaceBetween, SpaceAround, SpaceEvenly),
+    /// CrossAxisAlignment (Start, Center, End, Stretch), and FlexGrow space distribution.
+    /// Skips clean subtrees when dirty flags are not set.
     /// </summary>
-    /// <param name="entityId">
-    /// The unique identifier for the entity to be registered.
-    /// </param>
-    /// <param name="parentEntityId">
-    /// The unique identifier for the parent entity to which the new entity will be attached.
-    /// If null, the entity will be attached to the root node.
-    /// </param>
-    public void RegisterEntity(int entityId, int? parentEntityId = null)
+    public void ArrangeEntity(int id, float x, float y, float w, float h, XenoUICacheMemory cacheMemory)
     {
-        // Creates a new node for the entity and adds it to the list of nodes in the layout system.
-        var newNode = new Node();
-        _nodes.Add(newNode);
-        
-        if(parentEntityId.HasValue)
+        ref var entityState = ref cacheMemory.EntityStates.Get(id);
+
+        // Skip dead entities
+        if (!entityState.IsAlive) return;
+
+        // Skip clean subtrees — position unchanged
+        if ((entityState.Dirty & (LayoutDirtyFlags.Arrange | LayoutDirtyFlags.Children)) == 0)
+            return;
+
+        // Write calculated boundaries straight to the destination Transform slab row
+        ref var transform = ref cacheMemory.Transforms.Get(id);
+        transform.X = x;
+        transform.Y = y;
+        transform.Width = w;
+        transform.Height = h;
+
+        cacheMemory.ChildrenMap.TryGetValue(id, out var children);
+        if (children == null || children.Count == 0) return;
+
+        ref var style = ref cacheMemory.Styles.Get(id);
+        bool isHorizontal = style.LayoutDirection == LayoutDirection.Horizontal;
+
+        // Inner content box (after padding)
+        float innerX = x + style.PaddingLeft;
+        float innerY = y + style.PaddingTop;
+        float innerW = w - style.PaddingLeft - style.PaddingRight;
+        float innerH = h - style.PaddingTop - style.PaddingBottom;
+        if (innerW < 0) innerW = 0;
+        if (innerH < 0) innerH = 0;
+
+        float innerMainSize = isHorizontal ? innerW : innerH;
+        float innerCrossSize = isHorizontal ? innerH : innerW;
+
+        // ─── Step A: Compute total content along main axis ─────────
+
+        float contentMain = 0;
+        float totalFlexGrow = 0;
+        int aliveCount = 0;
+
+        foreach (int childId in children)
         {
-            //if a parent is specified, the node is added to the parent's child list'
-            var parentNode = _nodes[parentEntityId.Value];
-            parentNode.InsertChild(newNode,parentNode.GetChildCount());
+            ref var childEntityState = ref cacheMemory.EntityStates.Get(childId);
+            if (!childEntityState.IsAlive) continue;
+
+            ref var childCache = ref cacheMemory.LayoutCache.Get(childId);
+            ref var childStyle = ref cacheMemory.Styles.Get(childId);
+
+            float childOuterMain = isHorizontal
+                ? childCache.DesiredWidth + childStyle.MarginLeft + childStyle.MarginRight
+                : childCache.DesiredHeight + childStyle.MarginTop + childStyle.MarginBottom;
+
+            contentMain += childOuterMain;
+            totalFlexGrow += childStyle.FlexGrow;
+            aliveCount++;
         }
-        else
+
+        // Add gaps between alive children
+        float baseGap = style.Gap;
+        if (aliveCount > 1)
+            contentMain += baseGap * (aliveCount - 1);
+
+        float freeSpace = innerMainSize - contentMain;
+        if (freeSpace < 0) freeSpace = 0;
+
+        // ─── Step B: Main-axis distribution ────────────────────────
+
+        float mainOffset = 0;
+        float extraGap = 0;
+
+        // FlexGrow consumes free space before alignment distribution
+        float flexFreeSpace = 0;
+        if (totalFlexGrow > 0 && freeSpace > 0)
         {
-            //if no parent is specified, the node is added to the root
-            _rootNode.InsertChild(newNode,_rootNode.GetChildCount());
+            flexFreeSpace = freeSpace;
+            freeSpace = 0; // consumed by flex
+        }
+
+        switch (style.MainAxisAlignment)
+        {
+            case MainAxisAlignment.Start:
+                mainOffset = 0;
+                break;
+            case MainAxisAlignment.Center:
+                mainOffset = freeSpace / 2;
+                break;
+            case MainAxisAlignment.End:
+                mainOffset = freeSpace;
+                break;
+            case MainAxisAlignment.SpaceBetween:
+                if (aliveCount > 1)
+                    extraGap = freeSpace / (aliveCount - 1);
+                break;
+            case MainAxisAlignment.SpaceAround:
+                if (aliveCount > 0)
+                {
+                    float around = freeSpace / aliveCount;
+                    mainOffset = around / 2;
+                    extraGap = around;
+                }
+                break;
+            case MainAxisAlignment.SpaceEvenly:
+                if (aliveCount > 0)
+                {
+                    float even = freeSpace / (aliveCount + 1);
+                    mainOffset = even;
+                    extraGap = even;
+                }
+                break;
+        }
+
+        // ─── Step C + D: Place each child ──────────────────────────
+
+        float mainCursor = (isHorizontal ? innerX : innerY) + mainOffset;
+
+        foreach (int childId in children)
+        {
+            ref var childEntityState = ref cacheMemory.EntityStates.Get(childId);
+            if (!childEntityState.IsAlive) continue;
+
+            ref var childCache = ref cacheMemory.LayoutCache.Get(childId);
+            ref var childStyle = ref cacheMemory.Styles.Get(childId);
+
+            // Main-axis sizing (with FlexGrow)
+            float childDesiredMain = isHorizontal ? childCache.DesiredWidth : childCache.DesiredHeight;
+            float flexExtra = 0;
+            if (totalFlexGrow > 0 && childStyle.FlexGrow > 0)
+                flexExtra = flexFreeSpace * (childStyle.FlexGrow / totalFlexGrow);
+            float childMainSize = childDesiredMain + flexExtra;
+
+            // Cross-axis sizing and positioning
+            float childDesiredCross = isHorizontal ? childCache.DesiredHeight : childCache.DesiredWidth;
+            float childMarginCrossStart = isHorizontal ? childStyle.MarginTop : childStyle.MarginLeft;
+            float childMarginCrossEnd = isHorizontal ? childStyle.MarginBottom : childStyle.MarginRight;
+            float childMarginMainStart = isHorizontal ? childStyle.MarginLeft : childStyle.MarginTop;
+            float childMarginMainEnd = isHorizontal ? childStyle.MarginRight : childStyle.MarginBottom;
+
+            // Resolve cross-axis alignment (AlignSelf overrides parent's CrossAxisAlignment)
+            CrossAxisAlignment childCrossAlign = childStyle.AlignSelf != CrossAxisAlignment.Start
+                ? childStyle.AlignSelf
+                : style.CrossAxisAlignment;
+
+            float childCrossSize = childDesiredCross;
+            float innerCrossStart = isHorizontal ? innerY : innerX;
+            float crossPos;
+
+            switch (childCrossAlign)
+            {
+                case CrossAxisAlignment.Center:
+                    crossPos = innerCrossStart + (innerCrossSize - childCrossSize - childMarginCrossStart - childMarginCrossEnd) / 2 + childMarginCrossStart;
+                    break;
+                case CrossAxisAlignment.End:
+                    crossPos = innerCrossStart + innerCrossSize - childCrossSize - childMarginCrossEnd;
+                    break;
+                case CrossAxisAlignment.Stretch:
+                    childCrossSize = innerCrossSize - childMarginCrossStart - childMarginCrossEnd;
+                    if (childCrossSize < 0) childCrossSize = 0;
+                    crossPos = innerCrossStart + childMarginCrossStart;
+                    break;
+                case CrossAxisAlignment.Start:
+                default:
+                    crossPos = innerCrossStart + childMarginCrossStart;
+                    break;
+            }
+
+            // Compute final child position
+            float childX, childY, childW, childH;
+            if (isHorizontal)
+            {
+                childX = mainCursor + childMarginMainStart;
+                childY = crossPos;
+                childW = childMainSize;
+                childH = childCrossSize;
+            }
+            else
+            {
+                childX = crossPos;
+                childY = mainCursor + childMarginMainStart;
+                childW = childCrossSize;
+                childH = childMainSize;
+            }
+
+            // Cascade down the rendering bounds hierarchy
+            ArrangeEntity(childId, childX, childY, childW, childH, cacheMemory);
+
+            // Advance the main cursor
+            float childOuterMain = childMarginMainStart + childMainSize + childMarginMainEnd;
+            mainCursor += childOuterMain + baseGap + extraGap;
         }
     }
 
     /// <summary>
-    /// Applies style properties to layout nodes based on the styling data from the provided UI cache memory.
-    /// Each UI entity's style is extracted and mapped to its corresponding layout node, updating attributes such as width and height.
+    /// Defines hierarchical links directly inside the database structures.
     /// </summary>
-    /// <param name="uiCacheMemory">
-    /// The UI cache memory containing the style components for all UI entities.
-    /// It provides access to style data and ensures alignment between the UI system and the layout system.
-    /// </param>
-    public void ApplyStyles(XenoUICacheMemory uiCacheMemory)
+    public void AddChild(int parentId, int childId, XenoUICacheMemory db)
     {
-        for (var index = 0; index < uiCacheMemory.EntityCount; index++)
+        if (!db.ChildrenMap.TryGetValue(parentId, out var list))
         {
-            //get the style component for the entity and the corresponding node in the layout system
-            var node = _nodes[index];
-            
-            //get the style component for the entity
-            ref var style = ref uiCacheMemory.Styles.Get(index);
-            
-            //map our slab values to Yoga properties
-            YGNodeStyleAPI.YGNodeStyleSetWidth(node, style.Width);
-            YGNodeStyleAPI.YGNodeStyleSetHeight(node, style.Height);
-            
-            //layout direction
-            var layoutType = style.LayoutDirection == LayoutDirection.Horizontal ?
-                YGFlexDirection.Row : 
-                YGFlexDirection.Column;
-            YGNodeStyleAPI.YGNodeStyleSetFlexDirection(node, layoutType);
-            
-            //Gap between children, we need to determine if it's a row or column layout to set the correct gap type
-            // Yoga's gutter = gap between children, and it has different types for row and column layouts
-            var calculatedGutter = layoutType == YGFlexDirection.Row ? YGGutter.Row : YGGutter.Column;
-            YGNodeStyleAPI.YGNodeStyleSetGap(node,calculatedGutter, style.Gap);
-            
-            // Set paddings
-            YGNodeStyleAPI.YGNodeStyleSetPadding(node, YGEdge.Left, style.PaddingLeft);
-            YGNodeStyleAPI.YGNodeStyleSetPadding(node, YGEdge.Top, style.PaddingTop);
-            YGNodeStyleAPI.YGNodeStyleSetPadding(node, YGEdge.Right, style.PaddingRight);
-            YGNodeStyleAPI.YGNodeStyleSetPadding(node, YGEdge.Bottom, style.PaddingBottom);
-            
-            // Set margins
-            YGNodeStyleAPI.YGNodeStyleSetMargin(node, YGEdge.Left, style.MarginLeft);
-            YGNodeStyleAPI.YGNodeStyleSetMargin(node, YGEdge.Top, style.MarginTop);
-            YGNodeStyleAPI.YGNodeStyleSetMargin(node, YGEdge.Right, style.MarginRight);
-            YGNodeStyleAPI.YGNodeStyleSetMargin(node, YGEdge.Bottom, style.MarginBottom);
-            
-            // center everything if the flag is set
-            // NOTE: IMPORTANT! in the first time center everything but in the future we need to make it more flexible
-            // and allow users to specify how they want to align their children , we will add properties for alignment in the style component and map them to Yoga properties
-            YGNodeStyleAPI.YGNodeStyleSetAlignItems(node,YGAlign.Center);
+            list = new List<int>();
+            db.ChildrenMap[parentId] = list;
         }
-    }
-
-    /// <summary>
-    /// Calculates the layout of the root node and its child nodes based on the specified screen dimensions.
-    /// The layout calculations determine the positioning and sizing of UI elements within the layout system.
-    /// </summary>
-    /// <param name="screenWidth">
-    /// The width of the screen or container, used as the basis for layout calculations.
-    /// </param>
-    /// <param name="screenHeight">
-    /// The height of the screen or container, used as the basis for layout calculations.
-    /// </param>
-    public void CalculateLayout(float screenWidth, float screenHeight)
-    {
-        // Calculate the layout for the root node, which will recursively calculate the layout for all child nodes.
-        YGNodeAPI.YGNodeCalculateLayout(_rootNode, screenWidth, screenHeight, YGDirection.LTR);
-    }
-
-    /// <summary>
-    /// Updates the layout transformations for all registered entities by extracting the computed
-    /// layout properties (position and size) and applying them to the corresponding transform components
-    /// in the given UI cache memory.
-    /// </summary>
-    /// <param name="uiCacheMemory">
-    /// The UI cache memory containing the transform components to be updated. Each transform
-    /// component will be modified to reflect the calculated layout properties (X, Y, Width, Height)
-    /// based on the layout system's computed results for each entity.
-    /// </param>
-    public void HarvestResults(XenoUICacheMemory uiCacheMemory)
-    {
-        for (var index = 0; index < uiCacheMemory.EntityCount; index++)
-        {
-            var node = _nodes[index];
-            
-            ref var transform = ref uiCacheMemory.Transforms.Get(index);
-             
-            var width = YGNodeStyleAPI.YGNodeStyleGetHeight(node);
-            var height = YGNodeStyleAPI.YGNodeStyleGetWidth(node);
-
-            transform.Width = width.Value;
-            transform.Height = height.Value;
-
-            transform.X = YGNodeLayoutAPI.YGNodeLayoutGetLeft(node);
-            transform.Y = YGNodeLayoutAPI.YGNodeLayoutGetTop(node);
-        }
+        list.Add(childId);
     }
 }

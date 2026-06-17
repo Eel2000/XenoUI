@@ -1,70 +1,122 @@
-﻿using SkiaSharp;
+using SkiaSharp;
 using XenoUI.Core.Doddb;
 
-namespace XenoUI.Core.Pillars
+namespace XenoUI.Core.Pillars;
+
+/// <summary>
+/// The <c>RenderSystem</c> class is responsible for rendering user interface (UI) elements on a canvas.
+/// It processes visual and transform data from a UI cache memory to draw elements efficiently using SkiaSharp.
+/// </summary>
+/// <remarks>
+/// This rendering system operates at the core of the UI framework, processing cached data to output the visual
+/// representation of the UI. It supports features such as drawing rounded or rectangular shapes with specified
+/// dimensions and colors.
+/// </remarks>
+public class RenderSystem
 {
     /// <summary>
-    /// The <c>RenderSystem</c> class is responsible for rendering user interface (UI) elements on a canvas.
-    /// It processes visual and transform data from a UI cache memory to draw elements efficiently using SkiaSharp.
+    /// A paint cache organized by color hex key. This eliminates allocations inside the render loop
+    /// while ensuring distinct UI elements don't corrupt each other's styling states.
     /// </summary>
-    /// <remarks>
-    /// This rendering system operates at the core of the UI framework, processing cached data to output the visual
-    /// representation of the UI. It supports features such as drawing rounded or rectangular shapes with specified
-    /// dimensions and colors.
-    /// </remarks>
-    public class RenderSystem
+    private readonly Dictionary<uint, SKPaint> _paintCache = new();
+    private readonly SKPaint _debugBoundsPaint = new()
     {
-        // Create a shared SKPaint instance to be used for rendering UI elements.
-        // This instance is configured with anti-aliasing enabled and set to fill style,
-        // which allows for smooth and visually appealing rendering of shapes and backgrounds in the UI.
-        // IMPORTANT: This shared SKPaint instance should be used for all rendering operations to ensure consistency and performance across the UI rendering process.
-        private readonly SKPaint _sharePaint = new()
-        {
-            IsAntialias = true,
-            Style = SKPaintStyle.Fill
-        };
+        IsAntialias = true,
+        Style = SKPaintStyle.Stroke,
+        StrokeWidth = 1f,
+        Color = SKColors.Cyan
+    };
+    private readonly SKPaint _debugTextPaint = new()
+    {
+        IsAntialias = true,
+        Style = SKPaintStyle.Fill,
+        Color = SKColors.Black
+    };
+    private readonly SKFont _debugTextFont = new() { Size = 10f };
 
-        /// <summary>
-        /// Renders UI elements onto the provided canvas based on the cached data in the specified memory slab.
-        /// </summary>
-        /// <param name="canvas">The SKCanvas instance where the UI elements will be drawn.</param>
-        /// <param name="cacheMemory">The XenoUICacheMemory instance containing precomputed visual, style, and transform data for rendering.</param>
-        public void Draw(SKCanvas canvas, XenoUICacheMemory cacheMemory)
+    /// <summary>
+    /// Renders UI elements onto the provided canvas based on the cached data in the specified memory slab.
+    /// </summary>
+    /// <param name="canvas">The SKCanvas instance where the UI elements will be drawn.</param>
+    /// <param name="cacheMemory">The XenoUICacheMemory instance containing precomputed visual, style, and transform data for rendering.</param>
+    /// <param name="density">The screen density factor, used to convert layout units to physical pixels.</param>
+    public void Render(SKCanvas canvas, XenoUICacheMemory cacheMemory, float density, bool showDebugBounds = false)
+    {
+        if (showDebugBounds)
+            _debugTextFont.Size = 10f * Math.Max(density, 1f);
+
+        for (int elementIndex = 0; elementIndex < cacheMemory.EntityCount; elementIndex++)
         {
-            for (int elementIndex = 0; elementIndex < cacheMemory.EntityCount; elementIndex++)
+            // Skip dead (soft-deleted) entities
+            ref var state = ref cacheMemory.EntityStates.Get(elementIndex);
+            if (!state.IsAlive) continue;
+
+            // Retrieve the style, visual, and transform components for the current UI element from the cache memory.
+            ref var transform = ref cacheMemory.Transforms.Get(elementIndex);
+            ref var visual = ref cacheMemory.Visuals.Get(elementIndex);
+
+            // MULTIPLY BY DENSITY TO CONVERT DP BACK TO PHYSICAL PIXELS FOR THE CANVAS
+            var rect = new SKRect(
+                transform.X * density,
+                transform.Y * density,
+                (transform.X + transform.Width) * density,
+                (transform.Y + transform.Height) * density
+            );
+
+            if (rect.Width <= 0 || rect.Height <= 0)
+                continue;
+
+            if ((visual.Color >> 24) != 0)
             {
-                // Retrieve the style, visual, and transform components for the current UI element from the cache memory.
+                // Fetch a distinct, safely isolated paint instance for this specific color
+                var paint = GetPaintForColor(visual.Color);
 
-                // get the transform component for the current element index from the cache memory's transform slab.
-                ref var transform = ref cacheMemory.Transforms.Get(elementIndex);
+                float physicalRadius = visual.CornerRadius * density;
 
-                // get the visual component for the current element index from the cache memory's Visuals slab.
-                ref var visual = ref cacheMemory.Visuals.Get(elementIndex);
-
-                // Set the color of the shared SKPaint instance to the color specified in the visual component.
-                _sharePaint.Color = new SKColor(visual.Color);
-
-                // Create a new SKRect using the position and size specified in the transform component.
-                var rect = new SKRect(
-                    transform.X,
-                    transform.Y,
-                    transform.X + transform.Width,
-                    transform.Y + transform.Height
-                );
-
-
-                // Draw a filled rectangle on the canvas using the defined SKRect and the shared SKPaint instance.
-                if(visual.CornerRadius > 0)
-                {
-                    // If the visual component has a corner radius greater than 0, draw a rounded rectangle using the shared SKPaint instance.
-                    canvas.DrawRoundRect(rect, visual.CornerRadius, visual.CornerRadius, _sharePaint);
-                }
+                if (physicalRadius > 0)
+                    canvas.DrawRoundRect(rect, physicalRadius, physicalRadius, paint);
                 else
-                {
-                    // If there is no corner radius, draw a regular filled rectangle using the shared SKPaint instance.
-                    canvas.DrawRect(rect, _sharePaint);
-                }
+                    canvas.DrawRect(rect, paint);
+            }
+
+            if (showDebugBounds)
+            {
+                canvas.DrawRect(rect, _debugBoundsPaint);
+                canvas.DrawText(elementIndex.ToString(), rect.Left + (2f * density), rect.Top + (12f * density), SKTextAlign.Left, _debugTextFont, _debugTextPaint);
             }
         }
+    }
+
+    /// <summary>
+    /// Retrieves a cached SKPaint instance for the given color, creating it if it doesn't exist.
+    /// </summary>
+    private SKPaint GetPaintForColor(uint colorHex)
+    {
+        if (!_paintCache.TryGetValue(colorHex, out var paint))
+        {
+            paint = new SKPaint
+            {
+                IsAntialias = true,
+                Style = SKPaintStyle.Fill,
+                Color = new SKColor(colorHex)
+            };
+            _paintCache[colorHex] = paint;
+        }
+        return paint;
+    }
+
+    /// <summary>
+    /// Completely disposes all cached paints to prevent native C++ Skia memory leaks on mobile devices.
+    /// </summary>
+    public void ClearCache()
+    {
+        foreach (var paint in _paintCache.Values)
+        {
+            paint.Dispose();
+        }
+        _paintCache.Clear();
+        _debugBoundsPaint.Dispose();
+        _debugTextPaint.Dispose();
+        _debugTextFont.Dispose();
     }
 }

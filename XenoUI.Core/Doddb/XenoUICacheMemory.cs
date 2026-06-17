@@ -1,3 +1,4 @@
+using XenoUI.Core.Components.Enums;
 using XenoUI.Core.Components.Primary;
 using XenoUI.Core.Memory;
 
@@ -27,7 +28,18 @@ public class XenoUICacheMemory : IDisposable
     public readonly XenoSlab<TransformComponent> Transforms;
 
 
+    /// <summary>
+    ///     
+    /// </summary>
     public readonly XenoSlab<VisualComponent> Visuals;
+    
+    public readonly XenoSlab<LayoutCache> LayoutCache;
+
+    /// <summary>
+    /// Per-entity metadata: dirty flags, parent linkage, and lifecycle state.
+    /// Kept index-aligned with all other slabs.
+    /// </summary>
+    public readonly XenoSlab<EntityState> EntityStates;
 
     /// <summary>
     /// Gets the total number of entities currently managed within the <see cref="Styles"/> slab allocator.
@@ -35,11 +47,15 @@ public class XenoUICacheMemory : IDisposable
     /// </summary>
     public int EntityCount => Styles.Count;
 
+    public readonly Dictionary<int, List<int>> ChildrenMap = new();
+
     public XenoUICacheMemory(int initialCapacity = 1024)
     {
         Styles = new XenoSlab<StyleComponent>(initialCapacity);
+        LayoutCache = new XenoSlab<LayoutCache>(initialCapacity);
         Visuals = new XenoSlab<VisualComponent>(initialCapacity);
         Transforms = new XenoSlab<TransformComponent>(initialCapacity);
+        EntityStates = new XenoSlab<EntityState>(initialCapacity);
     }
 
 
@@ -59,6 +75,7 @@ public class XenoUICacheMemory : IDisposable
 
         //keep the slabs aligned
         Transforms.Push(default);
+        LayoutCache.Push(default);
 
         VisualComponent defaultVisual = new VisualComponent
         {
@@ -66,6 +83,13 @@ public class XenoUICacheMemory : IDisposable
         };
 
         Visuals.Push(defaultVisual);
+
+        EntityStates.Push(new EntityState
+        {
+            Dirty = LayoutDirtyFlags.All,
+            ParentId = -1,
+            IsAlive = true
+        });
 
         return id;
     }
@@ -77,9 +101,17 @@ public class XenoUICacheMemory : IDisposable
 
         //keep the slabs aligned
         Transforms.Push(default);
+        LayoutCache.Push(default);
 
         // Add a corresponding visual component to the visuals slab for the new entity.
         Visuals.Push(visual);
+
+        EntityStates.Push(new EntityState
+        {
+            Dirty = LayoutDirtyFlags.All,
+            ParentId = -1,
+            IsAlive = true
+        });
 
         return id;
     }
@@ -89,5 +121,8 @@ public class XenoUICacheMemory : IDisposable
         Styles.Dispose();
         Transforms.Dispose();
         Visuals.Dispose();
+        LayoutCache.Dispose();
+        EntityStates.Dispose();
+        ChildrenMap.Clear();
     }
 }

@@ -72,4 +72,28 @@ public struct StyleComponent
     /// Specifies the direction in which the layout for a UI component is arranged.
     /// </summary>
     public LayoutDirection LayoutDirection;
+
+    /// <summary>
+    /// Controls distribution of children along the main axis (flow direction).
+    /// Default: Start (children pack at the beginning — matches previous behavior).
+    /// </summary>
+    public MainAxisAlignment MainAxisAlignment;
+
+    /// <summary>
+    /// Controls placement of children along the cross axis (perpendicular to flow).
+    /// Default: Start (children align to start — matches previous behavior).
+    /// </summary>
+    public CrossAxisAlignment CrossAxisAlignment;
+
+    /// <summary>
+    /// Flex grow factor for this entity as a child of a flex container.
+    /// 0 = don't grow (default). Positive values distribute remaining space proportionally.
+    /// </summary>
+    public float FlexGrow;
+
+    /// <summary>
+    /// Optional per-child cross-axis override. When set to a value other than Start,
+    /// overrides the parent's CrossAxisAlignment for this specific child.
+    /// </summary>
+    public CrossAxisAlignment AlignSelf;
 }
