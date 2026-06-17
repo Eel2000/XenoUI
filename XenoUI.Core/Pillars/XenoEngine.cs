@@ -11,6 +11,7 @@ public class XenoEngine
     public readonly XenoUICacheMemory XenoUICacheMemory;
     public readonly LayoutSystem LayoutSystem;
     public readonly RenderSystem RenderSystem;
+    public readonly InputSystem InputSystem;
 
     private float _lastLogicalWidth;
     private float _lastLogicalHeight;
@@ -23,6 +24,10 @@ public class XenoEngine
         XenoUICacheMemory = new XenoUICacheMemory();
         LayoutSystem = new LayoutSystem();
         RenderSystem = new RenderSystem();
+        InputSystem = new InputSystem();
+
+        // Wire text measurement callback — LayoutSystem stays renderer-agnostic
+        LayoutSystem.TextMeasurer = MeasureText;
     }
 
     /// <summary>
@@ -225,6 +230,38 @@ public class XenoEngine
 
         state.IsAlive = false;
         XenoUICacheMemory.ChildrenMap.Remove(id);
+    }
+
+    // ─── Input Handling ────────────────────────────────────────────
+
+    /// <summary>
+    /// Platform calls this on touch-down. Coordinates in logical (dp) units.
+    /// Hit-tests against entity bounds and marks the target as Pressed.
+    /// Sets only the Visual dirty flag — zero layout cost.
+    /// </summary>
+    public void HandlePointerDown(float logicalX, float logicalY)
+        => InputSystem.OnPointerDown(logicalX, logicalY, XenoUICacheMemory, this);
+
+    /// <summary>
+    /// Platform calls this on touch-up. Coordinates in logical (dp) units.
+    /// Resets Pressed state and fires tap callback if pointer is still inside bounds.
+    /// Sets only the Visual dirty flag — zero layout cost.
+    /// </summary>
+    public void HandlePointerUp(float logicalX, float logicalY)
+        => InputSystem.OnPointerUp(logicalX, logicalY, XenoUICacheMemory, this);
+
+    // ─── Text Measurement ──────────────────────────────────────────
+
+    /// <summary>
+    /// Measures text size using SkiaSharp. Provided to LayoutSystem as a callback
+    /// so the layout system stays renderer-agnostic.
+    /// </summary>
+    private (float width, float height) MeasureText(string text, float fontSize)
+    {
+        using var font = new SKFont { Size = fontSize };
+        float width = font.MeasureText(text);
+        float height = fontSize * 1.2f; // standard line-height approximation
+        return (width, height);
     }
 
     // ─── Frame Heartbeat ───────────────────────────────────────────

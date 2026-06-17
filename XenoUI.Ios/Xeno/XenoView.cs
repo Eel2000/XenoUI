@@ -1,8 +1,10 @@
 using SkiaSharp;
 using SkiaSharp.Views.iOS;
 using XenoUI.Core.Compisitor;
+using XenoUI.Core.Compisitor.Widgets;
 using XenoUI.Core.Components.Enums;
 using XenoUI.Core.Pillars;
+using static XenoUI.Core.Compisitor.Compose;
 
 namespace XenoUI.Ios.Xeno;
 
@@ -43,50 +45,86 @@ public class XenoView : UIViewController
         
         _componentEngine.SetDensity(scalFactor);
 
-        // Alignment showcase demo
-        int rootPageId = Compose.Column(_componentEngine, gap: 20f,
-            padding: Spacing.All(40f),
-            margin: Spacing.All(0f),
-            mainAxis: MainAxisAlignment.Start,
-            crossAxis: CrossAxisAlignment.Stretch,
-            children: [
-                // Red header — stretches to full width via CrossAxisAlignment.Stretch
-                Compose.Box(_componentEngine, width: 0f, height: 60f, backgroundColor: 0xFFFF0000),
+        // Bind the engine for fluent API
+        Mount(_componentEngine);
 
-                // Evenly spaced row with varying heights to show cross-axis centering
-                Compose.Row(_componentEngine, gap: 0f,
-                    padding: Spacing.All(0f),
-                    margin: Spacing.All(0f),
-                    mainAxis: MainAxisAlignment.SpaceEvenly,
-                    crossAxis: CrossAxisAlignment.Center,
-                    children: [
-                        Compose.Box(_componentEngine, 80f, 80f, 0xFF00FF00),
-                        Compose.Box(_componentEngine, 80f, 120f, 0xFF0000FF),
-                        Compose.Box(_componentEngine, 80f, 60f, 0xFFFFAA00)
-                    ]
-                ),
+        // ─── New fluent API demo ─────────────────────────────────
+        _rootPageEntityId = Column(
+            // Red header — stretches to full width via CrossAxisAlignment.Stretch
+            Box(0, 60).Background(0xFFFF0000),
 
-                // FlexGrow demo — purple/orange fixed, green fills remaining space
-                Compose.Row(_componentEngine, gap: 8f,
-                    padding: Spacing.All(0f),
-                    margin: Spacing.All(0f),
-                    mainAxis: MainAxisAlignment.Start,
-                    crossAxis: CrossAxisAlignment.Start,
-                    children: [
-                        Compose.Box(_componentEngine, 60f, 40f, 0xFF9C27B0),
-                        Compose.Box(_componentEngine, 0f, 40f, 0xFF4CAF50,
-                            padding: Spacing.All(0f), margin: Spacing.All(0f), flexGrow: 1f),
-                        Compose.Box(_componentEngine, 60f, 40f, 0xFFFF5722)
-                    ]
-                )
-            ]
-        );
-        
-        _rootPageEntityId = rootPageId;
+            // Text component
+            Text("Cross-Platform Magic!", 18)
+                .TextColor(0xFFFFFFFF)
+                .Padding(8)
+                .Background(0xFF333333)
+                .CornerRadius(8),
+
+            // Evenly spaced row with varying heights to show cross-axis centering
+            Row(
+                Box(80, 80).Background(0xFF00FF00)
+                    .Clickable(() => Console.WriteLine("Green tapped!")),
+                Box(80, 120).Background(0xFF0000FF)
+                    .Clickable(() => Console.WriteLine("Blue tapped!")),
+                Box(80, 60).Background(0xFFFFAA00)
+                    .Clickable(() => Console.WriteLine("Orange tapped!"))
+            ).MainAxis(MainAxisAlignment.SpaceEvenly)
+             .CrossAxis(CrossAxisAlignment.Center),
+
+            // FlexGrow demo — purple/orange fixed, green fills remaining space
+            Row(
+                Box(60, 40).Background(0xFF9C27B0),
+                Box(0, 40).Background(0xFF4CAF50).FlexGrow(1),
+                Box(60, 40).Background(0xFFFF5722)
+            ).Gap(8),
+
+            // Clickable text
+            Text("Tap this text")
+                .FontSize(16).TextColor(0xFF2196F3)
+                .Clickable(() => Console.WriteLine("Text tapped!"))
+        )
+        .Gap(20).Padding(40)
+        .CrossAxis(CrossAxisAlignment.Stretch);
 
         // 5. Bind the Skia paint surface event straight to our rendering loop handoff
         _canvasView.PaintSurface += OnPaintSurface;
         // _glskView.PaintSurface += OnPaintSurface;
+    }
+
+    // ─── Touch handling ────────────────────────────────────────────
+
+    public override void TouchesBegan(NSSet touches, UIEvent? evt)
+    {
+        base.TouchesBegan(touches, evt);
+        if (touches.AnyObject is UITouch touch)
+        {
+            var point = touch.LocationInView(_canvasView);
+            // iOS points are already in logical (pt) units — no density conversion needed
+            _componentEngine.HandlePointerDown((float)point.X, (float)point.Y);
+            _canvasView.SetNeedsDisplay();
+        }
+    }
+
+    public override void TouchesEnded(NSSet touches, UIEvent? evt)
+    {
+        base.TouchesEnded(touches, evt);
+        if (touches.AnyObject is UITouch touch)
+        {
+            var point = touch.LocationInView(_canvasView);
+            _componentEngine.HandlePointerUp((float)point.X, (float)point.Y);
+            _canvasView.SetNeedsDisplay();
+        }
+    }
+
+    public override void TouchesCancelled(NSSet touches, UIEvent? evt)
+    {
+        base.TouchesCancelled(touches, evt);
+        if (touches.AnyObject is UITouch touch)
+        {
+            var point = touch.LocationInView(_canvasView);
+            _componentEngine.HandlePointerUp((float)point.X, (float)point.Y);
+            _canvasView.SetNeedsDisplay();
+        }
     }
     
     private void OnPaintSurface(object sender, SKPaintSurfaceEventArgs e)

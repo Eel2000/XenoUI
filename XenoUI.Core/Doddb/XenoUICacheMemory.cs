@@ -42,6 +42,30 @@ public class XenoUICacheMemory : IDisposable
     public readonly XenoSlab<EntityState> EntityStates;
 
     /// <summary>
+    /// Per-entity text descriptor. Entities without text have StringId = -1.
+    /// The actual string content lives in <see cref="Strings"/>.
+    /// </summary>
+    public readonly XenoSlab<TextComponent> Texts;
+
+    /// <summary>
+    /// Per-entity interaction descriptor. Non-interactive entities have TapCallbackId = -1.
+    /// The actual Action delegates live in <see cref="Callbacks"/>.
+    /// </summary>
+    public readonly XenoSlab<InteractionComponent> Interactions;
+
+    /// <summary>
+    /// Managed string storage — holds actual strings referenced by
+    /// <see cref="TextComponent.StringId"/>. Written once during setup.
+    /// </summary>
+    public readonly StringTable Strings = new();
+
+    /// <summary>
+    /// Managed Action storage — holds callbacks referenced by
+    /// <see cref="InteractionComponent.TapCallbackId"/>. Stored once during setup.
+    /// </summary>
+    public readonly CallbackTable Callbacks = new();
+
+    /// <summary>
     /// Gets the total number of entities currently managed within the <see cref="Styles"/> slab allocator.
     /// Provides a count of <see cref="StyleComponent"/> structures being stored in contiguous memory.
     /// </summary>
@@ -56,6 +80,8 @@ public class XenoUICacheMemory : IDisposable
         Visuals = new XenoSlab<VisualComponent>(initialCapacity);
         Transforms = new XenoSlab<TransformComponent>(initialCapacity);
         EntityStates = new XenoSlab<EntityState>(initialCapacity);
+        Texts = new XenoSlab<TextComponent>(initialCapacity);
+        Interactions = new XenoSlab<InteractionComponent>(initialCapacity);
     }
 
 
@@ -91,6 +117,9 @@ public class XenoUICacheMemory : IDisposable
             IsAlive = true
         });
 
+        Texts.Push(new TextComponent { StringId = -1 });
+        Interactions.Push(new InteractionComponent { TapCallbackId = -1 });
+
         return id;
     }
 
@@ -113,6 +142,9 @@ public class XenoUICacheMemory : IDisposable
             IsAlive = true
         });
 
+        Texts.Push(new TextComponent { StringId = -1 });
+        Interactions.Push(new InteractionComponent { TapCallbackId = -1 });
+
         return id;
     }
 
@@ -123,6 +155,8 @@ public class XenoUICacheMemory : IDisposable
         Visuals.Dispose();
         LayoutCache.Dispose();
         EntityStates.Dispose();
+        Texts.Dispose();
+        Interactions.Dispose();
         ChildrenMap.Clear();
     }
 }
