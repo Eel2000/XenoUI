@@ -1,0 +1,25 @@
+namespace XenoUI.Core.Components.Primary;
+
+/// <summary>
+/// Unmanaged text descriptor stored in a <see cref="Memory.XenoSlab{T}"/>.
+/// The actual string content lives in the managed <see cref="Memory.StringTable"/>,
+/// referenced by <see cref="StringId"/>. This keeps the slab pure-unmanaged.
+/// </summary>
+public struct TextComponent
+{
+    /// <summary>
+    /// Index into <see cref="Doddb.XenoUICacheMemory.Strings"/>.
+    /// -1 = this entity has no text (non-text entity).
+    /// </summary>
+    public int StringId;
+
+    /// <summary>
+    /// Font size in logical (dp) units.
+    /// </summary>
+    public float FontSize;
+
+    /// <summary>
+    /// Text foreground color in ARGB format.
+    /// </summary>
+    public uint TextColor;
+}
