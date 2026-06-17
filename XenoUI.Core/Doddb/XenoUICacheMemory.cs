@@ -1,3 +1,4 @@
+using XenoUI.Core.Components.Enums;
 using XenoUI.Core.Components.Primary;
 using XenoUI.Core.Memory;
 
@@ -35,6 +36,12 @@ public class XenoUICacheMemory : IDisposable
     public readonly XenoSlab<LayoutCache> LayoutCache;
 
     /// <summary>
+    /// Per-entity metadata: dirty flags, parent linkage, and lifecycle state.
+    /// Kept index-aligned with all other slabs.
+    /// </summary>
+    public readonly XenoSlab<EntityState> EntityStates;
+
+    /// <summary>
     /// Gets the total number of entities currently managed within the <see cref="Styles"/> slab allocator.
     /// Provides a count of <see cref="StyleComponent"/> structures being stored in contiguous memory.
     /// </summary>
@@ -48,6 +55,7 @@ public class XenoUICacheMemory : IDisposable
         LayoutCache = new XenoSlab<LayoutCache>(initialCapacity);
         Visuals = new XenoSlab<VisualComponent>(initialCapacity);
         Transforms = new XenoSlab<TransformComponent>(initialCapacity);
+        EntityStates = new XenoSlab<EntityState>(initialCapacity);
     }
 
 
@@ -76,6 +84,13 @@ public class XenoUICacheMemory : IDisposable
 
         Visuals.Push(defaultVisual);
 
+        EntityStates.Push(new EntityState
+        {
+            Dirty = LayoutDirtyFlags.All,
+            ParentId = -1,
+            IsAlive = true
+        });
+
         return id;
     }
 
@@ -91,6 +106,13 @@ public class XenoUICacheMemory : IDisposable
         // Add a corresponding visual component to the visuals slab for the new entity.
         Visuals.Push(visual);
 
+        EntityStates.Push(new EntityState
+        {
+            Dirty = LayoutDirtyFlags.All,
+            ParentId = -1,
+            IsAlive = true
+        });
+
         return id;
     }
 
@@ -100,6 +122,7 @@ public class XenoUICacheMemory : IDisposable
         Transforms.Dispose();
         Visuals.Dispose();
         LayoutCache.Dispose();
+        EntityStates.Dispose();
         ChildrenMap.Clear();
     }
 }

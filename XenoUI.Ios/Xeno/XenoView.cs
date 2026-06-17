@@ -1,6 +1,7 @@
 using SkiaSharp;
 using SkiaSharp.Views.iOS;
 using XenoUI.Core.Compisitor;
+using XenoUI.Core.Components.Enums;
 using XenoUI.Core.Pillars;
 
 namespace XenoUI.Ios.Xeno;
@@ -8,6 +9,7 @@ namespace XenoUI.Ios.Xeno;
 public class XenoView : UIViewController
 {
     private SKCanvasView _canvasView;
+    // private GLSKView _glskView;
     private XenoEngine _componentEngine;
     private int _rootPageEntityId;
 
@@ -20,6 +22,12 @@ public class XenoView : UIViewController
         {
             AutoresizingMask = UIViewAutoresizing.FlexibleWidth | UIViewAutoresizing.FlexibleHeight
         };
+
+        // Use GLSKView instead of SKCanvasView to fix rendering issues with Metal
+        // _glskView = new(View.Frame)
+        // {
+        //     AutoresizingMask = UIViewAutoresizing.FlexibleWidth | UIViewAutoresizing.FlexibleHeight
+        // };
         
         View = _canvasView;
     }
@@ -34,19 +42,51 @@ public class XenoView : UIViewController
         var scalFactor = (float)UIScreen.MainScreen.Scale;
         
         _componentEngine.SetDensity(scalFactor);
-        
-        int rootPageId = Compose.Column(_componentEngine, 20f, 40f, 0f,
-            Compose.Box(_componentEngine, width: 200f, height: 50f, backgroundColor: 0xFFFF0000), // Red header box
-            Compose.Row(_componentEngine, gap: 10f,
-                Compose.Box(_componentEngine, width: 90f, height: 90f, backgroundColor: 0xFF00FF00), // Green box left
-                Compose.Box(_componentEngine, width: 90f, height: 90f, backgroundColor: 0xFF0000FF)  // Blue box right
-            )
+
+        // Alignment showcase demo
+        int rootPageId = Compose.Column(_componentEngine, gap: 20f,
+            padding: Spacing.All(40f),
+            margin: Spacing.All(0f),
+            mainAxis: MainAxisAlignment.Start,
+            crossAxis: CrossAxisAlignment.Stretch,
+            children: [
+                // Red header — stretches to full width via CrossAxisAlignment.Stretch
+                Compose.Box(_componentEngine, width: 0f, height: 60f, backgroundColor: 0xFFFF0000),
+
+                // Evenly spaced row with varying heights to show cross-axis centering
+                Compose.Row(_componentEngine, gap: 0f,
+                    padding: Spacing.All(0f),
+                    margin: Spacing.All(0f),
+                    mainAxis: MainAxisAlignment.SpaceEvenly,
+                    crossAxis: CrossAxisAlignment.Center,
+                    children: [
+                        Compose.Box(_componentEngine, 80f, 80f, 0xFF00FF00),
+                        Compose.Box(_componentEngine, 80f, 120f, 0xFF0000FF),
+                        Compose.Box(_componentEngine, 80f, 60f, 0xFFFFAA00)
+                    ]
+                ),
+
+                // FlexGrow demo — purple/orange fixed, green fills remaining space
+                Compose.Row(_componentEngine, gap: 8f,
+                    padding: Spacing.All(0f),
+                    margin: Spacing.All(0f),
+                    mainAxis: MainAxisAlignment.Start,
+                    crossAxis: CrossAxisAlignment.Start,
+                    children: [
+                        Compose.Box(_componentEngine, 60f, 40f, 0xFF9C27B0),
+                        Compose.Box(_componentEngine, 0f, 40f, 0xFF4CAF50,
+                            padding: Spacing.All(0f), margin: Spacing.All(0f), flexGrow: 1f),
+                        Compose.Box(_componentEngine, 60f, 40f, 0xFFFF5722)
+                    ]
+                )
+            ]
         );
         
         _rootPageEntityId = rootPageId;
 
         // 5. Bind the Skia paint surface event straight to our rendering loop handoff
         _canvasView.PaintSurface += OnPaintSurface;
+        // _glskView.PaintSurface += OnPaintSurface;
     }
     
     private void OnPaintSurface(object sender, SKPaintSurfaceEventArgs e)
@@ -70,6 +110,7 @@ public class XenoView : UIViewController
         {
             // Unbind the canvas event to prevent iOS memory footprint leaks
             _canvasView.PaintSurface -= OnPaintSurface;
+            // _glskView.PaintSurface -= OnPaintSurface;   
             // _componentEngine.Clear(); // to be added
         }
         base.Dispose(disposing);

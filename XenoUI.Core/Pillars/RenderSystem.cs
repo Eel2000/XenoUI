@@ -1,4 +1,4 @@
-﻿using SkiaSharp;
+using SkiaSharp;
 using XenoUI.Core.Doddb;
 
 namespace XenoUI.Core.Pillars;
@@ -47,6 +47,10 @@ public class RenderSystem
 
         for (int elementIndex = 0; elementIndex < cacheMemory.EntityCount; elementIndex++)
         {
+            // Skip dead (soft-deleted) entities
+            ref var state = ref cacheMemory.EntityStates.Get(elementIndex);
+            if (!state.IsAlive) continue;
+
             // Retrieve the style, visual, and transform components for the current UI element from the cache memory.
             ref var transform = ref cacheMemory.Transforms.Get(elementIndex);
             ref var visual = ref cacheMemory.Visuals.Get(elementIndex);

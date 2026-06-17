@@ -32,11 +32,15 @@ public static class Compose
         return CreateBase(engine, type, Spacing.All(padding), Spacing.All(margin));
     }
 
-    private static int CreateBase(XenoEngine engine, LayoutDirection type, Spacing padding, Spacing margin)
+    private static int CreateBase(XenoEngine engine, LayoutDirection type, Spacing padding, Spacing margin,
+        MainAxisAlignment mainAxis = MainAxisAlignment.Start,
+        CrossAxisAlignment crossAxis = CrossAxisAlignment.Start)
     {
         var style = new StyleComponent
         {
-            LayoutDirection = type
+            LayoutDirection = type,
+            MainAxisAlignment = mainAxis,
+            CrossAxisAlignment = crossAxis
         };
 
         ApplySpacing(ref style, padding, margin);
@@ -65,12 +69,13 @@ public static class Compose
         return Box(engine, width, height, backgroundColor, padding, default);
     }
 
-    public static int Box(XenoEngine engine, float width, float height, uint backgroundColor, Spacing padding, Spacing margin)
+    public static int Box(XenoEngine engine, float width, float height, uint backgroundColor, Spacing padding, Spacing margin, float flexGrow = 0f)
     {
         var style = new StyleComponent
         {
             Width = width,
-            Height = height
+            Height = height,
+            FlexGrow = flexGrow
         };
 
         ApplySpacing(ref style, padding, margin);
@@ -107,7 +112,13 @@ public static class Compose
 
     public static int Column(XenoEngine engine, float gap, Spacing padding, Spacing margin, params int[] children)
     {
-        var stackId = CreateBase(engine, LayoutDirection.Vertical, padding, margin);
+        return Column(engine, gap, padding, margin, MainAxisAlignment.Start, CrossAxisAlignment.Start, children);
+    }
+
+    public static int Column(XenoEngine engine, float gap, Spacing padding, Spacing margin,
+        MainAxisAlignment mainAxis, CrossAxisAlignment crossAxis, params int[] children)
+    {
+        var stackId = CreateBase(engine, LayoutDirection.Vertical, padding, margin, mainAxis, crossAxis);
 
         // Using the 'ref' keyword assignment to prevent mutating an isolated struct copy
         ref var style = ref engine.XenoUICacheMemory.Styles.Get(stackId);
@@ -146,7 +157,13 @@ public static class Compose
 
     public static int Row(XenoEngine engine, float gap, Spacing padding, Spacing margin, params int[] children)
     {
-        var stackId = CreateBase(engine, LayoutDirection.Horizontal, padding, margin);
+        return Row(engine, gap, padding, margin, MainAxisAlignment.Start, CrossAxisAlignment.Start, children);
+    }
+
+    public static int Row(XenoEngine engine, float gap, Spacing padding, Spacing margin,
+        MainAxisAlignment mainAxis, CrossAxisAlignment crossAxis, params int[] children)
+    {
+        var stackId = CreateBase(engine, LayoutDirection.Horizontal, padding, margin, mainAxis, crossAxis);
 
         // using the 'ref' keyword assignment to prevent mutating an isolated struct copy
         ref var style = ref engine.XenoUICacheMemory.Styles.Get(stackId);

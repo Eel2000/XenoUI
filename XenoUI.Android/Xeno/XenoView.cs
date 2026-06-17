@@ -1,7 +1,8 @@
-﻿using Android.Content;
+using Android.Content;
 using SkiaSharp;
 using SkiaSharp.Views.Android;
 using XenoUI.Core.Compisitor;
+using XenoUI.Core.Components.Enums;
 using XenoUI.Core.Pillars;
 
 namespace XenoUI.Android.Xeno
@@ -23,16 +24,43 @@ namespace XenoUI.Android.Xeno
             // 2. STASH IT IN THE ENGINE IMMEDIATELY
             _componentEngine.SetDensity(density);
 
-            // let test first
-            // _componentEngine.CreateButton(100, 400, 0xFFCC7A00); // Create a button with specified width, height, and background color.
+            // Alignment showcase demo
+            int rootPageId = Compose.Column(_componentEngine, gap: 20f,
+                padding: Spacing.All(16f),
+                margin: Spacing.All(0f),
+                mainAxis: MainAxisAlignment.Start,
+                crossAxis: CrossAxisAlignment.Stretch,
+                children: [
+                    // Red header — stretches to full width via CrossAxisAlignment.Stretch
+                    Compose.Box(_componentEngine, width: 0f, height: 60f, backgroundColor: 0xFFFF0000),
 
-            // Inside a Screen component file
-            int rootPageId = Compose.Column(_componentEngine, 20f, 10f, 0f,
-                Compose.Box(_componentEngine, width: 200f, height: 50f, backgroundColor: 0xFFFF0000), // Red header box
-                Compose.Row(_componentEngine, gap: 10f,
-                    Compose.Box(_componentEngine, width: 90f, height: 90f, backgroundColor: 0xFF00FF00), // Green box left
-                    Compose.Box(_componentEngine, width: 90f, height: 90f, backgroundColor: 0xFF0000FF)  // Blue box right
-                )
+                    // Evenly spaced row with varying heights to show cross-axis centering
+                    Compose.Row(_componentEngine, gap: 0f,
+                        padding: Spacing.All(0f),
+                        margin: Spacing.All(0f),
+                        mainAxis: MainAxisAlignment.SpaceEvenly,
+                        crossAxis: CrossAxisAlignment.Center,
+                        children: [
+                            Compose.Box(_componentEngine, 80f, 80f, 0xFF00FF00),
+                            Compose.Box(_componentEngine, 80f, 120f, 0xFF0000FF),
+                            Compose.Box(_componentEngine, 80f, 60f, 0xFFFFAA00)
+                        ]
+                    ),
+
+                    // FlexGrow demo — purple/orange fixed, green fills remaining space
+                    Compose.Row(_componentEngine, gap: 8f,
+                        padding: Spacing.All(0f),
+                        margin: Spacing.All(0f),
+                        mainAxis: MainAxisAlignment.Start,
+                        crossAxis: CrossAxisAlignment.Start,
+                        children: [
+                            Compose.Box(_componentEngine, 60f, 40f, 0xFF9C27B0),
+                            Compose.Box(_componentEngine, 0f, 40f, 0xFF4CAF50,
+                                padding: Spacing.All(0f), margin: Spacing.All(0f), flexGrow: 1f),
+                            Compose.Box(_componentEngine, 60f, 40f, 0xFFFF5722)
+                        ]
+                    )
+                ]
             );
 
             _rootPageEntityId = rootPageId; // Store the root page entity ID for rendering.
