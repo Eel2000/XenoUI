@@ -23,10 +23,10 @@
   </ItemGroup>
 
   <ItemGroup>
-    <Using Include="XenoUI.Core.Compisitor" />
-    <Using Include="XenoUI.Core.Compisitor.Widgets" />
+    <Using Include="XenoUI.Core.Compositor" />
+    <Using Include="XenoUI.Core.Compositor.Widgets" />
     <Using Include="XenoUI.Core.Components.Enums" />
-    <Using Include="XenoUI.Core.Compisitor.Compose" Static="true" />
+    <Using Include="XenoUI.Core.Compositor.Compose" Static="true" />
   </ItemGroup>
 
   <PropertyGroup>
