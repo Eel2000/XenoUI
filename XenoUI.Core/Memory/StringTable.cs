@@ -28,4 +28,10 @@ public class StringTable
     /// Gets the total number of stored strings.
     /// </summary>
     public int Count => _strings.Count;
+
+    /// <summary>
+    /// Clears all stored strings. Called during Rebuild() to prepare
+    /// for fresh string registration from the next Body() call.
+    /// </summary>
+    public void Clear() => _strings.Clear();
 }

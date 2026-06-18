@@ -1,4 +1,4 @@
-﻿<Project>
+<Project>
 	<UsingTask TaskName="GenerateManifests" AssemblyFile="$(XenoSdkTasksPath)XenoUI.BuildTasks.dll" />
 
 	<Target Name="GenerateXenoManifests" BeforeTargets="BeforeBuild">
@@ -11,5 +11,16 @@
 
 	<ItemGroup>
 		<Compile Remove="Platforms\**" />
+	</ItemGroup>
+
+	<!-- Inject platform entry points into the consumer app -->
+	<ItemGroup Condition="'$(TargetPlatformIdentifier)' == 'ios'">
+		<Compile Include="$(MSBuildThisFileDirectory)platforms/ios/Main.cs"
+				 Link="Platforms/ios/Main.cs" />
+	</ItemGroup>
+
+	<ItemGroup Condition="'$(TargetPlatformIdentifier)' == 'android'">
+		<Compile Include="$(MSBuildThisFileDirectory)platforms/android/MainActivity.cs"
+				 Link="Platforms/android/MainActivity.cs" />
 	</ItemGroup>
 </Project>

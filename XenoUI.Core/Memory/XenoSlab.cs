@@ -93,6 +93,13 @@ public unsafe class XenoSlab<T> : IDisposable where T : unmanaged
         _capacity = newCapacity;
     }
 
+    /// <summary>
+    /// Resets the slab count to 0 without freeing the underlying memory.
+    /// The buffer is reused on the next Push() — zero reallocation.
+    /// Used by Engine.Reset() during Rebuild() to clear the ECS in-place.
+    /// </summary>
+    public void Clear() => _count = 0;
+
     public void Dispose()
     {
         // Free the allocated memory when the slab is disposed. This is crucial to prevent memory leaks, as we're manually managing memory here.

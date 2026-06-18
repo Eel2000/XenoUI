@@ -1,9 +1,9 @@
 using XenoUI.Core.Components.Enums;
 using XenoUI.Core.Components.Primary;
-using XenoUI.Core.Compisitor.Widgets;
+using XenoUI.Core.Compositor.Widgets;
 using XenoUI.Core.Pillars;
 
-namespace XenoUI.Core.Compisitor;
+namespace XenoUI.Core.Compositor;
 
 /// <summary>
 /// Provides a set of static methods for composing UI elements or components within the XenoUI framework.

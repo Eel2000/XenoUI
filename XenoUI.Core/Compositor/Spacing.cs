@@ -1,4 +1,4 @@
-namespace XenoUI.Core.Compisitor;
+namespace XenoUI.Core.Compositor;
 
 /// <summary>
 /// Represents per-side spacing values used for padding and margin.

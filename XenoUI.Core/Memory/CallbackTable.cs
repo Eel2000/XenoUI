@@ -29,4 +29,10 @@ public class CallbackTable
     /// Gets the total number of stored callbacks.
     /// </summary>
     public int Count => _callbacks.Count;
+
+    /// <summary>
+    /// Clears all stored callbacks. Called during Rebuild() to prepare
+    /// for fresh callback registration from the next Body() call.
+    /// </summary>
+    public void Clear() => _callbacks.Clear();
 }

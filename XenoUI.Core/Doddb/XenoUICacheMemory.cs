@@ -148,6 +148,25 @@ public class XenoUICacheMemory : IDisposable
         return id;
     }
 
+    /// <summary>
+    /// Clears all slabs and managed tables in-place without freeing native memory.
+    /// Slab buffers are reused on the next Body() call — zero reallocation.
+    /// Called by Engine.Reset() during Rebuild().
+    /// </summary>
+    public void Reset()
+    {
+        Styles.Clear();
+        Transforms.Clear();
+        Visuals.Clear();
+        LayoutCache.Clear();
+        EntityStates.Clear();
+        Texts.Clear();
+        Interactions.Clear();
+        Strings.Clear();
+        Callbacks.Clear();
+        ChildrenMap.Clear();
+    }
+
     public void Dispose()
     {
         Styles.Dispose();

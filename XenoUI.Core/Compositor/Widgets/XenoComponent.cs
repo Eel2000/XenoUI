@@ -1,7 +1,6 @@
 using XenoUI.Core.Components.Enums;
-using XenoUI.Core.Components.Primary;
 
-namespace XenoUI.Core.Compisitor.Widgets;
+namespace XenoUI.Core.Compositor.Widgets;
 
 /// <summary>
 /// Lightweight, stack-allocated handle to an entity in the ECS.

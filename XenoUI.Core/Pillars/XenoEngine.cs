@@ -1,7 +1,7 @@
 using SkiaSharp;
-using XenoUI.Core.Compisitor;
 using XenoUI.Core.Components.Enums;
 using XenoUI.Core.Components.Primary;
+using XenoUI.Core.Compositor;
 using XenoUI.Core.Doddb;
 
 namespace XenoUI.Core.Pillars;
@@ -322,6 +322,20 @@ public class XenoEngine
             foreach (var childId in children)
                 ClearDirtyFlags(childId);
         }
+    }
+
+    // ── Reset (for Rebuild) ─────────────────────────────────────────
+
+    /// <summary>
+    /// Clears all entity data in-place for a full UI rebuild.
+    /// Slab memory buffers are reused — zero reallocation.
+    /// Called by XenoApp.Rebuild().
+    /// </summary>
+    public void Reset()
+    {
+        XenoUICacheMemory.Reset();
+        _lastLogicalWidth = 0;
+        _lastLogicalHeight = 0;
     }
 
     public void Dispose()
