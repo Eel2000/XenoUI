@@ -1,4 +1,4 @@
-﻿//using SkiaSharp;
+//using SkiaSharp;
 //using System;
 //using System.Collections.Generic;
 //using System.Text;
@@ -6,7 +6,7 @@
 //using XenoUI.Core.Doddb;
 //using XenoUI.Core.Pillars;
 
-//namespace XenoUI.Core.Compisitor;
+//namespace XenoUI.Core.Compositor;
 
 ///// <summary>
 ///// Represents the core engine responsible for managing UI components, their layout,
