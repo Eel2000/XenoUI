@@ -16,22 +16,25 @@
 	<!--
 	  Late-binding properties: evaluated AFTER the consumer's PropertyGroup,
 	  so XenoAppId, XenoMinIosVersion, XenoMinAndroidVersion are finalized.
+	  NOTE: TargetPlatformIdentifier is case-sensitive: 'iOS' not 'ios', 'Android' not 'android'.
 	-->
 	<PropertyGroup>
 		<ApplicationId Condition="'$(ApplicationId)' == ''">$(XenoAppId)</ApplicationId>
 	</PropertyGroup>
 
-	<PropertyGroup Condition="'$(TargetPlatformIdentifier)' == 'ios'">
-		<SupportedOSPlatformVersion Condition="'$(SupportedOSPlatformVersion)' == ''">$(XenoMinIosVersion)</SupportedOSPlatformVersion>
+	<PropertyGroup Condition="'$(TargetPlatformIdentifier)' == 'iOS'">
+		<!-- Force-override: the iOS SDK pre-sets this to 26.2 from the TFM.
+		     We override with the consumer's XenoMinIosVersion (default: 13.0). -->
+		<SupportedOSPlatformVersion>$(XenoMinIosVersion)</SupportedOSPlatformVersion>
 	</PropertyGroup>
 
-	<PropertyGroup Condition="'$(TargetPlatformIdentifier)' == 'android'">
-		<SupportedOSPlatformVersion Condition="'$(SupportedOSPlatformVersion)' == ''">$(XenoMinAndroidVersion)</SupportedOSPlatformVersion>
+	<PropertyGroup Condition="'$(TargetPlatformIdentifier)' == 'Android'">
+		<SupportedOSPlatformVersion>$(XenoMinAndroidVersion)</SupportedOSPlatformVersion>
 		<EmbedAssembliesIntoApk Condition="'$(EmbedAssembliesIntoApk)' == ''">true</EmbedAssembliesIntoApk>
 	</PropertyGroup>
 
 	<!-- Inject platform entry points into the consumer app -->
-	<ItemGroup Condition="'$(TargetPlatformIdentifier)' == 'ios'">
+	<ItemGroup Condition="'$(TargetPlatformIdentifier)' == 'iOS'">
 		<Compile Include="$(MSBuildThisFileDirectory)platforms/ios/Main.cs"
 				 Link="Platforms/ios/Main.cs" />
 	</ItemGroup>
@@ -40,12 +43,12 @@
 	     iOS SDK only recognizes Info.plist in the project root — linked files are ignored. -->
 	<Target Name="_XenoCopyDefaultInfoPlist"
 			BeforeTargets="BeforeBuild"
-			Condition="'$(TargetPlatformIdentifier)' == 'ios' and !Exists('$(MSBuildProjectDirectory)/Info.plist')">
+			Condition="'$(TargetPlatformIdentifier)' == 'iOS' and !Exists('$(MSBuildProjectDirectory)/Info.plist')">
 		<Copy SourceFiles="$(MSBuildThisFileDirectory)platforms/ios/Info.plist"
 			  DestinationFiles="$(MSBuildProjectDirectory)/Info.plist" />
 	</Target>
 
-	<ItemGroup Condition="'$(TargetPlatformIdentifier)' == 'android'">
+	<ItemGroup Condition="'$(TargetPlatformIdentifier)' == 'Android'">
 		<Compile Include="$(MSBuildThisFileDirectory)platforms/android/MainActivity.cs"
 				 Link="Platforms/android/MainActivity.cs" />
 	</ItemGroup>

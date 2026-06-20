@@ -16,9 +16,9 @@
     <ProjectReference Include="$(MSBuildThisFileDirectory)XenoUI.Core/XenoUI.Core.csproj" />
     <ProjectReference Include="$(MSBuildThisFileDirectory)XenoUI.StandardLibrary/XenoUI.StandardLibrary.csproj" />
 
-    <ProjectReference Condition="'$(TargetPlatformIdentifier)' == 'android'"
+    <ProjectReference Condition="'$(TargetPlatformIdentifier)' == 'Android'"
                       Include="$(MSBuildThisFileDirectory)XenoUI.Android/XenoUI.Android.csproj" />
-    <ProjectReference Condition="'$(TargetPlatformIdentifier)' == 'ios'"
+    <ProjectReference Condition="'$(TargetPlatformIdentifier)' == 'iOS'"
                       Include="$(MSBuildThisFileDirectory)XenoUI.Ios/XenoUI.Ios.csproj" />
   </ItemGroup>
 

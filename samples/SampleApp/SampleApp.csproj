@@ -13,17 +13,10 @@
     <ApplicationVersion>1</ApplicationVersion>
     <ApplicationDisplayVersion>1.0</ApplicationDisplayVersion>
 
-    <!-- Minimum OS versions (defaults: iOS 13.0, Android API 24) -->
-     <XenoMinIosVersion>15.0</XenoMinIosVersion> 
-    <!-- <XenoMinAndroidVersion>26</XenoMinAndroidVersion> -->
-  </PropertyGroup>
-
-  <PropertyGroup Condition=" '$(Configuration)' == 'Debug' ">
-    <AndroidPackageFormat>apk</AndroidPackageFormat>
-    <AndroidUseAapt2>true</AndroidUseAapt2>
-    <AndroidLinkTool>r8</AndroidLinkTool>
-    <MtouchHttpClientHandler>HttpClientHandler</MtouchHttpClientHandler>
-    <CodesignKey>iPhone Distribution</CodesignKey>
+    <!-- Minimum OS version — this is the value that controls which simulators/devices
+         can run the app. Without it, .NET defaults to the SDK version (e.g. 26.2).
+         Set it per platform or use a single value for both. -->
+    <SupportedOSPlatformVersion>13.0</SupportedOSPlatformVersion>
   </PropertyGroup>
 
   <Import Project="../../Sdk.targets" />
