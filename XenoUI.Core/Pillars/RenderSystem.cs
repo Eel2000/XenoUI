@@ -9,9 +9,9 @@ namespace XenoUI.Core.Pillars;
 /// It processes visual and transform data from a UI cache memory to draw elements efficiently using SkiaSharp.
 /// </summary>
 /// <remarks>
-/// This rendering system operates at the core of the UI framework, processing cached data to output the visual
-/// representation of the UI. It supports features such as drawing rounded or rectangular shapes with specified
-/// dimensions and colors.
+/// Uses depth-first tree traversal (painter's algorithm) to ensure correct Z-order:
+/// parent backgrounds are drawn first, then children on top. This guarantees that
+/// child text/content is always visible above parent container backgrounds.
 /// </remarks>
 public class RenderSystem
 {
@@ -42,38 +42,48 @@ public class RenderSystem
     private readonly Dictionary<float, SKFont> _fontCache = new();
 
     /// <summary>
-    /// Renders UI elements onto the provided canvas based on the cached data in the specified memory slab.
+    /// Renders UI elements onto the provided canvas using depth-first tree traversal.
+    /// Parent backgrounds are drawn first, then children on top (painter's algorithm).
     /// </summary>
     /// <param name="canvas">The SKCanvas instance where the UI elements will be drawn.</param>
     /// <param name="cacheMemory">The XenoUICacheMemory instance containing precomputed visual, style, and transform data for rendering.</param>
+    /// <param name="rootEntityId">The root entity to start rendering from. Determines tree traversal order.</param>
     /// <param name="density">The screen density factor, used to convert layout units to physical pixels.</param>
-    public void Render(SKCanvas canvas, XenoUICacheMemory cacheMemory, float density, bool showDebugBounds = false)
+    /// <param name="showDebugBounds">When true, draws cyan wireframe bounds and entity IDs for debugging.</param>
+    public void Render(SKCanvas canvas, XenoUICacheMemory cacheMemory, int rootEntityId, float density, bool showDebugBounds = false)
     {
         if (showDebugBounds)
             _debugTextFont.Size = 10f * Math.Max(density, 1f);
 
-        for (int elementIndex = 0; elementIndex < cacheMemory.EntityCount; elementIndex++)
+        // Depth-first tree traversal: parent drawn first, children drawn on top
+        RenderEntity(canvas, cacheMemory, rootEntityId, density, showDebugBounds);
+    }
+
+    /// <summary>
+    /// Recursively renders a single entity and then its children (depth-first).
+    /// This ensures correct Z-order: parent background → child content.
+    /// </summary>
+    private void RenderEntity(SKCanvas canvas, XenoUICacheMemory cacheMemory, int entityId, float density, bool showDebugBounds)
+    {
+        // Skip dead (soft-deleted) entities
+        ref var state = ref cacheMemory.EntityStates.Get(entityId);
+        if (!state.IsAlive) return;
+
+        // Retrieve the style, visual, and transform components for the current UI element from the cache memory.
+        ref var transform = ref cacheMemory.Transforms.Get(entityId);
+        ref var visual = ref cacheMemory.Visuals.Get(entityId);
+        ref var interaction = ref cacheMemory.Interactions.Get(entityId);
+
+        // MULTIPLY BY DENSITY TO CONVERT DP BACK TO PHYSICAL PIXELS FOR THE CANVAS
+        var rect = new SKRect(
+            transform.X * density,
+            transform.Y * density,
+            (transform.X + transform.Width) * density,
+            (transform.Y + transform.Height) * density
+        );
+
+        if (rect.Width > 0 && rect.Height > 0)
         {
-            // Skip dead (soft-deleted) entities
-            ref var state = ref cacheMemory.EntityStates.Get(elementIndex);
-            if (!state.IsAlive) continue;
-
-            // Retrieve the style, visual, and transform components for the current UI element from the cache memory.
-            ref var transform = ref cacheMemory.Transforms.Get(elementIndex);
-            ref var visual = ref cacheMemory.Visuals.Get(elementIndex);
-            ref var interaction = ref cacheMemory.Interactions.Get(elementIndex);
-
-            // MULTIPLY BY DENSITY TO CONVERT DP BACK TO PHYSICAL PIXELS FOR THE CANVAS
-            var rect = new SKRect(
-                transform.X * density,
-                transform.Y * density,
-                (transform.X + transform.Width) * density,
-                (transform.Y + transform.Height) * density
-            );
-
-            if (rect.Width <= 0 || rect.Height <= 0)
-                continue;
-
             // ── Pressed tint (Visual dirty → zero layout cost) ────
             uint drawColor = visual.Color;
             if (interaction.TapCallbackId >= 0 && interaction.State == InteractionState.Pressed)
@@ -93,7 +103,7 @@ public class RenderSystem
             }
 
             // ── Text rendering ────────────────────────────────────
-            ref var textComp = ref cacheMemory.Texts.Get(elementIndex);
+            ref var textComp = ref cacheMemory.Texts.Get(entityId);
             if (textComp.StringId >= 0)
             {
                 string text = cacheMemory.Strings.Get(textComp.StringId);
@@ -110,7 +120,16 @@ public class RenderSystem
             if (showDebugBounds)
             {
                 canvas.DrawRect(rect, _debugBoundsPaint);
-                canvas.DrawText(elementIndex.ToString(), rect.Left + (2f * density), rect.Top + (12f * density), SKTextAlign.Left, _debugTextFont, _debugTextPaint);
+                canvas.DrawText(entityId.ToString(), rect.Left + (2f * density), rect.Top + (12f * density), SKTextAlign.Left, _debugTextFont, _debugTextPaint);
+            }
+        }
+
+        // ── Recurse into children (drawn ON TOP of parent) ────────
+        if (cacheMemory.ChildrenMap.TryGetValue(entityId, out var children))
+        {
+            foreach (int childId in children)
+            {
+                RenderEntity(canvas, cacheMemory, childId, density, showDebugBounds);
             }
         }
     }

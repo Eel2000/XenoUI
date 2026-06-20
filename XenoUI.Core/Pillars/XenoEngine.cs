@@ -306,7 +306,7 @@ public class XenoEngine
         ClearDirtyFlags(rootPageEntityId);
 
         // 3. Hand the final calculated transforms over to Skia to blit pixels to the screen
-        RenderSystem.Render(canvas, XenoUICacheMemory, ScreenDensity, ShowDebugBounds);
+        RenderSystem.Render(canvas, XenoUICacheMemory, rootPageEntityId, ScreenDensity, ShowDebugBounds);
     }
 
     /// <summary>
