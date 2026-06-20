@@ -1,5 +1,6 @@
 using XenoUI.Core.Compositor;
 using XenoUI.Core.Compositor.Widgets;
+using SampleApp.Components;
 
 namespace SampleApp.Pages;
 
@@ -13,7 +14,7 @@ public class HomePage : XenoPage
     public override XenoComponent Body() =>
         Column(
                 //TODO: to be changed , I don't like the 'new' keyword when adding the component, the body too should be removed
-            new Components.HeaderBar("Home").Body(),
+            HeaderBar.Header("Home page"),
 
             Text($"Tapped {_counter} times", 18)
                 .TextColor(0xFF212121).Padding(12),

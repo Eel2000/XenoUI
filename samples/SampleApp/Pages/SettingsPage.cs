@@ -1,3 +1,4 @@
+using SampleApp.Components;
 using XenoUI.Core.Compositor;
 using XenoUI.Core.Compositor.Widgets;
 
@@ -12,7 +13,7 @@ public class SettingsPage : XenoPage
 
     public override XenoComponent Body() =>
         Column(
-            new Components.HeaderBar("Settings").Body(),
+            HeaderBar.Header("Settings"),
 
             Text($"Dark Mode: {(_darkMode ? "ON" : "OFF")}", 18)
                 .TextColor(0xFF212121).Padding(12),

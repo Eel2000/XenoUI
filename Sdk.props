@@ -27,6 +27,8 @@
     <Using Include="XenoUI.Core.Compositor.Widgets" />
     <Using Include="XenoUI.Core.Components.Enums" />
     <Using Include="XenoUI.Core.Compositor.Compose" Static="true" />
+    <Using Include="XenoUI.StandardLibrary.Controls" />
+    <Using Include="XenoUI.StandardLibrary.Controls.Widgets" Static="true" />
   </ItemGroup>
 
   <!-- Defaults ONLY — consumer can override all of these in their csproj PropertyGroup -->

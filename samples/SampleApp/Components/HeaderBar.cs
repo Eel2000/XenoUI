@@ -10,11 +10,18 @@ public class HeaderBar
 {
     private readonly string _title;
 
-    public HeaderBar(string title) => _title = title;
+    private HeaderBar(string title) => _title = title;
 
     public XenoComponent Body() =>
         Row(
             Text(_title, 22).TextColor(0xFFFFFFFF)
         )
         .Padding(horizontal:0,vertical:20).Background(0xFF1E88E5);
+    
+    /// <summary>
+    /// Fluent API for creating a header bar.
+    /// </summary>
+    /// <param name="title"></param>
+    /// <returns> the actual reusable component</returns>
+    public static XenoComponent Header(string title) => new HeaderBar(title).Body();
 }
