@@ -12,6 +12,7 @@ public class HomePage : XenoPage
 
     public override XenoComponent Body() =>
         Column(
+                //TODO: to be changed , I don't like the 'new' keyword when adding the component, the body too should be removed
             new Components.HeaderBar("Home").Body(),
 
             Text($"Tapped {_counter} times", 18)

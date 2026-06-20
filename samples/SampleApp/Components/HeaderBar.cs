@@ -16,5 +16,5 @@ public class HeaderBar
         Row(
             Text(_title, 22).TextColor(0xFFFFFFFF)
         )
-        .Padding(16).Background(0xFF1E88E5);
+        .Padding(horizontal:0,vertical:20).Background(0xFF1E88E5);
 }

@@ -43,7 +43,7 @@ public class XenoView : UIViewController
         // Discover the developer's XenoApp subclass
         _app = XenoAppDiscovery.Find();
         _app.Engine = _engine;
-        _app.OnRebuildRequested = () => _canvasView.SetNeedsDisplay();
+        _app.OnRebuildRequested = () => _skglView.SetNeedsDisplay();
 
         // OnStart() → Page<>() → Navigate<>() → Body()
         _app.InitialBuild();
@@ -59,9 +59,9 @@ public class XenoView : UIViewController
         base.TouchesBegan(touches, evt);
         if (touches.AnyObject is UITouch touch)
         {
-            var point = touch.LocationInView(_canvasView);
+            var point = touch.LocationInView(_skglView);
             _engine.HandlePointerDown((float)point.X, (float)point.Y);
-            _canvasView.SetNeedsDisplay();
+            _skglView.SetNeedsDisplay();
         }
     }
 
@@ -70,9 +70,9 @@ public class XenoView : UIViewController
         base.TouchesEnded(touches, evt);
         if (touches.AnyObject is UITouch touch)
         {
-            var point = touch.LocationInView(_canvasView);
+            var point = touch.LocationInView(_skglView);
             _engine.HandlePointerUp((float)point.X, (float)point.Y);
-            _canvasView.SetNeedsDisplay();
+            _skglView.SetNeedsDisplay();
         }
     }
 
@@ -81,9 +81,9 @@ public class XenoView : UIViewController
         base.TouchesCancelled(touches, evt);
         if (touches.AnyObject is UITouch touch)
         {
-            var point = touch.LocationInView(_canvasView);
+            var point = touch.LocationInView(_skglView);
             _engine.HandlePointerUp((float)point.X, (float)point.Y);
-            _canvasView.SetNeedsDisplay();
+            _skglView.SetNeedsDisplay();
         }
     }
     
@@ -113,7 +113,8 @@ public class XenoView : UIViewController
     {
         if (disposing)
         {
-            _canvasView.PaintSurface -= OnPaintSurface;
+            // _canvasView.PaintSurface -= OnPaintSurface;
+            _skglView.PaintSurface -= OnPaintSkglSurface;
         }
         base.Dispose(disposing);
     }
