@@ -1,16 +1,30 @@
 <Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- SDK must be imported FIRST so IDEs see platform references during design-time eval -->
+  <Import Project="../../Sdk.props" />
+
   <PropertyGroup>
     <TargetFrameworks>net10.0-android;net10.0-ios</TargetFrameworks>
     <OutputType>Exe</OutputType>
+
+    <!-- App identity -->
     <XenoAppId>com.xenoui.sample</XenoAppId>
     <XenoAppName>XenoUI Sample</XenoAppName>
-    <SupportedOSPlatformVersion Condition="'$(TargetPlatformIdentifier)' == 'android'">24</SupportedOSPlatformVersion>
-    <SupportedOSPlatformVersion Condition="'$(TargetPlatformIdentifier)' == 'ios'">13.0</SupportedOSPlatformVersion>
-    <ApplicationId Condition="'$(TargetPlatformIdentifier)' == 'android'">com.xenoui.sample</ApplicationId>
     <ApplicationVersion>1</ApplicationVersion>
     <ApplicationDisplayVersion>1.0</ApplicationDisplayVersion>
+
+    <!-- Minimum OS versions (defaults: iOS 13.0, Android API 24) -->
+     <XenoMinIosVersion>15.0</XenoMinIosVersion> 
+    <!-- <XenoMinAndroidVersion>26</XenoMinAndroidVersion> -->
   </PropertyGroup>
 
-  <Import Project="../../Sdk.props" />
+  <PropertyGroup Condition=" '$(Configuration)' == 'Debug' ">
+    <AndroidPackageFormat>apk</AndroidPackageFormat>
+    <AndroidUseAapt2>true</AndroidUseAapt2>
+    <AndroidLinkTool>r8</AndroidLinkTool>
+    <MtouchHttpClientHandler>HttpClientHandler</MtouchHttpClientHandler>
+    <CodesignKey>iPhone Distribution</CodesignKey>
+  </PropertyGroup>
+
   <Import Project="../../Sdk.targets" />
 </Project>

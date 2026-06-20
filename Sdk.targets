@@ -13,11 +13,37 @@
 		<Compile Remove="Platforms\**" />
 	</ItemGroup>
 
+	<!--
+	  Late-binding properties: evaluated AFTER the consumer's PropertyGroup,
+	  so XenoAppId, XenoMinIosVersion, XenoMinAndroidVersion are finalized.
+	-->
+	<PropertyGroup>
+		<ApplicationId Condition="'$(ApplicationId)' == ''">$(XenoAppId)</ApplicationId>
+	</PropertyGroup>
+
+	<PropertyGroup Condition="'$(TargetPlatformIdentifier)' == 'ios'">
+		<SupportedOSPlatformVersion Condition="'$(SupportedOSPlatformVersion)' == ''">$(XenoMinIosVersion)</SupportedOSPlatformVersion>
+	</PropertyGroup>
+
+	<PropertyGroup Condition="'$(TargetPlatformIdentifier)' == 'android'">
+		<SupportedOSPlatformVersion Condition="'$(SupportedOSPlatformVersion)' == ''">$(XenoMinAndroidVersion)</SupportedOSPlatformVersion>
+		<EmbedAssembliesIntoApk Condition="'$(EmbedAssembliesIntoApk)' == ''">true</EmbedAssembliesIntoApk>
+	</PropertyGroup>
+
 	<!-- Inject platform entry points into the consumer app -->
 	<ItemGroup Condition="'$(TargetPlatformIdentifier)' == 'ios'">
 		<Compile Include="$(MSBuildThisFileDirectory)platforms/ios/Main.cs"
 				 Link="Platforms/ios/Main.cs" />
 	</ItemGroup>
+
+	<!-- Copy default Info.plist if the consumer doesn't have one.
+	     iOS SDK only recognizes Info.plist in the project root — linked files are ignored. -->
+	<Target Name="_XenoCopyDefaultInfoPlist"
+			BeforeTargets="BeforeBuild"
+			Condition="'$(TargetPlatformIdentifier)' == 'ios' and !Exists('$(MSBuildProjectDirectory)/Info.plist')">
+		<Copy SourceFiles="$(MSBuildThisFileDirectory)platforms/ios/Info.plist"
+			  DestinationFiles="$(MSBuildProjectDirectory)/Info.plist" />
+	</Target>
 
 	<ItemGroup Condition="'$(TargetPlatformIdentifier)' == 'android'">
 		<Compile Include="$(MSBuildThisFileDirectory)platforms/android/MainActivity.cs"

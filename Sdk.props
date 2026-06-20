@@ -29,10 +29,17 @@
     <Using Include="XenoUI.Core.Compositor.Compose" Static="true" />
   </ItemGroup>
 
+  <!-- Defaults ONLY — consumer can override all of these in their csproj PropertyGroup -->
   <PropertyGroup>
     <XenoAppId Condition="'$(XenoAppId)' == ''">com.xenoui.unnamed</XenoAppId>
     <XenoAppName Condition="'$(XenoAppName)' == ''">$(MSBuildProjectName)</XenoAppName>
-    <!-- Map XenoAppId to platform-specific identifiers -->
-    <ApplicationId Condition="'$(ApplicationId)' == ''">$(XenoAppId)</ApplicationId>
+    <XenoMinIosVersion Condition="'$(XenoMinIosVersion)' == ''">13.0</XenoMinIosVersion>
+    <XenoMinAndroidVersion Condition="'$(XenoMinAndroidVersion)' == ''">24</XenoMinAndroidVersion>
   </PropertyGroup>
+
+  <!--
+    NOTE: ApplicationId and SupportedOSPlatformVersion are NOT set here.
+    They're set in Sdk.targets which evaluates AFTER the consumer's PropertyGroup,
+    so the consumer's XenoAppId/XenoMinIosVersion values are available.
+  -->
 </Project>
