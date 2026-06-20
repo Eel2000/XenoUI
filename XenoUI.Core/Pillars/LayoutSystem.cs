@@ -1,4 +1,5 @@
 using XenoUI.Core.Components.Enums;
+using XenoUI.Core.Components.Primary;
 using XenoUI.Core.Doddb;
 
 namespace XenoUI.Core.Pillars;
@@ -71,6 +72,7 @@ public class LayoutSystem
         if (children != null && children.Count > 0)
         {
             bool isHorizontal = style.LayoutDirection == LayoutDirection.Horizontal;
+            bool isZStack = style.LayoutDirection == LayoutDirection.ZStack;
 
             foreach (var childId in children)
             {
@@ -92,14 +94,31 @@ public class LayoutSystem
                 ref var childCache = ref cacheMemory.LayoutCache.Get(childId);
 
                 // Apply cross-axis stretch after measure: if parent says Stretch and child
-                // has no explicit cross size, expand the child's desired cross size
+                // has no explicit cross size, expand the child's desired cross size.
+                // For ZStack, stretch applies on both axes since there is no main/cross distinction.
                 CrossAxisAlignment childCrossAlign = childStyle.AlignSelf != CrossAxisAlignment.Start
                     ? childStyle.AlignSelf
                     : style.CrossAxisAlignment;
 
                 if (childCrossAlign == CrossAxisAlignment.Stretch)
                 {
-                    if (isHorizontal && childStyle.Height <= 0)
+                    if (isZStack)
+                    {
+                        // ZStack: stretch both axes
+                        if (childStyle.Width <= 0)
+                        {
+                            float availW = innerW - childStyle.MarginLeft - childStyle.MarginRight;
+                            if (availW > childCache.DesiredWidth)
+                                childCache.DesiredWidth = availW;
+                        }
+                        if (childStyle.Height <= 0)
+                        {
+                            float availH = innerH - childStyle.MarginTop - childStyle.MarginBottom;
+                            if (availH > childCache.DesiredHeight)
+                                childCache.DesiredHeight = availH;
+                        }
+                    }
+                    else if (isHorizontal && childStyle.Height <= 0)
                     {
                         float availCross = innerH - childStyle.MarginTop - childStyle.MarginBottom;
                         if (availCross > childCache.DesiredHeight)
@@ -116,7 +135,13 @@ public class LayoutSystem
                 float childOuterWidth = childCache.DesiredWidth + childStyle.MarginLeft + childStyle.MarginRight;
                 float childOuterHeight = childCache.DesiredHeight + childStyle.MarginTop + childStyle.MarginBottom;
 
-                if (isHorizontal)
+                if (isZStack)
+                {
+                    // ZStack: all children overlap — container takes max of all children
+                    accumulatedWidth = Math.Max(accumulatedWidth, childOuterWidth);
+                    accumulatedHeight = Math.Max(accumulatedHeight, childOuterHeight);
+                }
+                else if (isHorizontal)
                 {
                     accumulatedWidth += childOuterWidth;
                     accumulatedHeight = Math.Max(accumulatedHeight, childOuterHeight);
@@ -136,7 +161,8 @@ public class LayoutSystem
                 if (childEntityState.IsAlive) aliveCount++;
             }
 
-            if (aliveCount > 1)
+            // ZStack has no gaps — children overlap
+            if (aliveCount > 1 && !isZStack)
             {
                 float totalGap = style.Gap * (aliveCount - 1);
                 if (style.LayoutDirection == LayoutDirection.Horizontal)
@@ -184,7 +210,6 @@ public class LayoutSystem
         if (children == null || children.Count == 0) return;
 
         ref var style = ref cacheMemory.Styles.Get(id);
-        bool isHorizontal = style.LayoutDirection == LayoutDirection.Horizontal;
 
         // Inner content box (after padding)
         float innerX = x + style.PaddingLeft;
@@ -193,6 +218,16 @@ public class LayoutSystem
         float innerH = h - style.PaddingTop - style.PaddingBottom;
         if (innerW < 0) innerW = 0;
         if (innerH < 0) innerH = 0;
+
+        // ─── ZStack: all children overlap at same origin ───────────
+        if (style.LayoutDirection == LayoutDirection.ZStack)
+        {
+            ArrangeZStack(children, innerX, innerY, innerW, innerH, style, cacheMemory);
+            return;
+        }
+
+        // ─── Horizontal / Vertical flow layout ─────────────────────
+        bool isHorizontal = style.LayoutDirection == LayoutDirection.Horizontal;
 
         float innerMainSize = isHorizontal ? innerW : innerH;
         float innerCrossSize = isHorizontal ? innerH : innerW;
@@ -351,6 +386,92 @@ public class LayoutSystem
             // Advance the main cursor
             float childOuterMain = childMarginMainStart + childMainSize + childMarginMainEnd;
             mainCursor += childOuterMain + baseGap + extraGap;
+        }
+    }
+
+    // ═══════════════════════════════════════════════════════════════
+    //  ZStack Arrange — children placed on top of each other
+    // ═══════════════════════════════════════════════════════════════
+
+    /// <summary>
+    /// Arranges children in a ZStack (overlay) layout. All children are placed at the
+    /// same origin and drawn in order (first child = bottom, last child = top).
+    /// CrossAxisAlignment and MainAxisAlignment control positioning within the bounds.
+    /// Each child can use AlignSelf to override its placement.
+    /// </summary>
+    private void ArrangeZStack(
+        List<int> children,
+        float innerX, float innerY, float innerW, float innerH,
+        StyleComponent parentStyle,
+        XenoUICacheMemory cacheMemory)
+    {
+        foreach (int childId in children)
+        {
+            ref var childEntityState = ref cacheMemory.EntityStates.Get(childId);
+            if (!childEntityState.IsAlive) continue;
+
+            ref var childCache = ref cacheMemory.LayoutCache.Get(childId);
+            ref var childStyle = ref cacheMemory.Styles.Get(childId);
+
+            float childW = childCache.DesiredWidth;
+            float childH = childCache.DesiredHeight;
+
+            // Resolve alignment — AlignSelf overrides parent CrossAxisAlignment
+            // For ZStack, CrossAxisAlignment controls both axes via a combined approach,
+            // and MainAxisAlignment provides the primary axis alignment.
+            CrossAxisAlignment childAlign = childStyle.AlignSelf != CrossAxisAlignment.Start
+                ? childStyle.AlignSelf
+                : parentStyle.CrossAxisAlignment;
+
+            // ─── Stretch: fill the entire inner bounds ───────────
+            if (childAlign == CrossAxisAlignment.Stretch)
+            {
+                childW = innerW - childStyle.MarginLeft - childStyle.MarginRight;
+                childH = innerH - childStyle.MarginTop - childStyle.MarginBottom;
+                if (childW < 0) childW = 0;
+                if (childH < 0) childH = 0;
+            }
+
+            // ─── Horizontal positioning (via MainAxisAlignment) ──
+            float childX;
+            float hFreeSpace = innerW - childW - childStyle.MarginLeft - childStyle.MarginRight;
+            if (hFreeSpace < 0) hFreeSpace = 0;
+
+            switch (parentStyle.MainAxisAlignment)
+            {
+                case MainAxisAlignment.Center:
+                    childX = innerX + childStyle.MarginLeft + hFreeSpace / 2;
+                    break;
+                case MainAxisAlignment.End:
+                    childX = innerX + childStyle.MarginLeft + hFreeSpace;
+                    break;
+                default: // Start and space-* variants default to start in ZStack
+                    childX = innerX + childStyle.MarginLeft;
+                    break;
+            }
+
+            // ─── Vertical positioning (via CrossAxisAlignment) ────
+            float childY;
+            float vFreeSpace = innerH - childH - childStyle.MarginTop - childStyle.MarginBottom;
+            if (vFreeSpace < 0) vFreeSpace = 0;
+
+            switch (childAlign)
+            {
+                case CrossAxisAlignment.Center:
+                    childY = innerY + childStyle.MarginTop + vFreeSpace / 2;
+                    break;
+                case CrossAxisAlignment.End:
+                    childY = innerY + childStyle.MarginTop + vFreeSpace;
+                    break;
+                case CrossAxisAlignment.Stretch:
+                    childY = innerY + childStyle.MarginTop;
+                    break;
+                default: // Start
+                    childY = innerY + childStyle.MarginTop;
+                    break;
+            }
+
+            ArrangeEntity(childId, childX, childY, childW, childH, cacheMemory);
         }
     }
 

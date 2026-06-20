@@ -8,7 +8,7 @@ namespace XenoUI.Core.Compositor.Widgets;
 /// entity's slab data in-place through the static <see cref="Compose.Engine"/> reference.
 /// 8 bytes total (int Id + bool _valid) — zero heap allocation.
 /// </summary>
-public readonly struct XenoComponent
+public readonly partial struct XenoComponent
 {
     /// <summary>
     /// The entity ID in the ECS slabs. Only valid when <see cref="IsNone"/> is false.

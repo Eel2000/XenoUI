@@ -7,10 +7,13 @@
   </PropertyGroup>
 
   <ItemGroup>
-    <Folder Include="Controls\" />
     <Folder Include="Overlays\" />
     <Folder Include="Shell\" />
     <Folder Include="Theming\" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\XenoUI.Core\XenoUI.Core.csproj" />
   </ItemGroup>
 
 </Project>

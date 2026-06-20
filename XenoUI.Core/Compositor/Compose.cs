@@ -8,7 +8,7 @@ namespace XenoUI.Core.Compositor;
 /// <summary>
 /// Provides a set of static methods for composing UI elements or components within the XenoUI framework.
 /// </summary>
-public static class Compose
+public static partial class Compose
 {
     /// <summary>
     /// The active engine. Set once by platform code via <see cref="Mount"/>.
@@ -109,6 +109,28 @@ public static class Compose
         var style = new StyleComponent { FlexGrow = 1f };
         var visual = new VisualComponent { Color = 0x00000000 };
         int id = Engine.CreateEntity(style, visual);
+        return new XenoComponent(id);
+    }
+
+    /// <summary>
+    /// Creates a stacking (Z-axis) layout container. Children are placed on top of each other
+    /// at the same origin — first child is the bottom layer, last child is the top layer.
+    /// Useful for overlays, badges, background images, and floating elements.
+    /// Null/None children are silently skipped (conditional rendering).
+    /// Uses <c>params ReadOnlySpan</c> — stack-allocated, zero GC.
+    /// </summary>
+    public static XenoComponent ZStack(params ReadOnlySpan<XenoComponent> children)
+    {
+        var style = new StyleComponent { LayoutDirection = LayoutDirection.ZStack };
+        var visual = new VisualComponent { Color = 0x00000000 };
+        int id = Engine.CreateEntity(style, visual);
+
+        foreach (var child in children)
+        {
+            if (child.IsNone) continue;
+            Engine.AddChild(id, child.Id);
+        }
+
         return new XenoComponent(id);
     }
 

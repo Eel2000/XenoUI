@@ -13,5 +13,10 @@ public enum LayoutDirection
     /// <summary>
     /// Represents a horizontal arrangement of layout elements.
     /// </summary>
-    Horizontal
+    Horizontal,
+    
+    /// <summary>
+    /// Represents a stacking arrangement of layout elements where child elements are placed on top of each other.
+    /// </summary>
+    ZStack
 }
