@@ -78,6 +78,28 @@ public static partial class Compose
         int id = Engine.CreateEntity(style, visual);
         return new XenoComponent(id);
     }
+    
+    /// <summary>
+    /// Creates a box (colored rectangle) container component with child content.
+    /// </summary>
+    /// <param name="width">Width in dp. 0 = auto-size from parent constraints.</param>
+    /// <param name="height">Height in dp. 0 = auto-size from parent constraints.</param>
+    /// <param name="children"></param>
+    /// <returns></returns>
+    public static XenoComponent Box(float width,float height,params ReadOnlySpan<XenoComponent> children)
+    {
+        var style = new StyleComponent { Width = width, Height = height };
+        var visual = new VisualComponent { Color = 0x00000000 };
+        int id = Engine.CreateEntity(style, visual);
+
+        foreach (var child in children)
+        {
+            if (child.IsNone) continue;
+            Engine.AddChild(id, child.Id);
+        }
+
+        return new XenoComponent(id);
+    }
 
     /// <summary>
     /// Creates a text display component. Size is auto-calculated from text measurement.
