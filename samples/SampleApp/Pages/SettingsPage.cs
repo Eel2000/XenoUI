@@ -16,17 +16,25 @@ public class SettingsPage : XenoPage
             HeaderBar.Header("Settings"),
 
             Text($"Dark Mode: {(_darkMode ? "ON" : "OFF")}", 18)
-                .TextColor(0xFF212121).Padding(12),
+                .TextColor(0xFF212121).Padding(12).AlignSelf(CrossAxisAlignment.Center),
 
-            Box(200, 52).Background(0xFF9C27B0).CornerRadius(26)
-                .Clickable(() => { _darkMode = !_darkMode; Rebuild(); }),
+            Box(200, 52, 
+                    
+                    Text("Toggle Dark Mode", 16)
+                        .TextColor(0xFFFFFFFF)
+                        .AlignSelf(CrossAxisAlignment.Center)
+                    
+                    ).Background(0xFF9C27B0)
+                .CornerRadius(26)
+                .Clickable(() => { _darkMode = !_darkMode; Rebuild(); })
+                .Margin(Spacing.Symmetric(horizontal:40)),
 
             Spacer(),
-
-            Box(200, 52).Background(0xFF757575).CornerRadius(26)
-                .Clickable(() => {}),
             
             Button("Go back", () => GoBack())
+                .Background(0xFF757575)
+                .CornerRadius(26)
+                .Margin(Spacing.Symmetric(horizontal:40))
         )
-        .Gap(20).Padding(40).CrossAxis(CrossAxisAlignment.Stretch);
+        .Gap(20).Padding(Spacing.Only(bottom:20)).CrossAxis(CrossAxisAlignment.Stretch);
 }

@@ -12,11 +12,13 @@ public class HeaderBar
 
     private HeaderBar(string title) => _title = title;
 
-    public XenoComponent Body() =>
+    private XenoComponent Body() =>
         Row(
-            Text(_title, 22).TextColor(0xFFFFFFFF)
+            Text(_title, 22)
+                .TextColor(0xFFFFFFFF)
+                .Margin(Spacing.Only(top:20))
         )
-        .Padding(horizontal:0,vertical:20).Background(0xFF1E88E5);
+        .Padding(horizontal:10,vertical:20).Background(0xFF1E88E5);
     
     /// <summary>
     /// Fluent API for creating a header bar.
