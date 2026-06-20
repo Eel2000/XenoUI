@@ -59,7 +59,9 @@ public class Button
     public XenoComponent Body()
     {
         return ZStack(
-                Text(_label, _fontSize).TextColor(_textColor)
+                Text(_label, _fontSize)
+                    .TextColor(_textColor)
+                    .AlignSelf(CrossAxisAlignment.Center)
             )
             .Background(0xFF6200EE)
             .CornerRadius(8)
