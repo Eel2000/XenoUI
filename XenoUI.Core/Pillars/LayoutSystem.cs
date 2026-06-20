@@ -12,10 +12,18 @@ namespace XenoUI.Core.Pillars;
 public class LayoutSystem
 {
     /// <summary>
+    /// Callback to measure text dimensions. Provided by XenoEngine using SkiaSharp.
+    /// LayoutSystem stays renderer-agnostic — it never references SkiaSharp directly.
+    /// (string text, float fontSize) → (float width, float height)
+    /// </summary>
+    public Func<string, float, (float width, float height)>? TextMeasurer;
+
+    /// <summary>
     /// Pass 1: Measure (Bottom-Up)
     /// Recursively measures children first, then computes this entity's desired size.
     /// Accepts parent constraints (maxWidth, maxHeight) for cross-axis stretching.
     /// Skips clean subtrees when dirty flags are not set.
+    /// For text entities (leaf with StringId >= 0), uses TextMeasurer to compute desired size.
     /// </summary>
     public void Measure(int id, float maxWidth, float maxHeight, XenoUICacheMemory cacheMemory)
     {
@@ -39,6 +47,23 @@ public class LayoutSystem
         float innerH = (style.Height > 0 ? style.Height : maxHeight) - paddingV;
         if (innerW < 0) innerW = 0;
         if (innerH < 0) innerH = 0;
+
+        // ─── Text measurement for leaf text entities ───────────
+        ref var textComp = ref cacheMemory.Texts.Get(id);
+        if (textComp.StringId >= 0 && (children == null || children.Count == 0))
+        {
+            // This is a text leaf — measure the text to determine desired size
+            if (TextMeasurer != null)
+            {
+                string text = cacheMemory.Strings.Get(textComp.StringId);
+                var (tw, th) = TextMeasurer(text, textComp.FontSize);
+
+                ref var textCache = ref cacheMemory.LayoutCache.Get(id);
+                textCache.DesiredWidth = style.Width > 0 ? style.Width : tw + paddingH;
+                textCache.DesiredHeight = style.Height > 0 ? style.Height : th + paddingV;
+                return; // leaf — no children to measure
+            }
+        }
 
         float accumulatedWidth = 0;
         float accumulatedHeight = 0;

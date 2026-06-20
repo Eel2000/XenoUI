@@ -1,0 +1,23 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- SDK must be imported FIRST so IDEs see platform references during design-time eval -->
+  <Import Project="../../Sdk.props" />
+
+  <PropertyGroup>
+    <TargetFrameworks>net10.0-android;net10.0-ios</TargetFrameworks>
+    <OutputType>Exe</OutputType>
+
+    <!-- App identity -->
+    <XenoAppId>com.xenoui.sample</XenoAppId>
+    <XenoAppName>XenoUI Sample</XenoAppName>
+    <ApplicationVersion>1</ApplicationVersion>
+    <ApplicationDisplayVersion>1.0</ApplicationDisplayVersion>
+
+    <!-- Minimum OS version — this is the value that controls which simulators/devices
+         can run the app. Without it, .NET defaults to the SDK version (e.g. 26.2).
+         Set it per platform or use a single value for both. -->
+    <SupportedOSPlatformVersion>13.0</SupportedOSPlatformVersion>
+  </PropertyGroup>
+
+  <Import Project="../../Sdk.targets" />
+</Project>

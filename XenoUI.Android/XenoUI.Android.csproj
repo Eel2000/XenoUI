@@ -2,19 +2,17 @@
   <PropertyGroup>
     <TargetFramework>net10.0-android</TargetFramework>
     <SupportedOSPlatformVersion>24</SupportedOSPlatformVersion>
-    <OutputType>Exe</OutputType>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
-    <ApplicationId>com.companyname.XenoUI.Android</ApplicationId>
-    <ApplicationVersion>1</ApplicationVersion>
-    <ApplicationDisplayVersion>1.0</ApplicationDisplayVersion>
-    <!--
-      Enables trim analyzers and full trimming during Release mode.
-      To learn more, see: https://learn.microsoft.com/dotnet/core/deploying/trimming/trimming-options#trimming-granularity
-    -->
     <EmbedAssembliesIntoApk>true</EmbedAssembliesIntoApk>
     <TrimMode>full</TrimMode>
   </PropertyGroup>
+
+  <!-- Exclude MainActivity.cs — the consuming app gets its own via Sdk.targets -->
+  <ItemGroup>
+    <Compile Remove="MainActivity.cs" />
+  </ItemGroup>
+
   <ItemGroup>
     <PackageReference Include="SkiaSharp.Views" Version="3.119.4" />
   </ItemGroup>

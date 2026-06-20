@@ -1,17 +1,17 @@
 <Solution>
   <Folder Name="/benchmarks/" />
-  <Folder Name="/samples/" />
+  <Folder Name="/samples/">
+    <Project Path="samples/SampleApp/SampleApp.csproj">
+      <Deploy />
+    </Project>
+  </Folder>
   <Folder Name="/src/">
     <Project Path="XenoUI.Core/XenoUI.Core.csproj" Id="b7c0512e-a306-427a-a784-5a9b71aed7cc" />
     <Project Path="XenoUI.StandardLibrary/XenoUI.StandardLibrary.csproj" Id="0e3691da-739b-41c3-825e-c5ad964a26c2" />
   </Folder>
   <Folder Name="/src/XenoUI.Platforms/">
-    <Project Path="XenoUI.Android/XenoUI.Android.csproj">
-      <Deploy />
-    </Project>
-    <Project Path="XenoUI.Ios/XenoUI.Ios.csproj">
-      <Deploy />
-    </Project>
+    <Project Path="XenoUI.Android/XenoUI.Android.csproj" />
+    <Project Path="XenoUI.Ios/XenoUI.Ios.csproj" />
   </Folder>
   <Folder Name="/src/XenoUI.Sdk/" />
   <Folder Name="/src/XenoUI.Sdk/BuildTasks/">
