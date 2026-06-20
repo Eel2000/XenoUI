@@ -24,7 +24,9 @@ public class SettingsPage : XenoPage
             Spacer(),
 
             Box(200, 52).Background(0xFF757575).CornerRadius(26)
-                .Clickable(() => GoBack())
+                .Clickable(() => {}),
+            
+            Button("Go back", () => GoBack())
         )
         .Gap(20).Padding(40).CrossAxis(CrossAxisAlignment.Stretch);
 }

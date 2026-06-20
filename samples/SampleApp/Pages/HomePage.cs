@@ -1,5 +1,3 @@
-using XenoUI.Core.Compositor;
-using XenoUI.Core.Compositor.Widgets;
 using SampleApp.Components;
 
 namespace SampleApp.Pages;
@@ -24,8 +22,8 @@ public class HomePage : XenoPage
                     .Clickable(() => { _counter++; Rebuild(); }),
                 Box(80, 120).Background(0xFF2196F3).CornerRadius(12)
                     .Clickable(() => { _counter--; Rebuild(); }),
-                Box(80, 60).Background(0xFFFFAA00).CornerRadius(12)
-                    .Clickable(() => Navigate<SettingsPage>())
+                
+                Button("Go to settings", () => Navigate<SettingsPage>())
             ).MainAxis(MainAxisAlignment.SpaceEvenly)
              .CrossAxis(CrossAxisAlignment.Center),
 
