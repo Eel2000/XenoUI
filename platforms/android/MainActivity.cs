@@ -4,7 +4,7 @@ using Android.OS;
 
 namespace XenoUI.Android;
 
-[Activity(Label = "@string/app_name", MainLauncher = true, Theme = "@android:style/Theme.NoTitleBar.Fullscreen")]
+[Activity(MainLauncher = true, Theme = "@android:style/Theme.NoTitleBar.Fullscreen")]
 public class MainActivity : Activity
 {
     protected override void OnCreate(Bundle? savedInstanceState)

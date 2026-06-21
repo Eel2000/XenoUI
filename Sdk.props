@@ -16,9 +16,9 @@
     <ProjectReference Include="$(MSBuildThisFileDirectory)XenoUI.Core/XenoUI.Core.csproj" />
     <ProjectReference Include="$(MSBuildThisFileDirectory)XenoUI.StandardLibrary/XenoUI.StandardLibrary.csproj" />
 
-    <ProjectReference Condition="'$(TargetPlatformIdentifier)' == 'Android'"
+    <ProjectReference Condition="$([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)')) == 'android'"
                       Include="$(MSBuildThisFileDirectory)XenoUI.Android/XenoUI.Android.csproj" />
-    <ProjectReference Condition="'$(TargetPlatformIdentifier)' == 'iOS'"
+    <ProjectReference Condition="$([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)')) == 'ios'"
                       Include="$(MSBuildThisFileDirectory)XenoUI.Ios/XenoUI.Ios.csproj" />
   </ItemGroup>
 
@@ -29,6 +29,10 @@
     <Using Include="XenoUI.Core.Compositor.Compose" Static="true" />
     <Using Include="XenoUI.StandardLibrary.Controls" />
     <Using Include="XenoUI.StandardLibrary.Controls.Widgets" Static="true" />
+
+    <!-- Resolve ScrollState ambiguity on Android (Android.Widget.ScrollState exists) -->
+    <Using Include="XenoUI.Core.Compositor.ScrollState" Alias="ScrollState" 
+           Condition="$([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)')) == 'android'" />
   </ItemGroup>
 
   <!-- Defaults ONLY — consumer can override all of these in their csproj PropertyGroup -->

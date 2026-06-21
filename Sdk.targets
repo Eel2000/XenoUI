@@ -1,7 +1,8 @@
 <Project>
 	<UsingTask TaskName="GenerateManifests" AssemblyFile="$(XenoSdkTasksPath)XenoUI.BuildTasks.dll" />
 
-	<Target Name="GenerateXenoManifests" BeforeTargets="BeforeBuild">
+	<Target Name="GenerateXenoManifests" BeforeTargets="BeforeBuild"
+			Condition="$([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)')) == 'ios'">
 		<GenerateManifests
 			AppId="$(XenoAppId)"
 			AppName="$(XenoAppName)"
@@ -22,19 +23,24 @@
 		<ApplicationId Condition="'$(ApplicationId)' == ''">$(XenoAppId)</ApplicationId>
 	</PropertyGroup>
 
-	<PropertyGroup Condition="'$(TargetPlatformIdentifier)' == 'iOS'">
+	<PropertyGroup Condition="$([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)')) == 'ios'">
 		<!-- Force-override: the iOS SDK pre-sets this to 26.2 from the TFM.
 		     We override with the consumer's XenoMinIosVersion (default: 13.0). -->
 		<SupportedOSPlatformVersion>$(XenoMinIosVersion)</SupportedOSPlatformVersion>
 	</PropertyGroup>
 
-	<PropertyGroup Condition="'$(TargetPlatformIdentifier)' == 'Android'">
+	<PropertyGroup Condition="$([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)')) == 'android'">
 		<SupportedOSPlatformVersion>$(XenoMinAndroidVersion)</SupportedOSPlatformVersion>
 		<EmbedAssembliesIntoApk Condition="'$(EmbedAssembliesIntoApk)' == ''">true</EmbedAssembliesIntoApk>
+		<!-- Wire XenoAppName → Android app label so @string/app_name isn't needed -->
+		<ApplicationTitle Condition="'$(ApplicationTitle)' == ''">$(XenoAppName)</ApplicationTitle>
+		<!-- Rider/VS needs these to detect the Android facet and compute the APK path -->
+		<AndroidApplication>true</AndroidApplication>
+		<AndroidManifest Condition="Exists('$(MSBuildProjectDirectory)/AndroidManifest.xml')">AndroidManifest.xml</AndroidManifest>
 	</PropertyGroup>
 
 	<!-- Inject platform entry points into the consumer app -->
-	<ItemGroup Condition="'$(TargetPlatformIdentifier)' == 'iOS'">
+	<ItemGroup Condition="$([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)')) == 'ios'">
 		<Compile Include="$(MSBuildThisFileDirectory)platforms/ios/Main.cs"
 				 Link="Platforms/ios/Main.cs" />
 	</ItemGroup>
@@ -43,15 +49,24 @@
 	     iOS SDK only recognizes Info.plist in the project root — linked files are ignored. -->
 	<Target Name="_XenoCopyDefaultInfoPlist"
 			BeforeTargets="BeforeBuild"
-			Condition="'$(TargetPlatformIdentifier)' == 'iOS' and !Exists('$(MSBuildProjectDirectory)/Info.plist')">
+			Condition="$([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)')) == 'ios' and !Exists('$(MSBuildProjectDirectory)/Info.plist')">
 		<Copy SourceFiles="$(MSBuildThisFileDirectory)platforms/ios/Info.plist"
 			  DestinationFiles="$(MSBuildProjectDirectory)/Info.plist" />
 	</Target>
 
-	<ItemGroup Condition="'$(TargetPlatformIdentifier)' == 'Android'">
+	<ItemGroup Condition="$([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)')) == 'android'">
 		<Compile Include="$(MSBuildThisFileDirectory)platforms/android/MainActivity.cs"
 				 Link="Platforms/android/MainActivity.cs" />
 	</ItemGroup>
+
+	<!-- Copy default AndroidManifest.xml if the consumer doesn't have one.
+	     Mirrors the iOS Info.plist pattern — consumer can override with their own. -->
+	<Target Name="_XenoCopyDefaultAndroidManifest"
+			BeforeTargets="BeforeBuild"
+			Condition="$([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)')) == 'android' and !Exists('$(MSBuildProjectDirectory)/AndroidManifest.xml')">
+		<Copy SourceFiles="$(MSBuildThisFileDirectory)platforms/android/AndroidManifest.xml"
+			  DestinationFiles="$(MSBuildProjectDirectory)/AndroidManifest.xml" />
+	</Target>
 
 	<!-- ═══ Embed XenoAsset files as resources with XenoAsset/ prefix ═══ -->
 	<Target Name="_XenoEmbedAssets" BeforeTargets="PrepareForBuild"

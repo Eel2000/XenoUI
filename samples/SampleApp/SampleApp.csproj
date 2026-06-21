@@ -10,13 +10,15 @@
     <!-- App identity -->
     <XenoAppId>com.xenoui.sample</XenoAppId>
     <XenoAppName>XenoUI Sample</XenoAppName>
+    <ApplicationId>$(XenoAppId)</ApplicationId>
     <ApplicationVersion>1</ApplicationVersion>
     <ApplicationDisplayVersion>1.0</ApplicationDisplayVersion>
 
-    <!-- Minimum OS version — this is the value that controls which simulators/devices
-         can run the app. Without it, .NET defaults to the SDK version (e.g. 26.2).
-         Set it per platform or use a single value for both. -->
-    <SupportedOSPlatformVersion>13.0</SupportedOSPlatformVersion>
+    <!-- Per-platform SupportedOSPlatformVersion is set automatically by
+         Sdk.targets from XenoMinIosVersion (13.0) and XenoMinAndroidVersion (24).
+         Override here only if you need custom values:
+         <XenoMinIosVersion>15.0</XenoMinIosVersion>
+         <XenoMinAndroidVersion>26</XenoMinAndroidVersion> -->
   </PropertyGroup>
 
   <Import Project="../../Sdk.targets" />
