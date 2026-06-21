@@ -546,14 +546,25 @@ public class LayoutSystem
         var scrollState = cacheMemory.ScrollTable.Get(parentId);
         if (scrollState != null)
         {
+            // For virtualized containers, ContentHeight must represent the TOTAL
+            // scrollable content — not just the visible window of created items.
+            // Use the measured average from created items to estimate the full content.
+            float totalContentMain = contentMain;
+            if (scrollState.TotalItemCount > 0 && aliveCount > 0
+                && scrollState.TotalItemCount > aliveCount)
+            {
+                float avgItemSize = contentMain / aliveCount;
+                totalContentMain = avgItemSize * scrollState.TotalItemCount;
+            }
+
             if (isHorizontal)
             {
-                scrollState.ContentHeight = contentMain; // reusing field for horizontal content width
-                scrollState.ViewportHeight = innerW;      // reusing field for horizontal viewport width
+                scrollState.ContentHeight = totalContentMain;
+                scrollState.ViewportHeight = innerW;
             }
             else
             {
-                scrollState.ContentHeight = contentMain;
+                scrollState.ContentHeight = totalContentMain;
                 scrollState.ViewportHeight = innerH;
             }
         }
