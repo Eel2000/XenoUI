@@ -66,6 +66,27 @@ public class XenoUICacheMemory : IDisposable
     public readonly CallbackTable Callbacks = new();
 
     /// <summary>
+    /// Slab 7: Image components — stores ImageId + ScaleMode per entity.
+    /// </summary>
+    public readonly XenoSlab<ImageComponent> Images = new();
+
+    /// <summary>
+    /// Managed cache for decoded SKImage instances referenced by ImageComponent.ImageId.
+    /// </summary>
+    public readonly ImageTable ImageTable = new();
+
+    /// <summary>
+    /// Managed cache for SKTypeface instances referenced by TextComponent.TypefaceId.
+    /// </summary>
+    public readonly FontTable FontTable = new();
+
+    /// <summary>
+    /// Maps scrollable container entity IDs to their persistent ScrollState.
+    /// Cleared during Reset() — the ScrollState objects themselves live in page fields.
+    /// </summary>
+    public readonly ScrollTable ScrollTable = new();
+
+    /// <summary>
     /// Gets the total number of entities currently managed within the <see cref="Styles"/> slab allocator.
     /// Provides a count of <see cref="StyleComponent"/> structures being stored in contiguous memory.
     /// </summary>
@@ -82,6 +103,7 @@ public class XenoUICacheMemory : IDisposable
         EntityStates = new XenoSlab<EntityState>(initialCapacity);
         Texts = new XenoSlab<TextComponent>(initialCapacity);
         Interactions = new XenoSlab<InteractionComponent>(initialCapacity);
+        Images = new XenoSlab<ImageComponent>(initialCapacity);
     }
 
 
@@ -117,8 +139,9 @@ public class XenoUICacheMemory : IDisposable
             IsAlive = true
         });
 
-        Texts.Push(new TextComponent { StringId = -1 });
+        Texts.Push(new TextComponent { StringId = -1, TypefaceId = -1 });
         Interactions.Push(new InteractionComponent { TapCallbackId = -1 });
+        Images.Push(new ImageComponent { ImageId = -1 });
 
         return id;
     }
@@ -142,8 +165,9 @@ public class XenoUICacheMemory : IDisposable
             IsAlive = true
         });
 
-        Texts.Push(new TextComponent { StringId = -1 });
+        Texts.Push(new TextComponent { StringId = -1, TypefaceId = -1 });
         Interactions.Push(new InteractionComponent { TapCallbackId = -1 });
+        Images.Push(new ImageComponent { ImageId = -1 });
 
         return id;
     }
@@ -162,8 +186,12 @@ public class XenoUICacheMemory : IDisposable
         EntityStates.Clear();
         Texts.Clear();
         Interactions.Clear();
+        Images.Clear();
         Strings.Clear();
         Callbacks.Clear();
+        ImageTable.Dispose();
+        FontTable.Dispose();
+        ScrollTable.Clear();
         ChildrenMap.Clear();
     }
 
@@ -176,6 +204,9 @@ public class XenoUICacheMemory : IDisposable
         EntityStates.Dispose();
         Texts.Dispose();
         Interactions.Dispose();
+        Images.Dispose();
+        ImageTable.Dispose();
+        FontTable.Dispose();
         ChildrenMap.Clear();
     }
 }

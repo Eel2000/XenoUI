@@ -19,6 +19,18 @@ public class XenoEngine
     public float ScreenDensity { get; private set; } = 1.0f;
     public bool ShowDebugBounds { get; set; }
 
+    /// <summary>
+    /// True when inertial scroll or bounce animation is running.
+    /// Platform code should request continuous frame callbacks when this is true.
+    /// </summary>
+    public bool NeedsAnimationFrame { get; private set; }
+
+    /// <summary>
+    /// Loads images and fonts from embedded assembly resources.
+    /// Set by platform code (XenoView) at startup.
+    /// </summary>
+    public AssetLoader? AssetLoader { get; set; }
+
     public XenoEngine()
     {
         XenoUICacheMemory = new XenoUICacheMemory();
@@ -250,15 +262,36 @@ public class XenoEngine
     public void HandlePointerUp(float logicalX, float logicalY)
         => InputSystem.OnPointerUp(logicalX, logicalY, XenoUICacheMemory, this);
 
+    /// <summary>
+    /// Platform calls this on touch-move. Coordinates in logical (dp) units.
+    /// Dispatches drag events to scrollable containers.
+    /// </summary>
+    public void HandlePointerMove(float logicalX, float logicalY)
+        => InputSystem.OnPointerMove(logicalX, logicalY, XenoUICacheMemory, this);
+
     // ─── Text Measurement ──────────────────────────────────────────
 
     /// <summary>
     /// Measures text size using SkiaSharp. Provided to LayoutSystem as a callback
     /// so the layout system stays renderer-agnostic.
+    /// Supports custom typefaces for correct icon font glyph measurement.
     /// </summary>
     private (float width, float height) MeasureText(string text, float fontSize)
     {
+        return MeasureText(text, fontSize, -1);
+    }
+
+    /// <summary>
+    /// Measures text size using SkiaSharp with optional custom typeface.
+    /// </summary>
+    internal (float width, float height) MeasureText(string text, float fontSize, int typefaceId)
+    {
         using var font = new SKFont { Size = fontSize };
+        if (typefaceId >= 0)
+        {
+            var typeface = XenoUICacheMemory.FontTable.Get(typefaceId);
+            if (typeface != null) font.Typeface = typeface;
+        }
         float width = font.MeasureText(text);
         float height = fontSize * 1.2f; // standard line-height approximation
         return (width, height);
@@ -305,6 +338,10 @@ public class XenoEngine
         // Clear dirty flags post-order after layout
         ClearDirtyFlags(rootPageEntityId);
 
+        // ── Inertial scroll decay + overscroll bounce ─────────────
+        NeedsAnimationFrame = false;
+        UpdateScrollPhysics();
+
         // 3. Hand the final calculated transforms over to Skia to blit pixels to the screen
         RenderSystem.Render(canvas, XenoUICacheMemory, rootPageEntityId, ScreenDensity, ShowDebugBounds);
     }
@@ -336,6 +373,91 @@ public class XenoEngine
         XenoUICacheMemory.Reset();
         _lastLogicalWidth = 0;
         _lastLogicalHeight = 0;
+    }
+
+    // ── Scroll Physics ──────────────────────────────────────────────
+
+    /// <summary>
+    /// Updates all active scroll states: applies velocity decay (friction)
+    /// and overscroll bounce-back (spring). Zero-GC — only mutates float fields.
+    /// </summary>
+    private void UpdateScrollPhysics()
+    {
+        using var enumerator = XenoUICacheMemory.ScrollTable.GetEnumerator();
+        while (enumerator.MoveNext())
+        {
+            var (entityId, scroll) = (enumerator.Current.Key, enumerator.Current.Value);
+
+            // Skip if user is actively dragging
+            if (scroll.IsDragging) continue;
+
+            bool changed = false;
+
+            // ── Overscroll bounce-back (spring) ──────────────
+            if (scroll.IsBouncing || scroll.OverscrollAmount != 0)
+            {
+                float maxOffset = Math.Min(0, -(scroll.ContentHeight - scroll.ViewportHeight));
+
+                // Spring target: clamp to valid range
+                float target;
+                if (scroll.Offset > 0)
+                    target = 0;
+                else if (scroll.Offset < maxOffset)
+                    target = maxOffset;
+                else
+                {
+                    scroll.IsBouncing = false;
+                    scroll.OverscrollAmount = 0;
+                    continue;
+                }
+
+                // Damped spring: 20% convergence per frame
+                float springForce = (target - scroll.Offset) * 0.20f;
+                scroll.Offset += springForce;
+
+                // Snap when close enough (< 0.5dp)
+                if (Math.Abs(scroll.Offset - target) < 0.5f)
+                {
+                    scroll.Offset = target;
+                    scroll.IsBouncing = false;
+                    scroll.OverscrollAmount = 0;
+                }
+                else
+                {
+                    scroll.OverscrollAmount = scroll.Offset - target;
+                    NeedsAnimationFrame = true;
+                }
+
+                changed = true;
+            }
+            // ── Inertial scroll (friction) ───────────────────
+            else if (Math.Abs(scroll.Velocity) > 0.5f)
+            {
+                scroll.Offset += scroll.Velocity;
+                scroll.Velocity *= 0.95f; // 5% friction per frame
+
+                // Clamp to bounds — if we hit an edge, start bouncing
+                float maxOffset = Math.Min(0, -(scroll.ContentHeight - scroll.ViewportHeight));
+                if (scroll.Offset > 0)
+                {
+                    scroll.Velocity = 0;
+                    scroll.IsBouncing = true;
+                    scroll.OverscrollAmount = scroll.Offset;
+                }
+                else if (scroll.Offset < maxOffset)
+                {
+                    scroll.Velocity = 0;
+                    scroll.IsBouncing = true;
+                    scroll.OverscrollAmount = scroll.Offset - maxOffset;
+                }
+
+                NeedsAnimationFrame = true;
+                changed = true;
+            }
+
+            if (changed)
+                MarkDirty(entityId, LayoutDirtyFlags.Visual);
+        }
     }
 
     public void Dispose()

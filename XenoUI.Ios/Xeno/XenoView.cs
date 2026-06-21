@@ -45,6 +45,10 @@ public class XenoView : UIViewController
         _app.Engine = _engine;
         _app.OnRebuildRequested = () => _skglView.SetNeedsDisplay();
 
+        // Initialize asset pipeline — loads images + fonts from embedded resources
+        _engine.AssetLoader = new AssetLoader(_app.GetType().Assembly);
+        _engine.AssetLoader.LoadAllFonts(_engine.XenoUICacheMemory.FontTable);
+
         // OnStart() → Page<>() → Navigate<>() → Body()
         _app.InitialBuild();
 
@@ -72,6 +76,17 @@ public class XenoView : UIViewController
         {
             var point = touch.LocationInView(_skglView);
             _engine.HandlePointerUp((float)point.X, (float)point.Y);
+            _skglView.SetNeedsDisplay();
+        }
+    }
+
+    public override void TouchesMoved(NSSet touches, UIEvent? evt)
+    {
+        base.TouchesMoved(touches, evt);
+        if (touches.AnyObject is UITouch touch)
+        {
+            var point = touch.LocationInView(_skglView);
+            _engine.HandlePointerMove((float)point.X, (float)point.Y);
             _skglView.SetNeedsDisplay();
         }
     }
@@ -107,6 +122,10 @@ public class XenoView : UIViewController
         canvas.Clear(SKColors.White);
 
         _engine.Refresh(canvas, physicalWidth, physicalHeight, _app.RootEntityId);
+
+        // Keep rendering if momentum scroll or bounce animation is active
+        if (_engine.NeedsAnimationFrame)
+            _skglView.SetNeedsDisplay();
     }
     
     protected override void Dispose(bool disposing)

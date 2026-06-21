@@ -52,4 +52,14 @@
 		<Compile Include="$(MSBuildThisFileDirectory)platforms/android/MainActivity.cs"
 				 Link="Platforms/android/MainActivity.cs" />
 	</ItemGroup>
+
+	<!-- ═══ Embed XenoAsset files as resources with XenoAsset/ prefix ═══ -->
+	<Target Name="_XenoEmbedAssets" BeforeTargets="PrepareForBuild"
+	        Condition="'@(XenoAsset)' != ''">
+		<ItemGroup>
+			<EmbeddedResource Include="@(XenoAsset)"
+			                  LogicalName="XenoAsset/%(RecursiveDir)%(Filename)%(Extension)"
+			                  Visible="false" />
+		</ItemGroup>
+	</Target>
 </Project>

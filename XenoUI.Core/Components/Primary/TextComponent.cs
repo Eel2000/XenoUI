@@ -22,4 +22,10 @@ public struct TextComponent
     /// Text foreground color in ARGB format.
     /// </summary>
     public uint TextColor;
+
+    /// <summary>
+    /// Index into FontTable. -1 = system default typeface.
+    /// >= 0 = custom typeface (icon font, branded font, etc.)
+    /// </summary>
+    public int TypefaceId;
 }

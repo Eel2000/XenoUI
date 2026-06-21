@@ -1,4 +1,5 @@
 using SkiaSharp;
+using XenoUI.Core.Components.Enums;
 using XenoUI.Core.Components.Primary;
 using XenoUI.Core.Doddb;
 
@@ -12,6 +13,10 @@ namespace XenoUI.Core.Pillars;
 /// Uses depth-first tree traversal (painter's algorithm) to ensure correct Z-order:
 /// parent backgrounds are drawn first, then children on top. This guarantees that
 /// child text/content is always visible above parent container backgrounds.
+///
+/// Zero-GC hot path: All SKPaint, SKFont, SKImageFilter, and SKRoundRect objects
+/// are created once and cached. The render loop only reads cached references and
+/// calls SkiaSharp draw APIs.
 /// </remarks>
 public class RenderSystem
 {
@@ -36,10 +41,23 @@ public class RenderSystem
     private readonly SKFont _debugTextFont = new() { Size = 10f };
 
     /// <summary>
-    /// Font cache — one SKFont per size, created on demand, reused across frames.
-    /// Avoids per-frame font allocation.
+    /// Font cache — keyed by packed (typefaceId, roundedSize).
+    /// Zero per-frame allocation — fonts cached forever until ClearCache().
     /// </summary>
-    private readonly Dictionary<float, SKFont> _fontCache = new();
+    private readonly Dictionary<long, SKFont> _fontCache = new();
+
+    /// <summary>
+    /// Shadow paint + filter cache — keyed by packed shadow config.
+    /// Each unique (dx, dy, blur, color) combo creates one SKPaint with its SKImageFilter.
+    /// Created once on cold path, reused across frames.
+    /// </summary>
+    private readonly Dictionary<long, SKPaint> _shadowPaintCache = new();
+
+    /// <summary>
+    /// Reusable SKRoundRect for clipping — mutated via SetRect() on hot path.
+    /// Zero allocation per frame.
+    /// </summary>
+    private readonly SKRoundRect _clipRoundRect = new();
 
     /// <summary>
     /// Renders UI elements onto the provided canvas using depth-first tree traversal.
@@ -84,7 +102,26 @@ public class RenderSystem
 
         if (rect.Width > 0 && rect.Height > 0)
         {
-            // ── Pressed tint (Visual dirty → zero layout cost) ────
+            float physicalRadius = visual.CornerRadius * density;
+
+            // ── Drop shadow (drawn BEFORE the entity itself) ─────
+            if (visual.ShadowBlurRadius > 0)
+            {
+                var shadowPaint = GetOrCreateShadowPaint(
+                    visual.ShadowOffsetX * density,
+                    visual.ShadowOffsetY * density,
+                    visual.ShadowBlurRadius * density,
+                    visual.ShadowColor
+                );
+
+                if (physicalRadius > 0)
+                    canvas.DrawRoundRect(rect, physicalRadius, physicalRadius, shadowPaint);
+                else
+                    canvas.DrawRect(rect, shadowPaint);
+            }
+
+            // ── Background fill ──────────────────────────────────
+            // Pressed tint (Visual dirty → zero layout cost)
             uint drawColor = visual.Color;
             if (interaction.TapCallbackId >= 0 && interaction.State == InteractionState.Pressed)
                 drawColor = DarkenColor(drawColor, 0.15f);
@@ -94,12 +131,30 @@ public class RenderSystem
                 // Fetch a distinct, safely isolated paint instance for this specific color
                 var paint = GetPaintForColor(drawColor);
 
-                float physicalRadius = visual.CornerRadius * density;
-
                 if (physicalRadius > 0)
                     canvas.DrawRoundRect(rect, physicalRadius, physicalRadius, paint);
                 else
                     canvas.DrawRect(rect, paint);
+            }
+
+            // ── Round clipping for children + images ─────────────
+            bool needsClip = physicalRadius > 0;
+            if (needsClip)
+            {
+                canvas.Save();
+                _clipRoundRect.SetRect(rect, physicalRadius, physicalRadius);
+                canvas.ClipRoundRect(_clipRoundRect, antialias: true);
+            }
+
+            // ── Image rendering ──────────────────────────────────
+            ref var imgComp = ref cacheMemory.Images.Get(entityId);
+            if (imgComp.ImageId >= 0)
+            {
+                var skImage = cacheMemory.ImageTable.Get(imgComp.ImageId);
+                if (skImage != null)
+                {
+                    DrawImage(canvas, skImage, rect, imgComp.ScaleMode);
+                }
             }
 
             // ── Text rendering ────────────────────────────────────
@@ -108,7 +163,7 @@ public class RenderSystem
             {
                 string text = cacheMemory.Strings.Get(textComp.StringId);
                 float physicalFontSize = textComp.FontSize * density;
-                var font = GetOrCreateFont(physicalFontSize);
+                var font = GetOrCreateFontWithTypeface(physicalFontSize, textComp.TypefaceId, cacheMemory);
                 var textPaint = GetPaintForColor(textComp.TextColor);
 
                 // Vertically center text within the entity's rect
@@ -117,6 +172,8 @@ public class RenderSystem
                 canvas.DrawText(text, rect.Left, textY, SKTextAlign.Left, font, textPaint);
             }
 
+            // ── Restore clip ─────────────────────────────────────
+            // Note: clip is restored AFTER children to clip them too
             if (showDebugBounds)
             {
                 canvas.DrawRect(rect, _debugBoundsPaint);
@@ -127,12 +184,142 @@ public class RenderSystem
         // ── Recurse into children (drawn ON TOP of parent) ────────
         if (cacheMemory.ChildrenMap.TryGetValue(entityId, out var children))
         {
-            foreach (int childId in children)
+            // Check if this entity is a scrollable container
+            var scrollState = cacheMemory.ScrollTable.Get(entityId);
+            if (scrollState != null)
             {
-                RenderEntity(canvas, cacheMemory, childId, density, showDebugBounds);
+                // Save canvas state for clip + translate
+                canvas.Save();
+
+                // Clip children to this container's viewport bounds
+                canvas.ClipRect(rect);
+
+                // Translate canvas by scroll offset (+ overscroll bounce)
+                float totalOffset = scrollState.Offset + scrollState.OverscrollAmount;
+                if (scrollState.IsHorizontal)
+                    canvas.Translate(totalOffset * density, 0);
+                else
+                    canvas.Translate(0, totalOffset * density);
+
+                // Render only visible children (render virtualization)
+                float viewportStart = scrollState.IsHorizontal
+                    ? rect.Left / density : rect.Top / density;
+                float viewportEnd = scrollState.IsHorizontal
+                    ? rect.Right / density : rect.Bottom / density;
+
+                foreach (int childId in children)
+                {
+                    ref var childTransform = ref cacheMemory.Transforms.Get(childId);
+
+                    // Compute child position with scroll offset applied
+                    float childStart, childEnd;
+                    if (scrollState.IsHorizontal)
+                    {
+                        childStart = childTransform.X + totalOffset;
+                        childEnd = childStart + childTransform.Width;
+                    }
+                    else
+                    {
+                        childStart = childTransform.Y + totalOffset;
+                        childEnd = childStart + childTransform.Height;
+                    }
+
+                    // Skip children fully outside the viewport
+                    if (childEnd < viewportStart || childStart > viewportEnd)
+                        continue;
+
+                    RenderEntity(canvas, cacheMemory, childId, density, showDebugBounds);
+                }
+
+                canvas.Restore();
+            }
+            else
+            {
+                // Normal (non-scrollable) children
+                foreach (int childId in children)
+                {
+                    RenderEntity(canvas, cacheMemory, childId, density, showDebugBounds);
+                }
             }
         }
+
+        // Restore clip AFTER children so they are clipped to parent's rounded bounds
+        if (rect.Width > 0 && rect.Height > 0 && visual.CornerRadius * density > 0)
+        {
+            canvas.Restore();
+        }
     }
+
+    // ═══════════════════════════════════════════════════════════════
+    //  Image Drawing — Pure SkiaSharp
+    // ═══════════════════════════════════════════════════════════════
+
+    /// <summary>
+    /// Draws an SKImage into the target rect using the specified scaling mode.
+    /// All computation uses stack-allocated SKRect — zero heap allocation.
+    /// </summary>
+    private static void DrawImage(SKCanvas canvas, SKImage image, SKRect destRect, ImageScaleMode mode)
+    {
+        SKRect srcRect;
+        SKRect drawRect;
+
+        float imgW = image.Width;
+        float imgH = image.Height;
+        float destW = destRect.Width;
+        float destH = destRect.Height;
+
+        switch (mode)
+        {
+            case ImageScaleMode.Fill:
+                // Stretch to fill — distorts aspect ratio
+                srcRect = new SKRect(0, 0, imgW, imgH);
+                drawRect = destRect;
+                break;
+
+            case ImageScaleMode.Fit:
+            {
+                // Scale to fit inside bounds (letterbox)
+                float scale = Math.Min(destW / imgW, destH / imgH);
+                float fitW = imgW * scale;
+                float fitH = imgH * scale;
+                float offsetX = destRect.Left + (destW - fitW) / 2f;
+                float offsetY = destRect.Top + (destH - fitH) / 2f;
+                srcRect = new SKRect(0, 0, imgW, imgH);
+                drawRect = new SKRect(offsetX, offsetY, offsetX + fitW, offsetY + fitH);
+                break;
+            }
+
+            case ImageScaleMode.None:
+            {
+                // Draw at natural size, centered
+                float offsetX = destRect.Left + (destW - imgW) / 2f;
+                float offsetY = destRect.Top + (destH - imgH) / 2f;
+                srcRect = new SKRect(0, 0, imgW, imgH);
+                drawRect = new SKRect(offsetX, offsetY, offsetX + imgW, offsetY + imgH);
+                break;
+            }
+
+            case ImageScaleMode.Cover:
+            default:
+            {
+                // Scale to cover bounds, crop excess
+                float scale = Math.Max(destW / imgW, destH / imgH);
+                float cropW = destW / scale;
+                float cropH = destH / scale;
+                float cropX = (imgW - cropW) / 2f;
+                float cropY = (imgH - cropH) / 2f;
+                srcRect = new SKRect(cropX, cropY, cropX + cropW, cropY + cropH);
+                drawRect = destRect;
+                break;
+            }
+        }
+
+        canvas.DrawImage(image, srcRect, drawRect);
+    }
+
+    // ═══════════════════════════════════════════════════════════════
+    //  Caching Helpers — Zero per-frame allocation
+    // ═══════════════════════════════════════════════════════════════
 
     /// <summary>
     /// Darkens a color by reducing each RGB channel by the given factor.
@@ -151,16 +338,27 @@ public class RenderSystem
     }
 
     /// <summary>
-    /// Retrieves a cached SKFont for the given size, creating and caching it if needed.
-    /// Fonts are reused across frames — zero per-frame allocation.
+    /// Gets or creates a cached SKFont for the given typeface + size.
+    /// typefaceId = -1 → system default. >= 0 → FontTable lookup.
+    /// Font key = (typefaceId << 32) | roundedSize bits — zero boxing.
+    /// Called from RenderEntity with access to cacheMemory.
     /// </summary>
-    private SKFont GetOrCreateFont(float size)
+    private SKFont GetOrCreateFontWithTypeface(float size, int typefaceId, XenoUICacheMemory cacheMemory)
     {
-        // Round to nearest 0.5 to avoid unbounded cache growth
-        float key = MathF.Round(size * 2f) / 2f;
+        float roundedSize = MathF.Round(size * 2f) / 2f;
+        long key = ((long)(typefaceId + 1) << 32) | (uint)BitConverter.SingleToInt32Bits(roundedSize);
+
         if (!_fontCache.TryGetValue(key, out var font))
         {
-            font = new SKFont { Size = key };
+            font = new SKFont { Size = roundedSize };
+
+            if (typefaceId >= 0)
+            {
+                var typeface = cacheMemory.FontTable.Get(typefaceId);
+                if (typeface != null)
+                    font.Typeface = typeface;
+            }
+
             _fontCache[key] = font;
         }
         return font;
@@ -185,6 +383,35 @@ public class RenderSystem
     }
 
     /// <summary>
+    /// Gets or creates a cached shadow paint with drop shadow filter.
+    /// Key is packed from (offsetX, offsetY, blur, color) — unique per config.
+    /// Created once, reused forever — zero per-frame allocation.
+    /// </summary>
+    private SKPaint GetOrCreateShadowPaint(float dx, float dy, float sigma, uint color)
+    {
+        // Pack key: use the shadow color as lower 32 bits,
+        // and pack blur * 10 as upper bits (enough resolution)
+        long key = ((long)(int)(sigma * 10f) << 48)
+                  | ((long)(int)(dx * 10f + 5000) << 32)
+                  | ((long)(int)(dy * 10f + 5000) << 16)
+                  | (color & 0xFFFF);
+
+        if (!_shadowPaintCache.TryGetValue(key, out var paint))
+        {
+            var filter = SKImageFilter.CreateDropShadowOnly(
+                dx, dy, sigma, sigma, new SKColor(color));
+
+            paint = new SKPaint
+            {
+                IsAntialias = true,
+                ImageFilter = filter
+            };
+            _shadowPaintCache[key] = paint;
+        }
+        return paint;
+    }
+
+    /// <summary>
     /// Completely disposes all cached paints to prevent native C++ Skia memory leaks on mobile devices.
     /// </summary>
     public void ClearCache()
@@ -201,6 +428,14 @@ public class RenderSystem
         }
         _fontCache.Clear();
 
+        foreach (var paint in _shadowPaintCache.Values)
+        {
+            paint.ImageFilter?.Dispose();
+            paint.Dispose();
+        }
+        _shadowPaintCache.Clear();
+
+        _clipRoundRect.Dispose();
         _debugBoundsPaint.Dispose();
         _debugTextPaint.Dispose();
         _debugTextFont.Dispose();

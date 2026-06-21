@@ -24,6 +24,10 @@ namespace XenoUI.Android.Xeno
             _app.Engine = _engine;
             _app.OnRebuildRequested = () => Invalidate();
 
+            // Initialize asset pipeline — loads images + fonts from embedded resources
+            _engine.AssetLoader = new AssetLoader(_app.GetType().Assembly);
+            _engine.AssetLoader.LoadAllFonts(_engine.XenoUICacheMemory.FontTable);
+
             // OnStart() → Page<>() → Navigate<>() → Body()
             _app.InitialBuild();
         }
@@ -40,6 +44,10 @@ namespace XenoUI.Android.Xeno
             {
                 case MotionEventActions.Down:
                     _engine.HandlePointerDown(logicalX, logicalY);
+                    Invalidate();
+                    break;
+                case MotionEventActions.Move:
+                    _engine.HandlePointerMove(logicalX, logicalY);
                     Invalidate();
                     break;
                 case MotionEventActions.Up:
@@ -61,7 +69,9 @@ namespace XenoUI.Android.Xeno
 
             _engine.Refresh(canvas, e.Info.Width, e.Info.Height, _app.RootEntityId);
 
-            Invalidate();
+            // Keep rendering if momentum scroll or bounce animation is active
+            if (_engine.NeedsAnimationFrame)
+                Invalidate();
         }
     }
 }

@@ -235,4 +235,100 @@ public readonly partial struct XenoComponent
         interaction.TapCallbackId = callbackId;
         return this;
     }
+
+    // ─── Elevation Modifier (primary API for shadows) ───────────────
+
+    /// <summary>
+    /// Applies a Material-style elevation shadow to ANY component.
+    /// Shadow parameters are auto-computed from the dp value.
+    ///
+    /// <code>
+    /// Box(200, 100).Elevation(4)          // raised card
+    /// Button("Save", onTap).Elevation(8)  // floating button
+    /// Column(...).Elevation(2)             // subtle card lift
+    /// Image("photo").Elevation(12)         // floating image
+    /// Text("Title").Elevation(1)           // subtle text lift
+    /// </code>
+    ///
+    /// <para>Works on: Box, Text, Column, Row, ZStack, Button, Image — everything.</para>
+    /// </summary>
+    /// <param name="dp">Elevation in dp. 0 = no shadow. Range: 0–24.</param>
+    public XenoComponent Elevation(float dp)
+    {
+        if (IsNone) return this;
+        ref var v = ref Compose.Engine.GetVisual(Id);
+        v.Elevation = dp;
+        v.ShadowOffsetX = 0;
+        v.ShadowOffsetY = dp * 0.5f;
+        v.ShadowBlurRadius = dp * 0.8f;
+        // Alpha scales with elevation: 10% base + 1.2% per dp, capped at 50%
+        float alpha = Math.Clamp(0.10f + dp * 0.012f, 0f, 0.50f);
+        byte a = (byte)(alpha * 255);
+        v.ShadowColor = (uint)(a << 24); // black with computed alpha
+        Compose.Engine.MarkDirty(Id, LayoutDirtyFlags.Visual);
+        return this;
+    }
+
+    // ─── Shadow Modifier (advanced / low-level) ─────────────────────
+
+    /// <summary>
+    /// Adds a custom drop shadow with full manual control.
+    /// For most cases, prefer <see cref="Elevation(float)"/> instead.
+    ///
+    /// <code>
+    /// Box(100, 100).Shadow(0, 8, 16, 0x60000000)  // custom shadow
+    /// </code>
+    ///
+    /// <para>Works on: Box, Text, Column, Row, ZStack, Button, Image — everything.</para>
+    /// </summary>
+    /// <param name="offsetX">Horizontal shadow offset in dp.</param>
+    /// <param name="offsetY">Vertical shadow offset in dp.</param>
+    /// <param name="blur">Gaussian blur radius (sigma). Higher = softer shadow.</param>
+    /// <param name="color">Shadow color in ARGB. Default: 25% black.</param>
+    public XenoComponent Shadow(float offsetX, float offsetY, float blur, uint color = 0x40000000)
+    {
+        if (IsNone) return this;
+        ref var v = ref Compose.Engine.GetVisual(Id);
+        v.Elevation = 0; // custom shadow overrides elevation
+        v.ShadowOffsetX = offsetX;
+        v.ShadowOffsetY = offsetY;
+        v.ShadowBlurRadius = blur;
+        v.ShadowColor = color;
+        Compose.Engine.MarkDirty(Id, LayoutDirtyFlags.Visual);
+        return this;
+    }
+
+    // ─── Image Modifier ─────────────────────────────────────────────
+
+    /// <summary>Sets the image scaling mode (Cover, Fit, Fill, None).</summary>
+    public XenoComponent ScaleMode(ImageScaleMode mode)
+    {
+        if (IsNone) return this;
+        ref var img = ref Compose.Engine.XenoUICacheMemory.Images.Get(Id);
+        img.ScaleMode = mode;
+        Compose.Engine.MarkDirty(Id, LayoutDirtyFlags.Visual);
+        return this;
+    }
+
+    // ─── Font Family Modifier ─────────────────────────────────────────
+
+    /// <summary>
+    /// Sets the font family for text/icon rendering.
+    /// The font must be placed in Assets/Fonts/ and is auto-loaded at startup.
+    ///
+    /// <code>
+    /// Text("Hello", 18).FontFamily("Roboto-Bold")
+    /// </code>
+    ///
+    /// <para>Works on any entity with text (Text, Icon, Button label).</para>
+    /// </summary>
+    public XenoComponent FontFamily(string fontName)
+    {
+        if (IsNone) return this;
+        int typefaceId = Compose.Engine.XenoUICacheMemory.FontTable.GetId(fontName);
+        ref var text = ref Compose.Engine.XenoUICacheMemory.Texts.Get(Id);
+        text.TypefaceId = typefaceId;
+        Compose.Engine.MarkDirty(Id, LayoutDirtyFlags.Measure | LayoutDirtyFlags.Arrange);
+        return this;
+    }
 }

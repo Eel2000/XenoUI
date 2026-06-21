@@ -1,5 +1,6 @@
 using XenoUI.Core.Components.Enums;
 using XenoUI.Core.Components.Primary;
+using XenoUI.Core.Compositor;
 using XenoUI.Core.Doddb;
 
 namespace XenoUI.Core.Pillars;
@@ -8,31 +9,61 @@ namespace XenoUI.Core.Pillars;
 /// Handles touch/pointer dispatch — hit-tests against TransformComponent bounds
 /// and toggles InteractionState for visual feedback via the Visual dirty flag.
 /// Press/release only sets <see cref="LayoutDirtyFlags.Visual"/> — zero layout cost.
+///
+/// <para>Scroll handling: detects LazyVertical/LazyHorizontal containers and
+/// dispatches drag events to their ScrollState. Disambiguates tap vs scroll
+/// using a distance threshold (8dp slop).</para>
 /// </summary>
 public class InputSystem
 {
     private int _pressedEntityId = -1;
 
+    // ── Scroll tracking ────────────────────────────────────────
+    private int _scrollingEntityId = -1;
+    private float _pointerDownX;
+    private float _pointerDownY;
+    private float _lastPointerX;
+    private float _lastPointerY;
+    private bool _dragStarted; // true once finger has moved past slop threshold
+    private const float SlopThreshold = 8f; // dp — finger must move this far to count as drag
+
     /// <summary>
     /// Hit-tests in reverse entity order (top-most-first Z-order).
-    /// Marks the first matching clickable entity as <see cref="InteractionState.Pressed"/>
-    /// and sets the <see cref="LayoutDirtyFlags.Visual"/> dirty flag — no layout recalc.
+    /// First checks if touch lands inside a scrollable container,
+    /// then falls through to clickable entity detection.
     /// </summary>
-    /// <param name="logicalX">Touch X in logical (dp) coordinates.</param>
-    /// <param name="logicalY">Touch Y in logical (dp) coordinates.</param>
-    /// <param name="cache">The UI cache memory containing all entity data.</param>
-    /// <param name="engine">The engine for dirty flag propagation.</param>
     public void OnPointerDown(float logicalX, float logicalY,
         XenoUICacheMemory cache, XenoEngine engine)
     {
-        // Reverse iterate for top-most-first hit testing
+        _pointerDownX = logicalX;
+        _pointerDownY = logicalY;
+        _lastPointerX = logicalX;
+        _lastPointerY = logicalY;
+        _dragStarted = false;
+        _scrollingEntityId = -1;
+
+        // 1. Find the deepest scrollable container under the touch point
+        _scrollingEntityId = FindScrollableAt(logicalX, logicalY, cache);
+        if (_scrollingEntityId >= 0)
+        {
+            var scrollState = cache.ScrollTable.Get(_scrollingEntityId);
+            if (scrollState != null)
+            {
+                scrollState.IsDragging = true;
+                scrollState.Velocity = 0; // stop inertial scroll
+                scrollState.IsBouncing = false;
+                scrollState.LastPointerPos = scrollState.IsHorizontal ? logicalX : logicalY;
+            }
+        }
+
+        // 2. Also check for clickable entities (tap will fire on up if no scroll drag)
         for (int i = cache.EntityCount - 1; i >= 0; i--)
         {
             ref var state = ref cache.EntityStates.Get(i);
             if (!state.IsAlive) continue;
 
             ref var interaction = ref cache.Interactions.Get(i);
-            if (interaction.TapCallbackId < 0) continue; // not clickable
+            if (interaction.TapCallbackId < 0) continue;
 
             ref var transform = ref cache.Transforms.Get(i);
             if (HitTest(logicalX, logicalY, ref transform))
@@ -46,32 +77,170 @@ public class InputSystem
     }
 
     /// <summary>
-    /// Resets pressed state to <see cref="InteractionState.Idle"/>.
-    /// If pointer is still inside the pressed entity's bounds, fires the tap callback.
-    /// Sets <see cref="LayoutDirtyFlags.Visual"/> — no layout recalc.
+    /// Handles finger movement. If inside a scrollable container, applies
+    /// drag delta to ScrollState.Offset with overscroll resistance.
+    /// Disambiguates tap vs scroll using the slop threshold.
     /// </summary>
-    /// <param name="logicalX">Touch X in logical (dp) coordinates.</param>
-    /// <param name="logicalY">Touch Y in logical (dp) coordinates.</param>
-    /// <param name="cache">The UI cache memory containing all entity data.</param>
-    /// <param name="engine">The engine for dirty flag propagation.</param>
+    public void OnPointerMove(float logicalX, float logicalY,
+        XenoUICacheMemory cache, XenoEngine engine)
+    {
+        float dx = logicalX - _pointerDownX;
+        float dy = logicalY - _pointerDownY;
+
+        // Check if we've exceeded the slop threshold
+        if (!_dragStarted)
+        {
+            float distance = MathF.Sqrt(dx * dx + dy * dy);
+            if (distance < SlopThreshold)
+            {
+                _lastPointerX = logicalX;
+                _lastPointerY = logicalY;
+                return; // too small to be a drag
+            }
+
+            // Drag started — cancel any pending tap
+            _dragStarted = true;
+            if (_pressedEntityId >= 0)
+            {
+                ref var interaction = ref cache.Interactions.Get(_pressedEntityId);
+                interaction.State = InteractionState.Idle;
+                engine.MarkDirty(_pressedEntityId, LayoutDirtyFlags.Visual);
+                _pressedEntityId = -1;
+            }
+        }
+
+        // Apply scroll to the scrollable container
+        if (_scrollingEntityId >= 0)
+        {
+            var scrollState = cache.ScrollTable.Get(_scrollingEntityId);
+            if (scrollState != null)
+            {
+                float currentPos = scrollState.IsHorizontal ? logicalX : logicalY;
+                float delta = currentPos - scrollState.LastPointerPos;
+                scrollState.LastPointerPos = currentPos;
+
+                // Apply overscroll resistance when past bounds
+                float maxOffset = Math.Min(0, -(scrollState.ContentHeight - scrollState.ViewportHeight));
+                if (scrollState.Offset > 0 || scrollState.Offset < maxOffset)
+                {
+                    // Rubber-band: 40% of drag speed when overscrolled
+                    delta *= 0.40f;
+                }
+
+                scrollState.Offset += delta;
+                scrollState.OverscrollAmount = ComputeOverscroll(scrollState);
+
+                engine.MarkDirty(_scrollingEntityId, LayoutDirtyFlags.Visual);
+            }
+        }
+
+        _lastPointerX = logicalX;
+        _lastPointerY = logicalY;
+    }
+
+    /// <summary>
+    /// Resets pressed state. If no drag occurred, fires tap callback.
+    /// If scrolling, computes fling velocity for inertial scroll and
+    /// initiates bounce-back if overscrolled.
+    /// </summary>
     public void OnPointerUp(float logicalX, float logicalY,
         XenoUICacheMemory cache, XenoEngine engine)
     {
-        if (_pressedEntityId < 0) return;
-
-        ref var interaction = ref cache.Interactions.Get(_pressedEntityId);
-        interaction.State = InteractionState.Idle;
-        engine.MarkDirty(_pressedEntityId, LayoutDirtyFlags.Visual);
-
-        // Fire callback if pointer is still inside bounds
-        ref var transform = ref cache.Transforms.Get(_pressedEntityId);
-        if (HitTest(logicalX, logicalY, ref transform))
+        // End scrolling
+        if (_scrollingEntityId >= 0)
         {
-            var callback = cache.Callbacks.Get(interaction.TapCallbackId);
-            callback?.Invoke();
+            var scrollState = cache.ScrollTable.Get(_scrollingEntityId);
+            if (scrollState != null)
+            {
+                scrollState.IsDragging = false;
+
+                if (_dragStarted)
+                {
+                    // Compute fling velocity from last delta
+                    float lastPos = scrollState.IsHorizontal ? logicalX : logicalY;
+                    scrollState.Velocity = lastPos - scrollState.LastPointerPos;
+
+                    // If overscrolled, start bounce-back
+                    if (scrollState.OverscrollAmount != 0)
+                    {
+                        scrollState.Velocity = 0;
+                        scrollState.IsBouncing = true;
+                    }
+                }
+            }
+            _scrollingEntityId = -1;
         }
 
-        _pressedEntityId = -1;
+        // Handle tap (only if no drag occurred)
+        if (_pressedEntityId >= 0)
+        {
+            ref var interaction = ref cache.Interactions.Get(_pressedEntityId);
+            interaction.State = InteractionState.Idle;
+            engine.MarkDirty(_pressedEntityId, LayoutDirtyFlags.Visual);
+
+            if (!_dragStarted)
+            {
+                // Fire callback if pointer is still inside bounds
+                ref var transform = ref cache.Transforms.Get(_pressedEntityId);
+                if (HitTest(logicalX, logicalY, ref transform))
+                {
+                    var callback = cache.Callbacks.Get(interaction.TapCallbackId);
+                    callback?.Invoke();
+                }
+            }
+
+            _pressedEntityId = -1;
+        }
+
+        _dragStarted = false;
+    }
+
+    // ═══════════════════════════════════════════════════════════════
+    //  Scroll Hit-Testing
+    // ═══════════════════════════════════════════════════════════════
+
+    /// <summary>
+    /// Finds the deepest scrollable container (LazyVertical/LazyHorizontal)
+    /// whose bounds contain the given point.
+    /// Searches reverse entity order for top-most-first hit.
+    /// </summary>
+    private static int FindScrollableAt(float logicalX, float logicalY,
+        XenoUICacheMemory cache)
+    {
+        for (int i = cache.EntityCount - 1; i >= 0; i--)
+        {
+            ref var state = ref cache.EntityStates.Get(i);
+            if (!state.IsAlive) continue;
+
+            ref var style = ref cache.Styles.Get(i);
+            if (style.LayoutDirection != LayoutDirection.LazyVertical &&
+                style.LayoutDirection != LayoutDirection.LazyHorizontal)
+                continue;
+
+            // Only if a ScrollState is registered (Body() was called)
+            if (cache.ScrollTable.Get(i) == null) continue;
+
+            ref var transform = ref cache.Transforms.Get(i);
+            if (HitTest(logicalX, logicalY, ref transform))
+                return i;
+        }
+        return -1;
+    }
+
+    /// <summary>
+    /// Computes how far past the valid bounds the offset is.
+    /// Positive = past top, negative = past bottom. 0 = within bounds.
+    /// </summary>
+    private static float ComputeOverscroll(ScrollState scroll)
+    {
+        if (scroll.Offset > 0)
+            return scroll.Offset; // past top
+
+        float maxOffset = Math.Min(0, -(scroll.ContentHeight - scroll.ViewportHeight));
+        if (scroll.Offset < maxOffset)
+            return scroll.Offset - maxOffset; // past bottom (negative)
+
+        return 0; // within bounds
     }
 
     private static bool HitTest(float x, float y, ref TransformComponent t)

@@ -44,4 +44,8 @@
     They're set in Sdk.targets which evaluates AFTER the consumer's PropertyGroup,
     so the consumer's XenoAppId/XenoMinIosVersion values are available.
   -->
+  <!-- ═══ XenoAsset — auto-glob images, fonts, custom assets ═══ -->
+  <ItemGroup>
+    <XenoAsset Include="Assets/**/*" Exclude="Assets/**/*.DS_Store" />
+  </ItemGroup>
 </Project>

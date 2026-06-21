@@ -71,7 +71,8 @@ public class LayoutSystem
 
         if (children != null && children.Count > 0)
         {
-            bool isHorizontal = style.LayoutDirection == LayoutDirection.Horizontal;
+            bool isHorizontal = style.LayoutDirection == LayoutDirection.Horizontal
+                             || style.LayoutDirection == LayoutDirection.LazyHorizontal;
             bool isZStack = style.LayoutDirection == LayoutDirection.ZStack;
 
             foreach (var childId in children)
@@ -165,7 +166,7 @@ public class LayoutSystem
             if (aliveCount > 1 && !isZStack)
             {
                 float totalGap = style.Gap * (aliveCount - 1);
-                if (style.LayoutDirection == LayoutDirection.Horizontal)
+                if (isHorizontal)
                     accumulatedWidth += totalGap;
                 else
                     accumulatedHeight += totalGap;
@@ -223,6 +224,14 @@ public class LayoutSystem
         if (style.LayoutDirection == LayoutDirection.ZStack)
         {
             ArrangeZStack(children, innerX, innerY, innerW, innerH, style, cacheMemory);
+            return;
+        }
+
+        // ─── LazyVertical / LazyHorizontal: scrollable container ───
+        if (style.LayoutDirection == LayoutDirection.LazyVertical ||
+            style.LayoutDirection == LayoutDirection.LazyHorizontal)
+        {
+            ArrangeLazy(id, children, innerX, innerY, innerW, innerH, style, cacheMemory);
             return;
         }
 
@@ -486,5 +495,135 @@ public class LayoutSystem
             db.ChildrenMap[parentId] = list;
         }
         list.Add(childId);
+    }
+
+    // ═══════════════════════════════════════════════════════════════
+    //  Lazy (Scrollable) Arrange
+    // ═══════════════════════════════════════════════════════════════
+
+    /// <summary>
+    /// Arranges children in a scrollable container. All children are placed at
+    /// their natural positions (as in a normal Column/Row). The ScrollState's
+    /// ContentHeight/ViewportHeight are updated so RenderSystem can clip + translate.
+    /// </summary>
+    private void ArrangeLazy(
+        int parentId,
+        List<int> children,
+        float innerX, float innerY, float innerW, float innerH,
+        StyleComponent parentStyle,
+        XenoUICacheMemory cacheMemory)
+    {
+        bool isHorizontal = parentStyle.LayoutDirection == LayoutDirection.LazyHorizontal;
+        float innerMainSize = isHorizontal ? innerW : innerH;
+        float innerCrossSize = isHorizontal ? innerH : innerW;
+
+        // ─── Step A: Compute total content along main axis ─────────
+        float contentMain = 0;
+        int aliveCount = 0;
+
+        foreach (int childId in children)
+        {
+            ref var childEntityState = ref cacheMemory.EntityStates.Get(childId);
+            if (!childEntityState.IsAlive) continue;
+
+            ref var childCache = ref cacheMemory.LayoutCache.Get(childId);
+            ref var childStyle = ref cacheMemory.Styles.Get(childId);
+
+            float childOuterMain = isHorizontal
+                ? childCache.DesiredWidth + childStyle.MarginLeft + childStyle.MarginRight
+                : childCache.DesiredHeight + childStyle.MarginTop + childStyle.MarginBottom;
+
+            contentMain += childOuterMain;
+            aliveCount++;
+        }
+
+        // Add gaps
+        float baseGap = parentStyle.Gap;
+        if (aliveCount > 1)
+            contentMain += baseGap * (aliveCount - 1);
+
+        // ─── Step B: Update ScrollState with content/viewport metrics ──
+        var scrollState = cacheMemory.ScrollTable.Get(parentId);
+        if (scrollState != null)
+        {
+            if (isHorizontal)
+            {
+                scrollState.ContentHeight = contentMain; // reusing field for horizontal content width
+                scrollState.ViewportHeight = innerW;      // reusing field for horizontal viewport width
+            }
+            else
+            {
+                scrollState.ContentHeight = contentMain;
+                scrollState.ViewportHeight = innerH;
+            }
+        }
+
+        // ─── Step C: Place each child at its natural position ──────
+        // RenderSystem will clip to viewport and translate by scroll offset.
+        float mainCursor = isHorizontal ? innerX : innerY;
+
+        foreach (int childId in children)
+        {
+            ref var childEntityState = ref cacheMemory.EntityStates.Get(childId);
+            if (!childEntityState.IsAlive) continue;
+
+            ref var childCache = ref cacheMemory.LayoutCache.Get(childId);
+            ref var childStyle = ref cacheMemory.Styles.Get(childId);
+
+            float childDesiredMain = isHorizontal ? childCache.DesiredWidth : childCache.DesiredHeight;
+            float childDesiredCross = isHorizontal ? childCache.DesiredHeight : childCache.DesiredWidth;
+            float childMarginMainStart = isHorizontal ? childStyle.MarginLeft : childStyle.MarginTop;
+            float childMarginMainEnd = isHorizontal ? childStyle.MarginRight : childStyle.MarginBottom;
+            float childMarginCrossStart = isHorizontal ? childStyle.MarginTop : childStyle.MarginLeft;
+            float childMarginCrossEnd = isHorizontal ? childStyle.MarginBottom : childStyle.MarginRight;
+
+            // Cross-axis: stretch to fill
+            CrossAxisAlignment childCrossAlign = childStyle.AlignSelf != CrossAxisAlignment.Start
+                ? childStyle.AlignSelf
+                : parentStyle.CrossAxisAlignment;
+
+            float childCrossSize = childDesiredCross;
+            float innerCrossStart = isHorizontal ? innerY : innerX;
+            float crossPos;
+
+            switch (childCrossAlign)
+            {
+                case CrossAxisAlignment.Center:
+                    crossPos = innerCrossStart + (innerCrossSize - childCrossSize - childMarginCrossStart - childMarginCrossEnd) / 2 + childMarginCrossStart;
+                    break;
+                case CrossAxisAlignment.End:
+                    crossPos = innerCrossStart + innerCrossSize - childCrossSize - childMarginCrossEnd;
+                    break;
+                case CrossAxisAlignment.Stretch:
+                    childCrossSize = innerCrossSize - childMarginCrossStart - childMarginCrossEnd;
+                    if (childCrossSize < 0) childCrossSize = 0;
+                    crossPos = innerCrossStart + childMarginCrossStart;
+                    break;
+                default:
+                    crossPos = innerCrossStart + childMarginCrossStart;
+                    break;
+            }
+
+            float childX, childY, childW, childH;
+            if (isHorizontal)
+            {
+                childX = mainCursor + childMarginMainStart;
+                childY = crossPos;
+                childW = childDesiredMain;
+                childH = childCrossSize;
+            }
+            else
+            {
+                childX = crossPos;
+                childY = mainCursor + childMarginMainStart;
+                childW = childCrossSize;
+                childH = childDesiredMain;
+            }
+
+            ArrangeEntity(childId, childX, childY, childW, childH, cacheMemory);
+
+            float childOuterMain = childMarginMainStart + childDesiredMain + childMarginMainEnd;
+            mainCursor += childOuterMain + baseGap;
+        }
     }
 }

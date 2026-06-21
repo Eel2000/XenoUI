@@ -156,6 +156,92 @@ public static partial class Compose
         return new XenoComponent(id);
     }
 
+    /// <summary>
+    /// Creates an image component. The asset is loaded from the embedded
+    /// Assets/Images/ folder by short name (no extension needed).
+    /// Size defaults to the image's natural dimensions.
+    ///
+    /// <code>
+    /// Image("avatar")
+    ///     .Size(80, 80)
+    ///     .CornerRadius(40)    // circular
+    ///     .Elevation(4)        // drop shadow
+    /// </code>
+    /// </summary>
+    public static XenoComponent Image(string assetName)
+    {
+        var style = new StyleComponent();  // size from image or parent constraints
+        var visual = new VisualComponent { Color = 0x00000000 };
+        int id = Engine.CreateEntity(style, visual);
+
+        // Load + cache the image via AssetLoader
+        if (Engine.AssetLoader != null)
+        {
+            int imageId = Engine.AssetLoader.LoadImage(assetName, Engine.XenoUICacheMemory.ImageTable);
+            ref var imgComp = ref Engine.XenoUICacheMemory.Images.Get(id);
+            imgComp.ImageId = imageId;
+
+            // Set natural size as default (can be overridden by .Size() / .Width() / .Height())
+            var skImage = Engine.XenoUICacheMemory.ImageTable.Get(imageId);
+            if (skImage != null)
+            {
+                ref var s = ref Engine.GetStyle(id);
+                s.Width = skImage.Width / Engine.ScreenDensity;   // natural size in dp
+                s.Height = skImage.Height / Engine.ScreenDensity;
+            }
+        }
+
+        return new XenoComponent(id);
+    }
+
+    /// <summary>
+    /// Creates an icon component using a font icon glyph.
+    /// The icon is rendered as text using a custom SKTypeface loaded from Assets/Fonts/.
+    ///
+    /// <code>
+    /// Icon(Icons.Home)                     // Material icon, default size
+    /// Icon(Icons.Settings, 32)             // larger icon
+    /// Icon("\uE88A", "MaterialIcons-Regular", 24)  // raw unicode + font name
+    /// </code>
+    ///
+    /// <para>Supports all modifiers: .TextColor(), .Elevation(), .Padding(), etc.</para>
+    /// </summary>
+    /// <param name="glyph">The unicode character for the icon (e.g. "\uE88A").</param>
+    /// <param name="fontName">The font asset name (e.g. "MaterialIcons-Regular").</param>
+    /// <param name="size">Icon size in dp. Default: 24.</param>
+    public static XenoComponent Icon(string glyph, string fontName, float size = 24f)
+    {
+        var style = new StyleComponent();
+        var visual = new VisualComponent { Color = 0x00000000 };
+        int id = Engine.CreateEntity(style, visual);
+
+        // Register glyph text
+        int stringId = Engine.XenoUICacheMemory.Strings.Add(glyph);
+        ref var textComp = ref Engine.XenoUICacheMemory.Texts.Get(id);
+        textComp.StringId = stringId;
+        textComp.FontSize = size;
+        textComp.TextColor = 0xFF000000; // black default
+
+        // Resolve font from FontTable
+        int typefaceId = Engine.XenoUICacheMemory.FontTable.GetId(fontName);
+        textComp.TypefaceId = typefaceId; // -1 if font not found (falls back to system)
+
+        return new XenoComponent(id);
+    }
+
+    /// <summary>
+    /// Creates an icon using a pre-registered IconDef (from Icons static class).
+    /// Shortest API for common icon fonts.
+    ///
+    /// <code>
+    /// Icon(Icons.Home)
+    ///     .TextColor(0xFFFFFFFF)
+    ///     .Elevation(2)
+    /// </code>
+    /// </summary>
+    public static XenoComponent Icon(IconDef icon, float size = 24f)
+        => Icon(icon.Glyph, icon.FontName, size);
+
     // ═══════════════════════════════════════════════════════════════
     //  LEGACY API — preserved for backward compatibility
     // ═══════════════════════════════════════════════════════════════
@@ -346,5 +432,184 @@ public static partial class Compose
         }
 
         return stackId;
+    }
+
+    // ═══════════════════════════════════════════════════════════════
+    //  Scrollable Containers — LazyColumn / LazyRow / ScrollColumn / ScrollRow
+    // ═══════════════════════════════════════════════════════════════
+
+    /// <summary>
+    /// Creates a virtualized, scrollable vertical list.
+    /// Only items in the visible window + overscan buffer are created as entities.
+    /// Scroll offset persists across Rebuild() because ScrollState lives in page fields.
+    ///
+    /// <code>
+    /// private readonly ScrollState _scroll = new();
+    ///
+    /// LazyColumn(_scroll, items.Length, 48f, i =>
+    ///     Text(items[i], 16).Padding(12)
+    /// )
+    /// </code>
+    /// </summary>
+    /// <param name="scrollState">Persistent scroll state. Create once in page fields.</param>
+    /// <param name="itemCount">Total number of items in the data source.</param>
+    /// <param name="estimatedItemHeight">Estimated height of each item in dp. Used for window calculation.</param>
+    /// <param name="itemBuilder">Factory that creates one item's XenoComponent by index.</param>
+    public static XenoComponent LazyColumn(
+        ScrollState scrollState,
+        int itemCount,
+        float estimatedItemHeight,
+        Func<int, XenoComponent> itemBuilder)
+    {
+        return CreateLazyContainer(scrollState, itemCount, estimatedItemHeight,
+            itemBuilder, LayoutDirection.LazyVertical, isHorizontal: false);
+    }
+
+    /// <summary>
+    /// Creates a virtualized, scrollable horizontal list.
+    /// Only items in the visible window + overscan buffer are created as entities.
+    ///
+    /// <code>
+    /// private readonly ScrollState _scroll = new();
+    ///
+    /// LazyRow(_scroll, items.Length, 120f, i =>
+    ///     Box(100, 80).Background(colors[i])
+    /// )
+    /// </code>
+    /// </summary>
+    /// <param name="scrollState">Persistent scroll state. Create once in page fields.</param>
+    /// <param name="itemCount">Total number of items.</param>
+    /// <param name="estimatedItemWidth">Estimated width of each item in dp.</param>
+    /// <param name="itemBuilder">Factory that creates one item's XenoComponent by index.</param>
+    public static XenoComponent LazyRow(
+        ScrollState scrollState,
+        int itemCount,
+        float estimatedItemWidth,
+        Func<int, XenoComponent> itemBuilder)
+    {
+        return CreateLazyContainer(scrollState, itemCount, estimatedItemWidth,
+            itemBuilder, LayoutDirection.LazyHorizontal, isHorizontal: true);
+    }
+
+    /// <summary>
+    /// Creates a scrollable column with static children.
+    /// All children are created upfront. Scroll offset is applied at render time.
+    ///
+    /// <code>
+    /// private readonly ScrollState _scroll = new();
+    ///
+    /// ScrollColumn(_scroll,
+    ///     Text("Item 1"),
+    ///     Text("Item 2"),
+    ///     // ... many items
+    /// )
+    /// </code>
+    /// </summary>
+    public static XenoComponent ScrollColumn(
+        ScrollState scrollState,
+        params ReadOnlySpan<XenoComponent> children)
+    {
+        return CreateScrollContainer(scrollState, children,
+            LayoutDirection.LazyVertical, isHorizontal: false);
+    }
+
+    /// <summary>
+    /// Creates a scrollable row with static children.
+    /// All children are created upfront. Scroll offset is applied at render time.
+    /// </summary>
+    public static XenoComponent ScrollRow(
+        ScrollState scrollState,
+        params ReadOnlySpan<XenoComponent> children)
+    {
+        return CreateScrollContainer(scrollState, children,
+            LayoutDirection.LazyHorizontal, isHorizontal: true);
+    }
+
+    // ── Internal helpers ────────────────────────────────────────────
+
+    /// <summary>
+    /// Creates a lazy (virtualized) scrollable container. Phase 2 virtualization:
+    /// uses ScrollState's cached viewport size from the previous frame to compute
+    /// the visible window, and only calls itemBuilder for items in that window.
+    /// First frame uses a default buffer (20 items) since viewport is unknown.
+    /// </summary>
+    private static XenoComponent CreateLazyContainer(
+        ScrollState scrollState,
+        int itemCount,
+        float estimatedItemSize,
+        Func<int, XenoComponent> itemBuilder,
+        LayoutDirection direction,
+        bool isHorizontal)
+    {
+        var style = new StyleComponent { LayoutDirection = direction };
+        var visual = new VisualComponent { Color = 0x00000000 };
+        int id = Engine.CreateEntity(style, visual);
+
+        // Bind scroll state
+        scrollState.EntityId = id;
+        scrollState.IsHorizontal = isHorizontal;
+        scrollState.EstimatedItemHeight = estimatedItemSize;
+        scrollState.TotalItemCount = itemCount;
+        Engine.XenoUICacheMemory.ScrollTable.Register(id, scrollState);
+
+        // Compute visible window using cached viewport from previous frame
+        int firstIndex, lastIndex;
+        if (scrollState.ViewportHeight > 0 && estimatedItemSize > 0)
+        {
+            // We have viewport data from a previous layout pass
+            firstIndex = Math.Max(0,
+                (int)(-scrollState.Offset / estimatedItemSize) - ScrollState.OverscanCount);
+            lastIndex = Math.Min(itemCount,
+                firstIndex + (int)(scrollState.ViewportHeight / estimatedItemSize)
+                + ScrollState.OverscanCount * 2 + 1);
+        }
+        else
+        {
+            // First frame — viewport unknown. Create a reasonable default window.
+            firstIndex = 0;
+            lastIndex = Math.Min(itemCount, 20);
+        }
+
+        // Track created range for NeedsRewindow() checks
+        scrollState.FirstCreatedIndex = firstIndex;
+        scrollState.LastCreatedIndex = lastIndex;
+
+        // Create entities ONLY for the visible window
+        for (int i = firstIndex; i < lastIndex; i++)
+        {
+            var child = itemBuilder(i);
+            if (!child.IsNone)
+                Engine.AddChild(id, child.Id);
+        }
+
+        return new XenoComponent(id);
+    }
+
+    /// <summary>
+    /// Creates a non-virtualized scrollable container with static children.
+    /// All children are created upfront.
+    /// </summary>
+    private static XenoComponent CreateScrollContainer(
+        ScrollState scrollState,
+        ReadOnlySpan<XenoComponent> children,
+        LayoutDirection direction,
+        bool isHorizontal)
+    {
+        var style = new StyleComponent { LayoutDirection = direction };
+        var visual = new VisualComponent { Color = 0x00000000 };
+        int id = Engine.CreateEntity(style, visual);
+
+        scrollState.EntityId = id;
+        scrollState.IsHorizontal = isHorizontal;
+        scrollState.TotalItemCount = children.Length;
+        Engine.XenoUICacheMemory.ScrollTable.Register(id, scrollState);
+
+        foreach (var child in children)
+        {
+            if (child.IsNone) continue;
+            Engine.AddChild(id, child.Id);
+        }
+
+        return new XenoComponent(id);
     }
 }
