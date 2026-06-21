@@ -1,0 +1,154 @@
+using System.Reflection;
+using SkiaSharp;
+using XenoUI.Core.Memory;
+
+namespace XenoUI.Core.Pillars;
+
+/// <summary>
+/// Loads embedded resources from the consumer assembly and decodes them
+/// into SKImage / SKTypeface instances cached in ImageTable / FontTable.
+/// Images and fonts are decoded once at load time — zero per-frame cost.
+/// </summary>
+public class AssetLoader
+{
+    private readonly Assembly _consumerAssembly;
+    private readonly Dictionary<string, string> _shortNameToFullName;
+    private const string AssetPrefix = "XenoAsset/";
+
+    public AssetLoader(Assembly consumerAssembly)
+    {
+        _consumerAssembly = consumerAssembly;
+
+        // Build short name → full resource name map
+        _shortNameToFullName = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var name in _consumerAssembly.GetManifestResourceNames())
+        {
+            if (!name.StartsWith(AssetPrefix, StringComparison.OrdinalIgnoreCase))
+                continue;
+
+            // "XenoAsset/Images/avatar.png" → "avatar"
+            string relativePath = name[AssetPrefix.Length..];
+            string shortName = Path.GetFileNameWithoutExtension(relativePath);
+
+            // Use first-wins for short names (avoid collisions silently)
+            _shortNameToFullName.TryAdd(shortName, name);
+
+            // Also register the full relative path for explicit lookups
+            // "Images/avatar.png" → full resource name
+            _shortNameToFullName.TryAdd(relativePath, name);
+        }
+    }
+
+    // ═══════════════════════════════════════════════════════════════
+    //  Image Loading
+    // ═══════════════════════════════════════════════════════════════
+
+    /// <summary>
+    /// Loads an embedded image by short name (e.g. "avatar") or path (e.g. "Images/avatar.png").
+    /// Decoded once and cached in ImageTable — zero per-frame cost.
+    /// Returns the image ID for use in ImageComponent.ImageId.
+    /// </summary>
+    public int LoadImage(string assetName, ImageTable imageTable)
+    {
+        // Check if already loaded
+        int existing = imageTable.GetId(assetName);
+        if (existing >= 0) return existing;
+
+        // Resolve the full resource name
+        string resourceName = ResolveAssetName(assetName);
+
+        using var stream = _consumerAssembly.GetManifestResourceStream(resourceName);
+        if (stream == null)
+            return -1; // silently fail — image not found
+
+        using var data = SKData.Create(stream);
+        var image = SKImage.FromEncodedData(data);
+        if (image == null)
+            return -1; // silently fail — decode error
+
+        return imageTable.Add(assetName, image);
+    }
+
+    // ═══════════════════════════════════════════════════════════════
+    //  Font Loading
+    // ═══════════════════════════════════════════════════════════════
+
+    /// <summary>
+    /// Loads an embedded font file (.ttf/.otf) and registers it in the FontTable.
+    /// Decoded once at startup — zero per-frame cost.
+    /// Returns the typeface ID for use in TextComponent.TypefaceId.
+    /// </summary>
+    public int LoadFont(string fontName, FontTable fontTable)
+    {
+        // Check if already loaded
+        int existing = fontTable.GetId(fontName);
+        if (existing >= 0) return existing;
+
+        // Resolve embedded resource name
+        string resourceName = ResolveAssetName(fontName);
+
+        using var stream = _consumerAssembly.GetManifestResourceStream(resourceName);
+        if (stream == null)
+            return -1; // silently fail — font not found
+
+        var typeface = SKTypeface.FromStream(stream);
+        if (typeface == null)
+            return -1; // silently fail — decode error
+
+        return fontTable.Add(fontName, typeface);
+    }
+
+    /// <summary>
+    /// Scans embedded resources and auto-loads all fonts from Assets/Fonts/.
+    /// Called once at engine startup.
+    /// </summary>
+    public void LoadAllFonts(FontTable fontTable)
+    {
+        foreach (var resourceName in _consumerAssembly.GetManifestResourceNames())
+        {
+            if (!resourceName.StartsWith(AssetPrefix, StringComparison.OrdinalIgnoreCase))
+                continue;
+
+            // Match assets in Fonts/ folder by extension
+            if (!resourceName.Contains("Fonts", StringComparison.OrdinalIgnoreCase))
+                continue;
+            if (!resourceName.EndsWith(".ttf", StringComparison.OrdinalIgnoreCase) &&
+                !resourceName.EndsWith(".otf", StringComparison.OrdinalIgnoreCase))
+                continue;
+
+            // Extract short name: "XenoAsset/Fonts/MaterialIcons-Regular.ttf" → "MaterialIcons-Regular"
+            string fileName = resourceName[(resourceName.LastIndexOf('/') + 1)..];
+            string shortName = Path.GetFileNameWithoutExtension(fileName);
+
+            // Avoid double load
+            if (fontTable.GetId(shortName) >= 0) continue;
+
+            using var stream = _consumerAssembly.GetManifestResourceStream(resourceName);
+            if (stream == null) continue;
+
+            var typeface = SKTypeface.FromStream(stream);
+            if (typeface != null)
+                fontTable.Add(shortName, typeface);
+        }
+    }
+
+    // ═══════════════════════════════════════════════════════════════
+    //  Internal
+    // ═══════════════════════════════════════════════════════════════
+
+    /// <summary>
+    /// Resolves a short name or relative path to a full embedded resource name.
+    /// </summary>
+    private string ResolveAssetName(string name)
+    {
+        if (_shortNameToFullName.TryGetValue(name, out var fullName))
+            return fullName;
+
+        // Fallback: try with AssetPrefix
+        string prefixed = AssetPrefix + name;
+        if (_shortNameToFullName.TryGetValue(prefixed, out fullName))
+            return fullName;
+
+        return name; // return as-is, let caller handle missing resource
+    }
+}
