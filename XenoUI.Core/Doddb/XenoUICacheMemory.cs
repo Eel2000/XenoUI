@@ -189,8 +189,9 @@ public class XenoUICacheMemory : IDisposable
         Images.Clear();
         Strings.Clear();
         Callbacks.Clear();
-        ImageTable.Dispose();
-        FontTable.Dispose();
+        // NOTE: ImageTable and FontTable are NOT cleared here — they hold
+        // app-lifetime native assets (SKImage/SKTypeface) loaded once at startup.
+        // Clearing them would destroy Skia handles needed by the next Body() call.
         ScrollTable.Clear();
         ChildrenMap.Clear();
     }
