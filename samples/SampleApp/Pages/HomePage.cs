@@ -34,7 +34,8 @@ public class HomePage : XenoPage
                 ).Background(White)
                  .CornerRadius(70)
                  .Elevation(6)
-                 .AlignSelf(CrossAxisAlignment.Center),
+                 .AlignSelf(CrossAxisAlignment.Center)
+                 .Margin(Spacing.Only(top: 24)),
 
                 // App title
                 Text("XenoUI", 28)
