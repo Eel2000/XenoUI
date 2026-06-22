@@ -378,13 +378,13 @@ public class XenoEngine
     // ── Scroll Physics ──────────────────────────────────────────────
 
     /// <summary>
-    /// Updates all active scroll states: applies velocity decay (friction)
-    /// and overscroll bounce-back (spring). Zero-GC — only mutates float fields.
+    /// Updates all active scroll states: applies inertial glide, boundary clamping,
+    /// and tension-spring decay for visual bounce. Zero-GC — only mutates float fields.
     ///
     /// Physics tuning:
-    ///   Friction = 0.97 → ~3% per frame, long smooth glide (vs 0.95 = scratchy)
-    ///   Spring   = 0.12 → gentle bounce-back (vs 0.20 = jerky snap)
-    ///   Fling threshold = 0.3dp/frame min velocity to continue animation
+    ///   Friction = 0.985f → ~1.5% per frame, long smooth iOS-style glide
+    ///   Spring   = 0.15f → fast critically damped decay for tension
+    ///   Fling threshold = 0.3dp/frame
     /// </summary>
     private void UpdateScrollPhysics()
     {
@@ -398,89 +398,72 @@ public class XenoEngine
 
             bool changed = false;
 
-            // ── Overscroll bounce-back (damped spring) ────────
-            if (scroll.IsBouncing || scroll.OverscrollAmount != 0)
+            // ── Tension decay (Overscroll bounce) ────────
+            if (scroll.OverscrollAmount != 0)
             {
-                float maxOffset = Math.Min(0, -(scroll.ContentHeight - scroll.ViewportHeight));
+                // Critically damped spring back to 0
+                float springForce = (0 - scroll.OverscrollAmount) * 0.15f;
+                scroll.OverscrollAmount += springForce;
 
-                // Spring target: clamp to valid range
-                float target;
-                if (scroll.Offset > 0)
-                    target = 0;
-                else if (scroll.Offset < maxOffset)
-                    target = maxOffset;
-                else
+                // Add slight velocity damping to the tension for realism
+                scroll.OverscrollAmount *= 0.85f;
+
+                if (Math.Abs(scroll.OverscrollAmount) < 0.5f)
                 {
-                    scroll.IsBouncing = false;
-                    scroll.OverscrollAmount = 0;
-                    continue;
-                }
-
-                // Damped spring: gentle 12% convergence per frame
-                float springForce = (target - scroll.Offset) * 0.12f;
-
-                // Add velocity damping for natural oscillation dampening
-                scroll.Velocity = (scroll.Velocity + springForce) * 0.85f;
-                scroll.Offset += scroll.Velocity;
-
-                // Snap when close enough (< 0.3dp) and velocity is low
-                if (Math.Abs(scroll.Offset - target) < 0.3f
-                    && Math.Abs(scroll.Velocity) < 0.3f)
-                {
-                    scroll.Offset = target;
-                    scroll.Velocity = 0;
-                    scroll.IsBouncing = false;
                     scroll.OverscrollAmount = 0;
                 }
                 else
                 {
-                    scroll.OverscrollAmount = scroll.Offset - target;
                     NeedsAnimationFrame = true;
                 }
-
                 changed = true;
             }
-            // ── Inertial scroll (friction) ───────────────────
-            else if (Math.Abs(scroll.Velocity) > 0.3f)
+
+            // ── Inertial scroll (friction) & Clamping ────────
+            if (Math.Abs(scroll.Velocity) > 0.3f)
             {
-                scroll.Offset += scroll.Velocity;
-                scroll.Velocity *= 0.97f; // 3% friction per frame — smooth, long glide
-
-                // Check bounds — if we hit an edge, transition to bounce
+                float targetOffset = scroll.Offset + scroll.Velocity;
                 float maxOffset = Math.Min(0, -(scroll.ContentHeight - scroll.ViewportHeight));
-                if (scroll.Offset > 0)
+
+                if (targetOffset > 0)
                 {
-                    // Allow slight overscroll with diminishing velocity for natural feel
-                    scroll.Velocity *= 0.6f;
-                    if (scroll.Offset > 40f || Math.Abs(scroll.Velocity) < 0.5f)
-                    {
-                        scroll.Velocity = 0;
-                        scroll.IsBouncing = true;
-                        scroll.OverscrollAmount = scroll.Offset;
-                    }
+                    // Hit top edge with velocity
+                    float overage = targetOffset;
+                    scroll.Offset = 0;
+                    
+                    // Convert remaining velocity into tension burst
+                    scroll.OverscrollAmount += overage * 0.5f; 
+                    scroll.Velocity = 0; // Hard clamp velocity
                 }
-                else if (scroll.Offset < maxOffset)
+                else if (targetOffset < maxOffset)
                 {
-                    scroll.Velocity *= 0.6f;
-                    if (scroll.Offset < maxOffset - 40f || Math.Abs(scroll.Velocity) < 0.5f)
-                    {
-                        scroll.Velocity = 0;
-                        scroll.IsBouncing = true;
-                        scroll.OverscrollAmount = scroll.Offset - maxOffset;
-                    }
+                    // Hit bottom edge with velocity
+                    float overage = targetOffset - maxOffset;
+                    scroll.Offset = maxOffset;
+                    
+                    // Convert remaining velocity into tension burst
+                    scroll.OverscrollAmount += overage * 0.5f;
+                    scroll.Velocity = 0; // Hard clamp velocity
+                }
+                else
+                {
+                    // Normal glide
+                    scroll.Offset = targetOffset;
+                    scroll.Velocity *= 0.985f; // Very smooth, long glide
                 }
 
-                // Stop animation when velocity is negligible
-                if (Math.Abs(scroll.Velocity) < 0.3f)
-                    scroll.Velocity = 0;
-                else
+                if (Math.Abs(scroll.Velocity) >= 0.3f)
                     NeedsAnimationFrame = true;
+                else
+                    scroll.Velocity = 0;
 
                 changed = true;
             }
 
             if (changed)
+            {
                 MarkDirty(entityId, LayoutDirtyFlags.Visual);
+            }
         }
     }
 

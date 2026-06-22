@@ -123,9 +123,6 @@ public class ScrollState
     /// <summary>Overscroll amount in dp. Positive = past top, negative = past bottom.</summary>
     internal float OverscrollAmount;
 
-    /// <summary>True while the spring-back animation is running.</summary>
-    internal bool IsBouncing;
-
     // ── Direction ──────────────────────────────────────────────
 
     /// <summary>True for horizontal scroll (LazyRow), false for vertical (LazyColumn).</summary>

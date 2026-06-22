@@ -51,7 +51,6 @@ public class InputSystem
             {
                 scrollState.IsDragging = true;
                 scrollState.Velocity = 0; // stop inertial scroll
-                scrollState.IsBouncing = false;
                 scrollState.OverscrollAmount = 0;
                 scrollState.LastPointerPos = scrollState.IsHorizontal ? logicalX : logicalY;
                 scrollState.ResetVelocityTracker();
@@ -134,16 +133,57 @@ public class InputSystem
                 // Record raw delta for velocity estimation
                 scrollState.RecordDelta(delta);
 
-                // Apply overscroll resistance when past bounds
                 float maxOffset = Math.Min(0, -(scrollState.ContentHeight - scrollState.ViewportHeight));
-                if (scrollState.Offset > 0 || scrollState.Offset < maxOffset)
-                {
-                    // Rubber-band: 30% of drag speed when overscrolled (iOS-like feel)
-                    delta *= 0.30f;
-                }
 
-                scrollState.Offset += delta;
-                scrollState.OverscrollAmount = ComputeOverscroll(scrollState);
+                if (scrollState.OverscrollAmount != 0)
+                {
+                    // Currently in a state of tension. Apply delta to tension first.
+                    float tensionDelta = delta * 0.30f; // Resistance
+                    float newTension = scrollState.OverscrollAmount + tensionDelta;
+
+                    if (scrollState.OverscrollAmount > 0 && newTension <= 0)
+                    {
+                        // Pulled back past the top edge
+                        float remainingDelta = newTension / 0.30f;
+                        scrollState.OverscrollAmount = 0;
+                        scrollState.Offset += remainingDelta;
+                    }
+                    else if (scrollState.OverscrollAmount < 0 && newTension >= 0)
+                    {
+                        // Pulled back past the bottom edge
+                        float remainingDelta = newTension / 0.30f;
+                        scrollState.OverscrollAmount = 0;
+                        scrollState.Offset += remainingDelta;
+                    }
+                    else
+                    {
+                        // Still in tension
+                        scrollState.OverscrollAmount = newTension;
+                    }
+                }
+                else
+                {
+                    // No tension. Apply directly to offset.
+                    float targetOffset = scrollState.Offset + delta;
+
+                    if (targetOffset > 0)
+                    {
+                        // Hit top edge
+                        scrollState.OverscrollAmount = targetOffset * 0.30f;
+                        scrollState.Offset = 0;
+                    }
+                    else if (targetOffset < maxOffset)
+                    {
+                        // Hit bottom edge
+                        scrollState.OverscrollAmount = (targetOffset - maxOffset) * 0.30f;
+                        scrollState.Offset = maxOffset;
+                    }
+                    else
+                    {
+                        // Normal scrolling within bounds
+                        scrollState.Offset = targetOffset;
+                    }
+                }
 
                 engine.MarkDirty(_scrollingEntityId, LayoutDirtyFlags.Visual);
             }
@@ -182,7 +222,6 @@ public class InputSystem
                     if (scrollState.OverscrollAmount != 0)
                     {
                         scrollState.Velocity = 0;
-                        scrollState.IsBouncing = true;
                     }
 
                     // Clamp very small velocities to zero (avoid micro-drift)
@@ -249,21 +288,7 @@ public class InputSystem
         return -1;
     }
 
-    /// <summary>
-    /// Computes how far past the valid bounds the offset is.
-    /// Positive = past top, negative = past bottom. 0 = within bounds.
-    /// </summary>
-    private static float ComputeOverscroll(ScrollState scroll)
-    {
-        if (scroll.Offset > 0)
-            return scroll.Offset; // past top
 
-        float maxOffset = Math.Min(0, -(scroll.ContentHeight - scroll.ViewportHeight));
-        if (scroll.Offset < maxOffset)
-            return scroll.Offset - maxOffset; // past bottom (negative)
-
-        return 0; // within bounds
-    }
 
     private static bool HitTest(float x, float y, ref TransformComponent t)
         => x >= t.X && x <= t.X + t.Width

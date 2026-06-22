@@ -194,12 +194,41 @@ public class RenderSystem
                 // Clip children to this container's viewport bounds
                 canvas.ClipRect(rect);
 
-                // Translate canvas by scroll offset (+ overscroll bounce)
-                float totalOffset = scrollState.Offset + scrollState.OverscrollAmount;
+                // ── Visual Bounce Effect (Tension Stretch) ────────
+                // We map tension (OverscrollAmount) to a scaling factor
+                float stretchScale = 1f;
+                float pivotX = rect.Left;
+                float pivotY = rect.Top;
+
+                if (scrollState.OverscrollAmount > 0)
+                {
+                    // Stretching from top/left edge
+                    stretchScale = 1f + (scrollState.OverscrollAmount / scrollState.ViewportHeight) * 1.5f;
+                }
+                else if (scrollState.OverscrollAmount < 0)
+                {
+                    // Stretching from bottom/right edge
+                    stretchScale = 1f + (-scrollState.OverscrollAmount / scrollState.ViewportHeight) * 1.5f;
+                    if (scrollState.IsHorizontal)
+                        pivotX = rect.Right;
+                    else
+                        pivotY = rect.Bottom;
+                }
+
+                if (stretchScale != 1f)
+                {
+                    if (scrollState.IsHorizontal)
+                        canvas.Scale(stretchScale, 1f, pivotX, pivotY);
+                    else
+                        canvas.Scale(1f, stretchScale, pivotX, pivotY);
+                }
+
+                // Translate canvas by STRICT scroll offset (no overscroll added here)
+                float strictOffset = scrollState.Offset;
                 if (scrollState.IsHorizontal)
-                    canvas.Translate(totalOffset * density, 0);
+                    canvas.Translate(strictOffset * density, 0);
                 else
-                    canvas.Translate(0, totalOffset * density);
+                    canvas.Translate(0, strictOffset * density);
 
                 // Render only visible children (render virtualization)
                 float viewportStart = scrollState.IsHorizontal
@@ -211,16 +240,16 @@ public class RenderSystem
                 {
                     ref var childTransform = ref cacheMemory.Transforms.Get(childId);
 
-                    // Compute child position with scroll offset applied
+                    // Compute child position with STRICT scroll offset applied
                     float childStart, childEnd;
                     if (scrollState.IsHorizontal)
                     {
-                        childStart = childTransform.X + totalOffset;
+                        childStart = childTransform.X + strictOffset;
                         childEnd = childStart + childTransform.Width;
                     }
                     else
                     {
-                        childStart = childTransform.Y + totalOffset;
+                        childStart = childTransform.Y + strictOffset;
                         childEnd = childStart + childTransform.Height;
                     }
 
