@@ -7,7 +7,6 @@ namespace SampleApp.Pages;
 /// </summary>
 public class HomePage : XenoPage
 {
-    private int _counter;
     private readonly ScrollState _scroll = new();
 
     // ── Palette ──────────────────────────────────────────────────────────
@@ -20,8 +19,11 @@ public class HomePage : XenoPage
     private const uint White        = 0xFFFFFFFF;
     private const string FA         = "Font Awesome 5 Free-Solid-900";
 
-    public override XenoComponent Body() =>
-        ScrollColumn(_scroll,
+    public override XenoComponent Body()
+    {
+        var count = UseState(0);
+
+        return ScrollColumn(_scroll,
 
             // ── Hero section ─────────────────────────────────────────────
             Column(
@@ -55,7 +57,7 @@ public class HomePage : XenoPage
 
             // ── Counter card ─────────────────────────────────────────────
             Column(
-                Text($"Tapped {_counter} times", 20)
+                Text($"Tapped {count} times", 20)
                     .TextColor(OnSurface)
                     .AlignSelf(CrossAxisAlignment.Center)
                     .Margin(Spacing.Only(bottom: 16)),
@@ -69,7 +71,7 @@ public class HomePage : XenoPage
                     ).Background(0xFFE53935)
                      .CornerRadius(24)
                      .Elevation(2)
-                     .Clickable(() => { _counter--; Rebuild(); }),
+                     .Clickable(() => count.Value--),
 
                     // Plus button
                     Box(48, 48,
@@ -79,7 +81,7 @@ public class HomePage : XenoPage
                     ).Background(0xFF43A047)
                      .CornerRadius(24)
                      .Elevation(2)
-                     .Clickable(() => { _counter++; Rebuild(); })
+                     .Clickable(() => count.Value++)
                 )
                 .MainAxis(MainAxisAlignment.Center)
                 .CrossAxis(CrossAxisAlignment.Center)
@@ -117,6 +119,7 @@ public class HomePage : XenoPage
         )
         .Background(White)
         .CrossAxis(CrossAxisAlignment.Stretch);
+    }
 
     // ── Helpers ──────────────────────────────────────────────────────────
 

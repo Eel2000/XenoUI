@@ -44,7 +44,8 @@ public class ContactsPage : XenoPage
                 Icon("\uf060", FA, 20)
                     .TextColor(White)
                     .Clickable(GoBack)
-                    .AlignSelf(CrossAxisAlignment.Center),
+                    .AlignSelf(CrossAxisAlignment.Center)
+                    .Margin(Spacing.Symmetric(horizontal:10)),
 
                 Text("Contacts", 20)
                     .TextColor(White)
