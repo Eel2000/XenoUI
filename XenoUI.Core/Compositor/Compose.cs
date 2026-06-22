@@ -123,6 +123,75 @@ public static partial class Compose
     }
 
     /// <summary>
+    /// Creates a reactive text display component bound to a State string.
+    /// Updates automatically without rebuilding the UI tree.
+    /// </summary>
+    public static XenoComponent Text(XenoUI.Core.Hooks.State<string> textState, float fontSize = 14f)
+    {
+        var component = Text(textState.Value, fontSize);
+        int entityId = component.Id;
+
+        textState.OnChanged += () =>
+        {
+            if (Engine.XenoUICacheMemory.EntityStates.Get(entityId).IsAlive)
+            {
+                int newStringId = Engine.XenoUICacheMemory.Strings.Add(textState.Value);
+                ref var textComp = ref Engine.XenoUICacheMemory.Texts.Get(entityId);
+                textComp.StringId = newStringId;
+                Engine.MarkDirty(entityId, LayoutDirtyFlags.Measure | LayoutDirtyFlags.Arrange | LayoutDirtyFlags.Visual);
+            }
+        };
+
+        return component;
+    }
+
+    /// <summary>
+    /// Creates a reactive text display component bound to any State value (e.g. State<int>, State<bool>).
+    /// Updates automatically without rebuilding the UI tree.
+    /// </summary>
+    public static XenoComponent Text<T>(XenoUI.Core.Hooks.State<T> state, float fontSize = 14f)
+    {
+        var component = Text(state.Value?.ToString() ?? "", fontSize);
+        int entityId = component.Id;
+
+        state.OnChanged += () =>
+        {
+            if (Engine.XenoUICacheMemory.EntityStates.Get(entityId).IsAlive)
+            {
+                int newStringId = Engine.XenoUICacheMemory.Strings.Add(state.Value?.ToString() ?? "");
+                ref var textComp = ref Engine.XenoUICacheMemory.Texts.Get(entityId);
+                textComp.StringId = newStringId;
+                Engine.MarkDirty(entityId, LayoutDirtyFlags.Measure | LayoutDirtyFlags.Arrange | LayoutDirtyFlags.Visual);
+            }
+        };
+
+        return component;
+    }
+
+    /// <summary>
+    /// Creates a reactive text display component bound to a reactive interpolated string.
+    /// e.g. Text($"Count: {count}")
+    /// </summary>
+    public static XenoComponent Text([System.Runtime.CompilerServices.InterpolatedStringHandlerArgument] XenoUI.Core.Hooks.ReactiveString textHandler, float fontSize = 14f)
+    {
+        var component = Text(textHandler.GetText(), fontSize);
+        int entityId = component.Id;
+
+        textHandler.Subscribe(() =>
+        {
+            if (Engine.XenoUICacheMemory.EntityStates.Get(entityId).IsAlive)
+            {
+                int newStringId = Engine.XenoUICacheMemory.Strings.Add(textHandler.GetText());
+                ref var textComp = ref Engine.XenoUICacheMemory.Texts.Get(entityId);
+                textComp.StringId = newStringId;
+                Engine.MarkDirty(entityId, LayoutDirtyFlags.Measure | LayoutDirtyFlags.Arrange | LayoutDirtyFlags.Visual);
+            }
+        });
+
+        return component;
+    }
+
+    /// <summary>
     /// Creates a flexible spacer that pushes siblings apart.
     /// Defaults to <c>FlexGrow(1)</c>.
     /// </summary>

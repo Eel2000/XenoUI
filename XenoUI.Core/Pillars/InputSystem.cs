@@ -52,7 +52,9 @@ public class InputSystem
                 scrollState.IsDragging = true;
                 scrollState.Velocity = 0; // stop inertial scroll
                 scrollState.IsBouncing = false;
+                scrollState.OverscrollAmount = 0;
                 scrollState.LastPointerPos = scrollState.IsHorizontal ? logicalX : logicalY;
+                scrollState.ResetVelocityTracker();
             }
         }
 
@@ -79,6 +81,7 @@ public class InputSystem
     /// <summary>
     /// Handles finger movement. If inside a scrollable container, applies
     /// drag delta to ScrollState.Offset with overscroll resistance.
+    /// Records delta into velocity tracker for smooth fling estimation.
     /// Disambiguates tap vs scroll using the slop threshold.
     /// </summary>
     public void OnPointerMove(float logicalX, float logicalY,
@@ -107,6 +110,15 @@ public class InputSystem
                 engine.MarkDirty(_pressedEntityId, LayoutDirtyFlags.Visual);
                 _pressedEntityId = -1;
             }
+
+            // Reset LastPointerPos to current position to avoid a
+            // large jump from the initial down point through the slop zone
+            if (_scrollingEntityId >= 0)
+            {
+                var s = cache.ScrollTable.Get(_scrollingEntityId);
+                if (s != null)
+                    s.LastPointerPos = s.IsHorizontal ? logicalX : logicalY;
+            }
         }
 
         // Apply scroll to the scrollable container
@@ -119,12 +131,15 @@ public class InputSystem
                 float delta = currentPos - scrollState.LastPointerPos;
                 scrollState.LastPointerPos = currentPos;
 
+                // Record raw delta for velocity estimation
+                scrollState.RecordDelta(delta);
+
                 // Apply overscroll resistance when past bounds
                 float maxOffset = Math.Min(0, -(scrollState.ContentHeight - scrollState.ViewportHeight));
                 if (scrollState.Offset > 0 || scrollState.Offset < maxOffset)
                 {
-                    // Rubber-band: 40% of drag speed when overscrolled
-                    delta *= 0.40f;
+                    // Rubber-band: 30% of drag speed when overscrolled (iOS-like feel)
+                    delta *= 0.30f;
                 }
 
                 scrollState.Offset += delta;
@@ -140,7 +155,7 @@ public class InputSystem
 
     /// <summary>
     /// Resets pressed state. If no drag occurred, fires tap callback.
-    /// If scrolling, computes fling velocity for inertial scroll and
+    /// If scrolling, computes fling velocity from velocity tracker and
     /// initiates bounce-back if overscrolled.
     /// </summary>
     public void OnPointerUp(float logicalX, float logicalY,
@@ -156,16 +171,23 @@ public class InputSystem
 
                 if (_dragStarted)
                 {
-                    // Compute fling velocity from last delta
-                    float lastPos = scrollState.IsHorizontal ? logicalX : logicalY;
-                    scrollState.Velocity = lastPos - scrollState.LastPointerPos;
+                    // Compute fling velocity from tracker (smooth, averaged)
+                    float flingVelocity = scrollState.ComputeFlingVelocity();
 
-                    // If overscrolled, start bounce-back
+                    // Scale up for more natural fling momentum
+                    // (each sample is 1 move event's delta — multiply for frames)
+                    scrollState.Velocity = flingVelocity * 1.8f;
+
+                    // If overscrolled, cancel fling and start bounce-back
                     if (scrollState.OverscrollAmount != 0)
                     {
                         scrollState.Velocity = 0;
                         scrollState.IsBouncing = true;
                     }
+
+                    // Clamp very small velocities to zero (avoid micro-drift)
+                    if (MathF.Abs(scrollState.Velocity) < 0.5f)
+                        scrollState.Velocity = 0;
                 }
             }
             _scrollingEntityId = -1;

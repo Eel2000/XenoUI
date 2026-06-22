@@ -66,6 +66,58 @@ public class ScrollState
     /// <summary>True while finger is down and dragging this container.</summary>
     internal bool IsDragging;
 
+    // ── Velocity tracker ───────────────────────────────────────
+    // Ring buffer of recent deltas for smooth fling velocity estimation.
+    // Zero-GC: fixed-size array allocated once at construction.
+
+    private const int VelocityBufferSize = 8;
+    private readonly float[] _velocityBuffer = new float[VelocityBufferSize];
+    private int _velocityIndex;
+    private int _velocitySampleCount;
+
+    /// <summary>Records a drag delta sample for velocity estimation.</summary>
+    internal void RecordDelta(float delta)
+    {
+        _velocityBuffer[_velocityIndex] = delta;
+        _velocityIndex = (_velocityIndex + 1) % VelocityBufferSize;
+        if (_velocitySampleCount < VelocityBufferSize)
+            _velocitySampleCount++;
+    }
+
+    /// <summary>
+    /// Computes fling velocity as an exponentially-weighted average of recent deltas.
+    /// Most recent samples have higher weight for responsiveness.
+    /// </summary>
+    internal float ComputeFlingVelocity()
+    {
+        if (_velocitySampleCount == 0) return 0;
+
+        float weightedSum = 0;
+        float totalWeight = 0;
+        float weight = 1.0f;
+        const float decay = 0.7f; // older samples get less weight
+
+        // Walk backwards from most recent sample
+        int idx = (_velocityIndex - 1 + VelocityBufferSize) % VelocityBufferSize;
+        int count = _velocitySampleCount;
+        for (int i = 0; i < count; i++)
+        {
+            weightedSum += _velocityBuffer[idx] * weight;
+            totalWeight += weight;
+            weight *= decay;
+            idx = (idx - 1 + VelocityBufferSize) % VelocityBufferSize;
+        }
+
+        return totalWeight > 0 ? weightedSum / totalWeight : 0;
+    }
+
+    /// <summary>Resets the velocity tracker for a new touch sequence.</summary>
+    internal void ResetVelocityTracker()
+    {
+        _velocityIndex = 0;
+        _velocitySampleCount = 0;
+    }
+
     // ── Overscroll bounce ──────────────────────────────────────
 
     /// <summary>Overscroll amount in dp. Positive = past top, negative = past bottom.</summary>
