@@ -13,8 +13,11 @@ public class HomePage : XenoPage
     private const uint Primary      = 0xFF6200EE;
     private const uint PrimaryDark  = 0xFF3700B3;
     private const uint Accent       = 0xFFBB86FC;
-    private const uint Surface      = 0xFFF5F5F5;
-    private const uint OnSurface    = 0xFF212121;
+    private const uint Secondary    = 0xFF03DAC6;
+    private const uint Background   = 0xFFF5F5F6;
+    private const uint Surface      = 0xFFFFFFFF;
+    private const uint OnPrimary    = 0xFFFFFFFF;
+    private const uint OnSurface    = 0xFF121212;
     private const uint SubtleText   = 0xFF757575;
     private const uint White        = 0xFFFFFFFF;
     private const string FA         = "Font Awesome 5 Free-Solid-900";
@@ -23,7 +26,7 @@ public class HomePage : XenoPage
     {
         var count = UseState(0);
 
-        return ScrollColumn(_scroll,
+        return Column(
 
             // ── Hero section ─────────────────────────────────────────────
             Column(
@@ -95,9 +98,12 @@ public class HomePage : XenoPage
 
             // ── Feature badges row ───────────────────────────────────────
             Row(
-                FeatureBadge("\uf03e", "Images",  0x1A6200EE),
-                FeatureBadge("\uf031", "Fonts",   0x1ABB86FC),
+                FeatureBadge("\uf03e", "Images",  0x1A6200EE)
+                    .AlignSelf(CrossAxisAlignment.Center),
+                FeatureBadge("\uf031", "Fonts",   0x1ABB86FC)
+                    .AlignSelf(CrossAxisAlignment.Center),
                 FeatureBadge("\uf03a", "Lists",   0x1A3700B3)
+                    .AlignSelf(CrossAxisAlignment.Center)
             )
             .MainAxis(MainAxisAlignment.SpaceEvenly)
             .CrossAxis(CrossAxisAlignment.Center)
@@ -118,7 +124,8 @@ public class HomePage : XenoPage
              .Margin(Spacing.Symmetric(horizontal: 20, vertical: 24))
         )
         .Background(White)
-        .CrossAxis(CrossAxisAlignment.Stretch);
+        .CrossAxis(CrossAxisAlignment.Stretch)
+        .Scrollable(_scroll);
     }
 
     // ── Helpers ──────────────────────────────────────────────────────────
