@@ -236,6 +236,28 @@ public readonly partial struct XenoComponent
         return this;
     }
 
+    // ─── Scrolling Modifier ──────────────────────────────────────────────
+
+    /// <summary>
+    /// Makes ANY component scrollable by attaching a ScrollState.
+    /// 
+    /// <code>
+    /// private readonly ScrollState _scroll = new();
+    /// 
+    /// Column(
+    ///    Text("1"), Text("2")
+    /// ).Scrollable(_scroll)
+    /// </code>
+    /// </summary>
+    public XenoComponent Scrollable(XenoUI.Core.Compositor.ScrollState scrollState, bool isHorizontal = false)
+    {
+        if (IsNone) return this;
+        scrollState.EntityId = Id;
+        scrollState.IsHorizontal = isHorizontal;
+        Compose.Engine.XenoUICacheMemory.ScrollTable.Register(Id, scrollState);
+        return this;
+    }
+
     // ─── Elevation Modifier (primary API for shadows) ───────────────
 
     /// <summary>

@@ -560,40 +560,6 @@ public static partial class Compose
             itemBuilder, LayoutDirection.LazyHorizontal, isHorizontal: true);
     }
 
-    /// <summary>
-    /// Creates a scrollable column with static children.
-    /// All children are created upfront. Scroll offset is applied at render time.
-    ///
-    /// <code>
-    /// private readonly ScrollState _scroll = new();
-    ///
-    /// ScrollColumn(_scroll,
-    ///     Text("Item 1"),
-    ///     Text("Item 2"),
-    ///     // ... many items
-    /// )
-    /// </code>
-    /// </summary>
-    public static XenoComponent ScrollColumn(
-        ScrollState scrollState,
-        params ReadOnlySpan<XenoComponent> children)
-    {
-        return CreateScrollContainer(scrollState, children,
-            LayoutDirection.LazyVertical, isHorizontal: false);
-    }
-
-    /// <summary>
-    /// Creates a scrollable row with static children.
-    /// All children are created upfront. Scroll offset is applied at render time.
-    /// </summary>
-    public static XenoComponent ScrollRow(
-        ScrollState scrollState,
-        params ReadOnlySpan<XenoComponent> children)
-    {
-        return CreateScrollContainer(scrollState, children,
-            LayoutDirection.LazyHorizontal, isHorizontal: true);
-    }
-
     // ── Internal helpers ────────────────────────────────────────────
 
     /// <summary>
@@ -654,31 +620,4 @@ public static partial class Compose
         return new XenoComponent(id);
     }
 
-    /// <summary>
-    /// Creates a non-virtualized scrollable container with static children.
-    /// All children are created upfront.
-    /// </summary>
-    private static XenoComponent CreateScrollContainer(
-        ScrollState scrollState,
-        ReadOnlySpan<XenoComponent> children,
-        LayoutDirection direction,
-        bool isHorizontal)
-    {
-        var style = new StyleComponent { LayoutDirection = direction };
-        var visual = new VisualComponent { Color = 0x00000000 };
-        int id = Engine.CreateEntity(style, visual);
-
-        scrollState.EntityId = id;
-        scrollState.IsHorizontal = isHorizontal;
-        scrollState.TotalItemCount = children.Length;
-        Engine.XenoUICacheMemory.ScrollTable.Register(id, scrollState);
-
-        foreach (var child in children)
-        {
-            if (child.IsNone) continue;
-            Engine.AddChild(id, child.Id);
-        }
-
-        return new XenoComponent(id);
-    }
 }
