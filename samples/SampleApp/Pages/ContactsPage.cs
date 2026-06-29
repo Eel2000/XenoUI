@@ -59,6 +59,7 @@ public class ContactsPage : XenoPage
             .Height(100),
 
             // ── Contact list ────────────────────────────────────────────
+            // found the issue with the LazyColumn, the itemsCount and estimateditemheight shoudb be calculated based on the actual number of items and their heights, not hardcoded values.
             LazyColumn(_scroll, 50, 80, i =>
                 ContactCard(i)
             ).Background(PageBg)
