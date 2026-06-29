@@ -60,6 +60,8 @@ public class ContactsPage : XenoPage
 
             // ── Contact list ────────────────────────────────────────────
             // found the issue with the LazyColumn, the itemsCount and estimateditemheight shoudb be calculated based on the actual number of items and their heights, not hardcoded values.
+            // the i params of the func should be deducted from items type not just a simple int, so that the func can be used to build the items based on their actual data.
+            // it should also allow to passed in data list
             LazyColumn(_scroll, 50, 80, i =>
                 ContactCard(i)
             ).Background(PageBg)
