@@ -12,16 +12,50 @@ namespace XenoUI.Core.Compositor;
 public abstract class XenoApp
 {
     // ── Engine lifecycle (set by platform XenoView) ─────────────
-    internal XenoEngine? Engine { get; set; }
+    private XenoEngine? _engine;
+    internal XenoEngine? Engine 
+    { 
+        get => _engine; 
+        set 
+        {
+            _engine = value;
+            if (_engine != null)
+                _engine.RequestAppRebuild = Rebuild;
+        } 
+    }
     internal int RootEntityId { get; set; } = -1;
     internal Action? OnRebuildRequested { get; set; }
 
-    // ── Page registry + navigation stack ────────────────────────
-    private readonly Dictionary<Type, XenoPage> _pages = new();
-    private readonly List<XenoPage> _navStack = new();
+    // ── Page registry ───────────────────────────────────────────
+    private readonly Dictionary<string, Func<XenoPage>> _pageFactories = new();
 
-    /// <summary>The page currently being displayed.</summary>
-    public XenoPage? ActivePage => _navStack.Count > 0 ? _navStack[^1] : null;
+    private XenoPage? _activePageInstance;
+    private string? _activeRoute;
+
+    /// <summary>The page currently being displayed based on NavigationSystem.</summary>
+    public XenoPage? ActivePage 
+    {
+        get
+        {
+            if (Engine == null) return null;
+            string? topRoute = Engine.NavigationSystem.TopRoute;
+            if (topRoute == null) return null;
+
+            if (_activeRoute != topRoute || _activePageInstance == null)
+            {
+                _activeRoute = topRoute;
+                if (_pageFactories.TryGetValue(topRoute, out var factory))
+                {
+                    _activePageInstance = factory();
+                }
+                else
+                {
+                    throw new InvalidOperationException($"Route {topRoute} is not registered.");
+                }
+            }
+            return _activePageInstance;
+        }
+    }
 
     // ── Lifecycle ───────────────────────────────────────────────
 
@@ -32,14 +66,17 @@ public abstract class XenoApp
     public virtual void OnStart() { }
 
     /// <summary>
-    /// Register a page type. Instantiated once, reused on navigation.
-    /// Page state survives across navigations (e.g. counter values persist).
+    /// Register a page type. Instantiated dynamically when navigated to.
+    /// To persist state, use UseState or Scrollable keys.
     /// </summary>
     protected void Page<TPage>() where TPage : XenoPage, new()
     {
-        var page = new TPage();
-        page.App = this;
-        _pages[typeof(TPage)] = page;
+        _pageFactories[typeof(TPage).Name] = () => 
+        {
+            var page = new TPage();
+            page.App = this;
+            return page;
+        };
     }
 
     // ── Navigation ──────────────────────────────────────────────
@@ -47,22 +84,23 @@ public abstract class XenoApp
     /// <summary>Push a page onto the navigation stack and rebuild UI.</summary>
     public void Navigate<TPage>() where TPage : XenoPage
     {
-        if (!_pages.TryGetValue(typeof(TPage), out var page))
+        if (Engine == null) return;
+        
+        string routeName = typeof(TPage).Name;
+        if (!_pageFactories.ContainsKey(routeName))
             throw new InvalidOperationException(
-                $"Page {typeof(TPage).Name} not registered. Call Page<{typeof(TPage).Name}>() in OnStart().");
+                $"Page {routeName} not registered. Call Page<{routeName}>() in OnStart().");
 
-        _navStack.Add(page);
+        Engine.NavigationSystem.Push(routeName);
         Rebuild();
     }
 
     /// <summary>Pop the current page and return to the previous one. No-op on root.</summary>
     public void GoBack()
     {
-        if (_navStack.Count > 1)
-        {
-            _navStack.RemoveAt(_navStack.Count - 1);
-            Rebuild();
-        }
+        if (Engine == null) return;
+        Engine.NavigationSystem.Pop();
+        Rebuild();
     }
 
     // ── Core contract ───────────────────────────────────────────

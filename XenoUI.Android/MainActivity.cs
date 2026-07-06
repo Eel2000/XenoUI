@@ -3,19 +3,34 @@ namespace XenoUI.Android
     [Activity(Label = "@string/app_name", MainLauncher = true, Theme = "@android:style/Theme.NoTitleBar.Fullscreen")]
     public class MainActivity : Activity
     {
+        private Xeno.XenoView _xenoView;
+
         protected override void OnCreate(Bundle? savedInstanceState)
         {
             base.OnCreate(savedInstanceState);
 
-            // Create an instance of the custom XenoView and set it as the content view for the activity, allowing it to be displayed on the screen.
-            var xenoView = new Xeno.XenoView(this);
+            _xenoView = new Xeno.XenoView(this);
+            SetContentView(_xenoView);
+        }
 
-            // Set the content view to the XenoView, which will render the UI components defined in the Xeno framework.
-            // This allows the activity to display the custom UI created using Xeno.
-            SetContentView(xenoView);
+        public override async void OnBackPressed()
+        {
+            if (_xenoView?.Engine?.EventDispatcher != null)
+            {
+                // Post the back event to the XenoUI EventDispatcher asynchronously
+                var evt = new XenoUI.Core.Events.BackRequestedEvent();
+                bool consumed = await _xenoView.Engine.EventDispatcher.PostAsync(evt);
 
-            // Set our view from the "main" layout resource
-            //SetContentView(Resource.Layout.activity_main);
+                // If XenoUI didn't consume the event (e.g., at root page), let the OS handle it
+                if (!consumed)
+                {
+                    base.OnBackPressed();
+                }
+            }
+            else
+            {
+                base.OnBackPressed();
+            }
         }
     }
 }

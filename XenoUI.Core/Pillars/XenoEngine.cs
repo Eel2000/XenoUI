@@ -12,6 +12,9 @@ public class XenoEngine
     public readonly LayoutSystem LayoutSystem;
     public readonly RenderSystem RenderSystem;
     public readonly InputSystem InputSystem;
+    public readonly EventDispatcher EventDispatcher;
+    public readonly NavigationSystem NavigationSystem;
+    public readonly ScrollStateRegistry ScrollStateRegistry;
 
     private float _lastLogicalWidth;
     private float _lastLogicalHeight;
@@ -37,6 +40,9 @@ public class XenoEngine
         LayoutSystem = new LayoutSystem();
         RenderSystem = new RenderSystem();
         InputSystem = new InputSystem();
+        NavigationSystem = new NavigationSystem(this);
+        EventDispatcher = new EventDispatcher(this);
+        ScrollStateRegistry = new ScrollStateRegistry();
 
         // Wire text measurement callback — LayoutSystem stays renderer-agnostic
         LayoutSystem.TextMeasurer = MeasureText;
@@ -375,16 +381,18 @@ public class XenoEngine
         _lastLogicalHeight = 0;
     }
 
+    // ── Callbacks ───────────────────────────────────────────────────
+
+    /// <summary>
+    /// Callback to request a full application rebuild (re-compose).
+    /// </summary>
+    public Action? RequestAppRebuild;
+
     // ── Scroll Physics ──────────────────────────────────────────────
 
     /// <summary>
     /// Updates all active scroll states: applies inertial glide, boundary clamping,
     /// and tension-spring decay for visual bounce. Zero-GC — only mutates float fields.
-    ///
-    /// Physics tuning:
-    ///   Friction = 0.985f → ~1.5% per frame, long smooth iOS-style glide
-    ///   Spring   = 0.15f → fast critically damped decay for tension
-    ///   Fling threshold = 0.3dp/frame
     /// </summary>
     private void UpdateScrollPhysics()
     {
@@ -393,24 +401,50 @@ public class XenoEngine
         {
             var (entityId, scroll) = (enumerator.Current.Key, enumerator.Current.Value);
 
+            // Trigger Compose phase if the visible window changed
+            if (scroll.NeedsRewindow())
+            {
+                RequestAppRebuild?.Invoke();
+                // Avoid redundant rebuilds in same frame
+                scroll.LayoutRequiresImmediateRebuild = false; 
+            }
+
             // Skip if user is actively dragging
             if (scroll.IsDragging) continue;
 
             bool changed = false;
 
+            // ── Unconditional Bounds Enforcement ────────
+            // If the layout dynamically shrinks the bounds out from under us,
+            // we seamlessly convert the out-of-bounds offset into VisualTension.
+            float maxOffset = Math.Min(0, -(scroll.ContentHeight - scroll.ViewportHeight));
+            
+            if (scroll.LogicalOffset > 0)
+            {
+                scroll.VisualTension += scroll.LogicalOffset;
+                scroll.LogicalOffset = 0;
+                changed = true;
+            }
+            else if (scroll.LogicalOffset < maxOffset)
+            {
+                scroll.VisualTension += (scroll.LogicalOffset - maxOffset);
+                scroll.LogicalOffset = maxOffset;
+                changed = true;
+            }
+
             // ── Tension decay (Overscroll bounce) ────────
-            if (scroll.OverscrollAmount != 0)
+            if (scroll.VisualTension != 0)
             {
                 // Critically damped spring back to 0
-                float springForce = (0 - scroll.OverscrollAmount) * 0.15f;
-                scroll.OverscrollAmount += springForce;
+                float springForce = (0 - scroll.VisualTension) * 0.15f;
+                scroll.VisualTension += springForce;
 
                 // Add slight velocity damping to the tension for realism
-                scroll.OverscrollAmount *= 0.85f;
+                scroll.VisualTension *= 0.85f;
 
-                if (Math.Abs(scroll.OverscrollAmount) < 0.5f)
+                if (Math.Abs(scroll.VisualTension) < 0.5f)
                 {
-                    scroll.OverscrollAmount = 0;
+                    scroll.VisualTension = 0;
                 }
                 else
                 {
@@ -422,33 +456,32 @@ public class XenoEngine
             // ── Inertial scroll (friction) & Clamping ────────
             if (Math.Abs(scroll.Velocity) > 0.3f)
             {
-                float targetOffset = scroll.Offset + scroll.Velocity;
-                float maxOffset = Math.Min(0, -(scroll.ContentHeight - scroll.ViewportHeight));
+                float targetOffset = scroll.LogicalOffset + scroll.Velocity;
 
                 if (targetOffset > 0)
                 {
                     // Hit top edge with velocity
                     float overage = targetOffset;
-                    scroll.Offset = 0;
+                    scroll.LogicalOffset = 0;
                     
                     // Convert remaining velocity into tension burst
-                    scroll.OverscrollAmount += overage * 0.5f; 
+                    scroll.VisualTension += overage * 0.5f; 
                     scroll.Velocity = 0; // Hard clamp velocity
                 }
                 else if (targetOffset < maxOffset)
                 {
                     // Hit bottom edge with velocity
                     float overage = targetOffset - maxOffset;
-                    scroll.Offset = maxOffset;
+                    scroll.LogicalOffset = maxOffset;
                     
                     // Convert remaining velocity into tension burst
-                    scroll.OverscrollAmount += overage * 0.5f;
+                    scroll.VisualTension += overage * 0.5f;
                     scroll.Velocity = 0; // Hard clamp velocity
                 }
                 else
                 {
                     // Normal glide
-                    scroll.Offset = targetOffset;
+                    scroll.LogicalOffset = targetOffset;
                     scroll.Velocity *= 0.985f; // Very smooth, long glide
                 }
 

@@ -508,55 +508,51 @@ public static partial class Compose
     // ═══════════════════════════════════════════════════════════════
 
     /// <summary>
-    /// Creates a virtualized, scrollable vertical list.
+    /// Creates a virtualized, scrollable vertical list from a collection.
     /// Only items in the visible window + overscan buffer are created as entities.
-    /// Scroll offset persists across Rebuild() because ScrollState lives in page fields.
-    ///
-    /// <code>
-    /// private readonly ScrollState _scroll = new();
-    ///
-    /// LazyColumn(_scroll, items.Length, 48f, i =>
-    ///     Text(items[i], 16).Padding(12)
-    /// )
-    /// </code>
     /// </summary>
-    /// <param name="scrollState">Persistent scroll state. Create once in page fields.</param>
-    /// <param name="itemCount">Total number of items in the data source.</param>
-    /// <param name="estimatedItemHeight">Estimated height of each item in dp. Used for window calculation.</param>
-    /// <param name="itemBuilder">Factory that creates one item's XenoComponent by index.</param>
+    public static XenoComponent LazyColumn<T>(
+        ScrollState scrollState,
+        IReadOnlyList<T> items,
+        Func<T, XenoComponent> itemBuilder)
+    {
+        return CreateLazyContainer(scrollState, items.Count,
+            i => itemBuilder(items[i]), LayoutDirection.LazyVertical, isHorizontal: false);
+    }
+    
+    /// <summary>
+    /// Creates a virtualized, scrollable vertical list (by count).
+    /// </summary>
     public static XenoComponent LazyColumn(
         ScrollState scrollState,
         int itemCount,
-        float estimatedItemHeight,
         Func<int, XenoComponent> itemBuilder)
     {
-        return CreateLazyContainer(scrollState, itemCount, estimatedItemHeight,
+        return CreateLazyContainer(scrollState, itemCount,
             itemBuilder, LayoutDirection.LazyVertical, isHorizontal: false);
     }
 
     /// <summary>
-    /// Creates a virtualized, scrollable horizontal list.
-    /// Only items in the visible window + overscan buffer are created as entities.
-    ///
-    /// <code>
-    /// private readonly ScrollState _scroll = new();
-    ///
-    /// LazyRow(_scroll, items.Length, 120f, i =>
-    ///     Box(100, 80).Background(colors[i])
-    /// )
-    /// </code>
+    /// Creates a virtualized, scrollable horizontal list from a collection.
     /// </summary>
-    /// <param name="scrollState">Persistent scroll state. Create once in page fields.</param>
-    /// <param name="itemCount">Total number of items.</param>
-    /// <param name="estimatedItemWidth">Estimated width of each item in dp.</param>
-    /// <param name="itemBuilder">Factory that creates one item's XenoComponent by index.</param>
+    public static XenoComponent LazyRow<T>(
+        ScrollState scrollState,
+        IReadOnlyList<T> items,
+        Func<T, XenoComponent> itemBuilder)
+    {
+        return CreateLazyContainer(scrollState, items.Count,
+            i => itemBuilder(items[i]), LayoutDirection.LazyHorizontal, isHorizontal: true);
+    }
+
+    /// <summary>
+    /// Creates a virtualized, scrollable horizontal list (by count).
+    /// </summary>
     public static XenoComponent LazyRow(
         ScrollState scrollState,
         int itemCount,
-        float estimatedItemWidth,
         Func<int, XenoComponent> itemBuilder)
     {
-        return CreateLazyContainer(scrollState, itemCount, estimatedItemWidth,
+        return CreateLazyContainer(scrollState, itemCount,
             itemBuilder, LayoutDirection.LazyHorizontal, isHorizontal: true);
     }
 
@@ -564,14 +560,13 @@ public static partial class Compose
 
     /// <summary>
     /// Creates a lazy (virtualized) scrollable container. Phase 2 virtualization:
-    /// uses ScrollState's cached viewport size from the previous frame to compute
+    /// uses ScrollState's cached item sizes and viewport size from the previous frame to compute
     /// the visible window, and only calls itemBuilder for items in that window.
     /// First frame uses a default buffer (20 items) since viewport is unknown.
     /// </summary>
     private static XenoComponent CreateLazyContainer(
         ScrollState scrollState,
         int itemCount,
-        float estimatedItemSize,
         Func<int, XenoComponent> itemBuilder,
         LayoutDirection direction,
         bool isHorizontal)
@@ -583,20 +578,28 @@ public static partial class Compose
         // Bind scroll state
         scrollState.EntityId = id;
         scrollState.IsHorizontal = isHorizontal;
-        scrollState.EstimatedItemHeight = estimatedItemSize;
         scrollState.TotalItemCount = itemCount;
         Engine.XenoUICacheMemory.ScrollTable.Register(id, scrollState);
 
         // Compute visible window using cached viewport from previous frame
         int firstIndex, lastIndex;
-        if (scrollState.ViewportHeight > 0 && estimatedItemSize > 0)
+        if (scrollState.ViewportHeight > 0)
         {
-            // We have viewport data from a previous layout pass
-            firstIndex = Math.Max(0,
-                (int)(-scrollState.Offset / estimatedItemSize) - ScrollState.OverscanCount);
-            lastIndex = Math.Min(itemCount,
-                firstIndex + (int)(scrollState.ViewportHeight / estimatedItemSize)
-                + ScrollState.OverscanCount * 2 + 1);
+            firstIndex = scrollState.GetIndexAtOffset(-scrollState.LogicalOffset);
+            
+            // Generate items until we fill the viewport
+            float currentGeneratedHeight = 0;
+            lastIndex = firstIndex;
+            while (currentGeneratedHeight < scrollState.ViewportHeight && lastIndex < itemCount)
+            {
+                float size = scrollState.MeasuredItemSizes.TryGetValue(lastIndex, out float s) ? s : scrollState.AverageItemSize;
+                currentGeneratedHeight += size;
+                lastIndex++;
+            }
+            
+            // Add overscan
+            firstIndex = Math.Max(0, firstIndex - ScrollState.OverscanCount);
+            lastIndex = Math.Min(itemCount, lastIndex + ScrollState.OverscanCount);
         }
         else
         {
@@ -608,6 +611,9 @@ public static partial class Compose
         // Track created range for NeedsRewindow() checks
         scrollState.FirstCreatedIndex = firstIndex;
         scrollState.LastCreatedIndex = lastIndex;
+        
+        // Reset immediate rebuild flag for this pass
+        scrollState.LayoutRequiresImmediateRebuild = false;
 
         // Create entities ONLY for the visible window
         for (int i = firstIndex; i < lastIndex; i++)

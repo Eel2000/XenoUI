@@ -520,11 +520,17 @@ public class LayoutSystem
         // ─── Step A: Compute total content along main axis ─────────
         float contentMain = 0;
         int aliveCount = 0;
+        var scrollState = cacheMemory.ScrollTable.Get(parentId);
+        int currentDataIndex = scrollState?.FirstCreatedIndex ?? 0;
 
         foreach (int childId in children)
         {
             ref var childEntityState = ref cacheMemory.EntityStates.Get(childId);
-            if (!childEntityState.IsAlive) continue;
+            if (!childEntityState.IsAlive) 
+            {
+                currentDataIndex++;
+                continue;
+            }
 
             ref var childCache = ref cacheMemory.LayoutCache.Get(childId);
             ref var childStyle = ref cacheMemory.Styles.Get(childId);
@@ -535,6 +541,12 @@ public class LayoutSystem
 
             contentMain += childOuterMain;
             aliveCount++;
+
+            if (scrollState != null)
+            {
+                scrollState.MeasuredItemSizes[currentDataIndex] = childOuterMain;
+            }
+            currentDataIndex++;
         }
 
         // Add gaps
@@ -543,19 +555,32 @@ public class LayoutSystem
             contentMain += baseGap * (aliveCount - 1);
 
         // ─── Step B: Update ScrollState with content/viewport metrics ──
-        var scrollState = cacheMemory.ScrollTable.Get(parentId);
+        float estimatedTop = 0;
+        
         if (scrollState != null)
         {
-            // For virtualized containers, ContentHeight must represent the TOTAL
-            // scrollable content — not just the visible window of created items.
-            // Use the measured average from created items to estimate the full content.
-            float totalContentMain = contentMain;
-            if (scrollState.TotalItemCount > 0 && aliveCount > 0
-                && scrollState.TotalItemCount > aliveCount)
+            // Update AverageItemSize based on known sizes
+            if (scrollState.MeasuredItemSizes.Count > 0)
             {
-                float avgItemSize = contentMain / aliveCount;
-                totalContentMain = avgItemSize * scrollState.TotalItemCount;
+                float totalMeasured = 0;
+                foreach (var kvp in scrollState.MeasuredItemSizes)
+                    totalMeasured += kvp.Value;
+                scrollState.AverageItemSize = totalMeasured / scrollState.MeasuredItemSizes.Count;
             }
+
+            // Calculate accurate top offset by summing up to FirstCreatedIndex
+            for (int i = 0; i < scrollState.FirstCreatedIndex; i++)
+            {
+                estimatedTop += scrollState.MeasuredItemSizes.TryGetValue(i, out float s) ? s : scrollState.AverageItemSize;
+                if (i > 0) estimatedTop += baseGap;
+            }
+
+            // Estimate the unrendered bottom items
+            int uncreatedBottomCount = Math.Max(0, scrollState.TotalItemCount - scrollState.LastCreatedIndex);
+            float estimatedBottom = uncreatedBottomCount * scrollState.AverageItemSize;
+            if (uncreatedBottomCount > 0) estimatedBottom += (uncreatedBottomCount * baseGap);
+            
+            float totalContentMain = estimatedTop + contentMain + estimatedBottom;
 
             if (isHorizontal)
             {
@@ -567,11 +592,19 @@ public class LayoutSystem
                 scrollState.ContentHeight = totalContentMain;
                 scrollState.ViewportHeight = innerH;
             }
+
+            // Check if we need a micro-rebuild:
+            // If the rendered content is less than the viewport height AND we haven't reached the end of the list.
+            if (contentMain < scrollState.ViewportHeight && scrollState.LastCreatedIndex < scrollState.TotalItemCount)
+            {
+                scrollState.LayoutRequiresImmediateRebuild = true;
+            }
         }
 
         // ─── Step C: Place each child at its natural position ──────
-        // RenderSystem will clip to viewport and translate by scroll offset.
-        float mainCursor = isHorizontal ? innerX : innerY;
+        // Apply estimatedTop offset so the virtual window physically sits
+        // at the correct logical coordinates before RenderSystem translates it.
+        float mainCursor = (isHorizontal ? innerX : innerY) + estimatedTop;
 
         foreach (int childId in children)
         {

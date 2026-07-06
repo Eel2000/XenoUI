@@ -6,8 +6,6 @@ namespace SampleApp.Pages;
 /// </summary>
 public class ContactsPage : XenoPage
 {
-    private readonly ScrollState _scroll = new();
-
     // ── Palette ──────────────────────────────────────────────────────────
     private const uint HeaderBg    = 0xFF1A1A2E;
     private const uint PageBg     = 0xFFF0F0F5;
@@ -36,6 +34,28 @@ public class ContactsPage : XenoPage
         "Cloud Architect",     "ML Engineer",         "Tech Writer"
     };
 
+    public class Contact
+    {
+        public string Name { get; set; } = "";
+        public string Role { get; set; } = "";
+    }
+
+    private readonly ScrollState _scrollState = new ScrollState();
+    private readonly List<Contact> _contacts;
+
+    public ContactsPage()
+    {
+        _contacts = new List<Contact>(50);
+        for (int i = 0; i < 50; i++)
+        {
+            _contacts.Add(new Contact
+            {
+                Name = Names[i % Names.Length],
+                Role = Roles[i % Roles.Length]
+            });
+        }
+    }
+
     public override XenoComponent Body() =>
         Column(
 
@@ -58,9 +78,9 @@ public class ContactsPage : XenoPage
             .CrossAxis(CrossAxisAlignment.Center)
             .Height(100),
 
-            // ── Contact list ────────────────────────────────────────────
-            LazyColumn(_scroll, 50, 80, i =>
-                ContactCard(i)
+            // ── Virtualized Contact List ─────────────────────────────────────
+            LazyColumn(_scrollState, _contacts, contact =>
+                ContactCard(contact)
             ).Background(PageBg)
              .FlexGrow(1)
              .Padding(Spacing.Symmetric(horizontal: 12, vertical: 8))
@@ -69,10 +89,8 @@ public class ContactsPage : XenoPage
 
     // ── Card builder ────────────────────────────────────────────────────
 
-    private static XenoComponent ContactCard(int index)
+    private static XenoComponent ContactCard(Contact contact)
     {
-        var name = Names[index % Names.Length];
-        var role = Roles[index % Roles.Length];
 
         return Row(
             // Circular avatar
@@ -83,9 +101,9 @@ public class ContactsPage : XenoPage
 
             // Name & role
             Column(
-                Text(name, 16)
+                Text(contact.Name, 16)
                     .TextColor(TitleColor),
-                Text(role, 13)
+                Text(contact.Role, 13)
                     .TextColor(SubColor)
                     .Margin(Spacing.Only(top: 2))
             )
@@ -103,6 +121,7 @@ public class ContactsPage : XenoPage
         .Elevation(2)
         .Padding(Spacing.Symmetric(horizontal: 14, vertical: 14))
         .Margin(Spacing.Only(bottom: 8))
-        .CrossAxis(CrossAxisAlignment.Center);
+        .CrossAxis(CrossAxisAlignment.Center)
+        .FlexGrow(1f);
     }
 }

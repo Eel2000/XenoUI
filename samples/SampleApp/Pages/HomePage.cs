@@ -7,8 +7,6 @@ namespace SampleApp.Pages;
 /// </summary>
 public class HomePage : XenoPage
 {
-    private readonly ScrollState _scroll = new();
-
     // ── Palette ──────────────────────────────────────────────────────────
     private const uint Primary      = 0xFF6200EE;
     private const uint PrimaryDark  = 0xFF3700B3;
@@ -125,7 +123,7 @@ public class HomePage : XenoPage
         )
         .Background(White)
         .CrossAxis(CrossAxisAlignment.Stretch)
-        .Scrollable(_scroll);
+        .Scrollable("HomePage_Scroll");
     }
 
     // ── Helpers ──────────────────────────────────────────────────────────

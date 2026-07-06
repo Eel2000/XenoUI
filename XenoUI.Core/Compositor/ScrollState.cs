@@ -19,11 +19,38 @@ namespace XenoUI.Core.Compositor;
 /// </summary>
 public class ScrollState
 {
-    // ── Scroll position ────────────────────────────────────────
-    // 0 = top. Negative = scrolled down. Updated by InputSystem on drag.
+    // ── Metrics assigned during Layout pass ─────────────────────
+    
+    /// <summary>
+    /// Fired whenever the LogicalOffset changes, allowing the Registry to persist it.
+    /// </summary>
+    public event Action<float>? OnOffsetChanged;
 
-    /// <summary>Current scroll offset in dp. 0 = top, negative = scrolled down.</summary>
-    internal float Offset;
+    private float _logicalOffset;
+    
+    /// <summary>Strict logical scroll offset in dp. Always clamped to valid bounds.</summary>
+    internal float LogicalOffset 
+    { 
+        get => _logicalOffset; 
+        set 
+        { 
+            if (_logicalOffset != value)
+            {
+                _logicalOffset = value; 
+                OnOffsetChanged?.Invoke(_logicalOffset);
+            }
+        } 
+    }
+
+    /// <summary>Temporary displacement in dp past the logical bounds (used for bounce).</summary>
+    internal float VisualTension;
+
+    /// <summary>Combined offset used by rendering and layout.</summary>
+    internal float Offset
+    {
+        get => LogicalOffset + VisualTension;
+        set => LogicalOffset = value; // Direct set only affects logical bounds
+    }
 
     /// <summary>Momentum in dp/frame. Decays each frame for inertial scrolling.</summary>
     internal float Velocity;
@@ -51,6 +78,17 @@ public class ScrollState
 
     /// <summary>Total number of items in the data source.</summary>
     internal int TotalItemCount;
+
+    // ── Lazy Item Sizes Cache ──────────────────────────────────
+
+    /// <summary>Caches the actual measured main-axis size of each item by index.</summary>
+    internal readonly Dictionary<int, float> MeasuredItemSizes = new();
+
+    /// <summary>Dynamically updated average size of measured items. Defaults to 50.</summary>
+    internal float AverageItemSize = 50f;
+
+    /// <summary>Tracks whether the last layout pass generated enough items to fill the viewport. If true, Engine triggers immediate micro-rebuild.</summary>
+    internal bool LayoutRequiresImmediateRebuild;
 
     // ── Entity binding ─────────────────────────────────────────
 
@@ -118,11 +156,6 @@ public class ScrollState
         _velocitySampleCount = 0;
     }
 
-    // ── Overscroll bounce ──────────────────────────────────────
-
-    /// <summary>Overscroll amount in dp. Positive = past top, negative = past bottom.</summary>
-    internal float OverscrollAmount;
-
     // ── Direction ──────────────────────────────────────────────
 
     /// <summary>True for horizontal scroll (LazyRow), false for vertical (LazyColumn).</summary>
@@ -130,10 +163,10 @@ public class ScrollState
 
     // ── Public read-only accessors ─────────────────────────────
 
-    /// <summary>Current scroll offset in dp. 0 = top/left.</summary>
-    public float CurrentOffset => Offset;
+    /// <summary>Current total visual offset in dp (Logical + Tension). 0 = top/left.</summary>
+    public float CurrentOffset => LogicalOffset + VisualTension;
 
-    /// <summary>Maximum scroll offset (always negative or zero).</summary>
+    /// <summary>Maximum logical scroll offset (always negative or zero).</summary>
     public float MaxOffset => Math.Min(0, -(ContentHeight - ViewportHeight));
 
     /// <summary>True if content is taller/wider than the viewport.</summary>
@@ -143,17 +176,35 @@ public class ScrollState
     /// Checks whether a given item index needs the visible window to shift.
     /// Returns true when scrolling has moved past the buffer zone.
     /// </summary>
-    internal bool NeedsRewindow(float newOffset)
+    internal bool NeedsRewindow()
     {
-        if (EstimatedItemHeight <= 0 || TotalItemCount <= 0) return false;
+        if (TotalItemCount <= 0) return false;
 
-        // Compute the ideal visible window at the new offset
-        int idealFirst = Math.Max(0, (int)(-newOffset / EstimatedItemHeight) - OverscanCount);
+        // Compute the ideal visible window at the logical offset (ignore temporary bounce)
+        int idealFirst = GetIndexAtOffset(-LogicalOffset);
         int idealLast = Math.Min(TotalItemCount,
-            idealFirst + (int)(ViewportHeight / EstimatedItemHeight) + OverscanCount * 2 + 1);
+            idealFirst + (int)(ViewportHeight / AverageItemSize) + OverscanCount * 2 + 1);
 
         // Rewindow if the ideal range has moved outside the created range
-        return idealFirst < FirstCreatedIndex || idealLast > LastCreatedIndex;
+        return idealFirst < FirstCreatedIndex || idealLast > LastCreatedIndex || LayoutRequiresImmediateRebuild;
+    }
+
+    /// <summary>
+    /// Calculates the index of the item that sits at the given pixel offset.
+    /// Uses cached sizes where available, falls back to AverageItemSize.
+    /// </summary>
+    internal int GetIndexAtOffset(float targetOffset)
+    {
+        if (targetOffset <= 0) return 0;
+        
+        float currentOffset = 0;
+        for (int i = 0; i < TotalItemCount; i++)
+        {
+            float size = MeasuredItemSizes.TryGetValue(i, out float s) ? s : AverageItemSize;
+            if (currentOffset + size > targetOffset) return Math.Max(0, i - OverscanCount);
+            currentOffset += size;
+        }
+        return TotalItemCount - 1;
     }
 
     /// <summary>Number of items to create above/below the visible window as buffer.</summary>

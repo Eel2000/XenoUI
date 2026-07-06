@@ -27,6 +27,18 @@ public class InputSystem
     private bool _dragStarted; // true once finger has moved past slop threshold
     private const float SlopThreshold = 8f; // dp — finger must move this far to count as drag
 
+
+    /// <summary>
+    /// Resets the internal gesture state. Called by the NavigationSystem to prevent
+    /// stale entity references and stuck gestures when pages are pushed or popped.
+    /// </summary>
+    public void Reset()
+    {
+        _dragStarted = false;
+        _pressedEntityId = -1;
+        _scrollingEntityId = -1;
+    }
+
     /// <summary>
     /// Hit-tests in reverse entity order (top-most-first Z-order).
     /// First checks if touch lands inside a scrollable container,
@@ -51,7 +63,7 @@ public class InputSystem
             {
                 scrollState.IsDragging = true;
                 scrollState.Velocity = 0; // stop inertial scroll
-                scrollState.OverscrollAmount = 0;
+                scrollState.VisualTension = 0;
                 scrollState.LastPointerPos = scrollState.IsHorizontal ? logicalX : logicalY;
                 scrollState.ResetVelocityTracker();
             }
@@ -135,53 +147,53 @@ public class InputSystem
 
                 float maxOffset = Math.Min(0, -(scrollState.ContentHeight - scrollState.ViewportHeight));
 
-                if (scrollState.OverscrollAmount != 0)
+                if (scrollState.VisualTension != 0)
                 {
                     // Currently in a state of tension. Apply delta to tension first.
                     float tensionDelta = delta * 0.30f; // Resistance
-                    float newTension = scrollState.OverscrollAmount + tensionDelta;
+                    float newTension = scrollState.VisualTension + tensionDelta;
 
-                    if (scrollState.OverscrollAmount > 0 && newTension <= 0)
+                    if (scrollState.VisualTension > 0 && newTension <= 0)
                     {
                         // Pulled back past the top edge
                         float remainingDelta = newTension / 0.30f;
-                        scrollState.OverscrollAmount = 0;
-                        scrollState.Offset += remainingDelta;
+                        scrollState.VisualTension = 0;
+                        scrollState.LogicalOffset += remainingDelta;
                     }
-                    else if (scrollState.OverscrollAmount < 0 && newTension >= 0)
+                    else if (scrollState.VisualTension < 0 && newTension >= 0)
                     {
                         // Pulled back past the bottom edge
                         float remainingDelta = newTension / 0.30f;
-                        scrollState.OverscrollAmount = 0;
-                        scrollState.Offset += remainingDelta;
+                        scrollState.VisualTension = 0;
+                        scrollState.LogicalOffset += remainingDelta;
                     }
                     else
                     {
                         // Still in tension
-                        scrollState.OverscrollAmount = newTension;
+                        scrollState.VisualTension = newTension;
                     }
                 }
                 else
                 {
                     // No tension. Apply directly to offset.
-                    float targetOffset = scrollState.Offset + delta;
+                    float targetOffset = scrollState.LogicalOffset + delta;
 
                     if (targetOffset > 0)
                     {
                         // Hit top edge
-                        scrollState.OverscrollAmount = targetOffset * 0.30f;
-                        scrollState.Offset = 0;
+                        scrollState.VisualTension = targetOffset * 0.30f;
+                        scrollState.LogicalOffset = 0;
                     }
                     else if (targetOffset < maxOffset)
                     {
                         // Hit bottom edge
-                        scrollState.OverscrollAmount = (targetOffset - maxOffset) * 0.30f;
-                        scrollState.Offset = maxOffset;
+                        scrollState.VisualTension = (targetOffset - maxOffset) * 0.30f;
+                        scrollState.LogicalOffset = maxOffset;
                     }
                     else
                     {
                         // Normal scrolling within bounds
-                        scrollState.Offset = targetOffset;
+                        scrollState.LogicalOffset = targetOffset;
                     }
                 }
 
@@ -219,7 +231,7 @@ public class InputSystem
                     scrollState.Velocity = flingVelocity * 1.8f;
 
                     // If overscrolled, cancel fling and start bounce-back
-                    if (scrollState.OverscrollAmount != 0)
+                    if (scrollState.VisualTension != 0)
                     {
                         scrollState.Velocity = 0;
                     }

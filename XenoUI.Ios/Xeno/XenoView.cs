@@ -12,6 +12,8 @@ public class XenoView : UIViewController
     private XenoEngine _engine = null!;
     private XenoApp _app = null!;
 
+    public XenoEngine Engine => _engine;
+
     public override void LoadView()
     {
         base.LoadView();

@@ -195,20 +195,21 @@ public class RenderSystem
                 canvas.ClipRect(rect);
 
                 // ── Visual Bounce Effect (Tension Stretch) ────────
-                // We map tension (OverscrollAmount) to a scaling factor
+                // We map tension (VisualTension) to a scaling factor
+                // Max stretch is roughly 1.5x at full viewport pull
                 float stretchScale = 1f;
                 float pivotX = rect.Left;
                 float pivotY = rect.Top;
 
-                if (scrollState.OverscrollAmount > 0)
+                if (scrollState.VisualTension > 0)
                 {
-                    // Stretching from top/left edge
-                    stretchScale = 1f + (scrollState.OverscrollAmount / scrollState.ViewportHeight) * 1.5f;
+                    // Pulling down from the top
+                    stretchScale = 1f + (scrollState.VisualTension / scrollState.ViewportHeight) * 1.5f;
                 }
-                else if (scrollState.OverscrollAmount < 0)
+                else if (scrollState.VisualTension < 0)
                 {
-                    // Stretching from bottom/right edge
-                    stretchScale = 1f + (-scrollState.OverscrollAmount / scrollState.ViewportHeight) * 1.5f;
+                    // Pulling up from the bottom
+                    stretchScale = 1f + (-scrollState.VisualTension / scrollState.ViewportHeight) * 1.5f;
                     if (scrollState.IsHorizontal)
                         pivotX = rect.Right;
                     else

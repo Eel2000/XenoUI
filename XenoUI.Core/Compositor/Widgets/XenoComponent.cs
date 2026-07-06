@@ -258,6 +258,20 @@ public readonly partial struct XenoComponent
         return this;
     }
 
+    /// <summary>
+    /// Makes ANY component scrollable using a persistent string key.
+    /// The offset is automatically saved to and restored from XenoDB.
+    /// </summary>
+    public XenoComponent Scrollable(string scrollKey, bool isHorizontal = false)
+    {
+        if (IsNone) return this;
+        var scrollState = Compose.Engine.ScrollStateRegistry.GetOrCreate(scrollKey);
+        scrollState.EntityId = Id;
+        scrollState.IsHorizontal = isHorizontal;
+        Compose.Engine.XenoUICacheMemory.ScrollTable.Register(Id, scrollState);
+        return this;
+    }
+
     // ─── Elevation Modifier (primary API for shadows) ───────────────
 
     /// <summary>

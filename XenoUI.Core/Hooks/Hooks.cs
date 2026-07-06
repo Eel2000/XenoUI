@@ -18,4 +18,17 @@ public static class Hooks
     {
         return new State<T>(initialValue);
     }
+
+    /// <summary>
+    /// Creates a persistent reactive state variable mapped to XenoDB.
+    /// Requires an unmanaged type (e.g. int, float, bool) for zero-GC memory mapping.
+    /// </summary>
+    /// <typeparam name="T">The unmanaged struct type.</typeparam>
+    /// <param name="stateKey">The unique key to persist this state across app restarts.</param>
+    /// <param name="initialValue">The initial value if no persistent state exists.</param>
+    /// <returns>A PersistentState object synced to XenoDB.</returns>
+    public static State<T> UseState<T>(string stateKey, T initialValue) where T : unmanaged
+    {
+        return new PersistentState<T>(stateKey, initialValue);
+    }
 }
