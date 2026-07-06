@@ -346,7 +346,14 @@ public class XenoEngine
 
         // ── Inertial scroll decay + overscroll bounce ─────────────
         NeedsAnimationFrame = false;
-        UpdateScrollPhysics();
+        bool needsMicroRebuild = UpdateScrollPhysics();
+
+        if (needsMicroRebuild && RequestAppRebuild != null)
+        {
+            int newRootId = RequestAppRebuild.Invoke();
+            Refresh(canvas, width, height, newRootId);
+            return;
+        }
 
         // 3. Hand the final calculated transforms over to Skia to blit pixels to the screen
         RenderSystem.Render(canvas, XenoUICacheMemory, rootPageEntityId, ScreenDensity, ShowDebugBounds);
@@ -386,15 +393,16 @@ public class XenoEngine
     /// <summary>
     /// Callback to request a full application rebuild (re-compose).
     /// </summary>
-    public Action? RequestAppRebuild;
+    public Func<int>? RequestAppRebuild;
 
     // ── Scroll Physics ──────────────────────────────────────────────
 
     /// <summary>
     /// Updates all active scroll states: applies inertial glide, boundary clamping,
     /// and tension-spring decay for visual bounce. Zero-GC — only mutates float fields.
+    /// Returns true if a micro-rebuild is required.
     /// </summary>
-    private void UpdateScrollPhysics()
+    private bool UpdateScrollPhysics()
     {
         using var enumerator = XenoUICacheMemory.ScrollTable.GetEnumerator();
         while (enumerator.MoveNext())
@@ -404,9 +412,9 @@ public class XenoEngine
             // Trigger Compose phase if the visible window changed
             if (scroll.NeedsRewindow())
             {
-                RequestAppRebuild?.Invoke();
                 // Avoid redundant rebuilds in same frame
                 scroll.LayoutRequiresImmediateRebuild = false; 
+                return true;
             }
 
             // Skip if user is actively dragging
@@ -498,6 +506,8 @@ public class XenoEngine
                 MarkDirty(entityId, LayoutDirtyFlags.Visual);
             }
         }
+
+        return false;
     }
 
     public void Dispose()

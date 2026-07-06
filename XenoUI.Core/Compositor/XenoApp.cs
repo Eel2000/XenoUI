@@ -116,11 +116,12 @@ public abstract class XenoApp
 
     /// <summary>
     /// Triggers a full re-build: reset ECS → re-call Body() → invalidate platform.
-    /// Called by XenoPage.Rebuild(), Navigate(), GoBack().
+    /// Called by XenoPage.Rebuild(), Navigate(), GoBack(), and Engine micro-rebuilds.
+    /// Returns the new RootEntityId.
     /// </summary>
-    internal void Rebuild()
+    internal int Rebuild()
     {
-        if (Engine == null) return;
+        if (Engine == null) return -1;
 
         // 1. Reset ECS — clear all slabs in-place (buffers reused, zero realloc)
         Engine.Reset();
@@ -131,6 +132,8 @@ public abstract class XenoApp
 
         // 3. Request platform redraw
         OnRebuildRequested?.Invoke();
+
+        return RootEntityId;
     }
 
     /// <summary>
