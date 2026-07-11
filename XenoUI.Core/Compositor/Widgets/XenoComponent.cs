@@ -148,6 +148,17 @@ public readonly partial struct XenoComponent
         return this;
     }
 
+    /// <summary>Applies a visual translation (offset) after layout without affecting other elements.</summary>
+    public XenoComponent Offset(float x, float y)
+    {
+        if (IsNone) return this;
+        ref var s = ref Compose.Engine.GetStyle(Id);
+        s.OffsetX = x;
+        s.OffsetY = y;
+        Compose.Engine.MarkDirty(Id, LayoutDirtyFlags.Arrange); // Only Arrange is needed since it doesn't affect measure
+        return this;
+    }
+
     /// <summary>Sets the gap (spacing) between child elements.</summary>
     public XenoComponent Gap(float gap)
     {

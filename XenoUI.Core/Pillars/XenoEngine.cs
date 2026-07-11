@@ -28,6 +28,9 @@ public class XenoEngine
     /// </summary>
     public bool NeedsAnimationFrame { get; private set; }
 
+    /// <summary>Requests the platform to schedule another frame.</summary>
+    public void RequestAnimationFrame() => NeedsAnimationFrame = true;
+
     /// <summary>
     /// Loads images and fonts from embedded assembly resources.
     /// Set by platform code (XenoView) at startup.
@@ -344,6 +347,9 @@ public class XenoEngine
         // Clear dirty flags post-order after layout
         ClearDirtyFlags(rootPageEntityId);
 
+        // ── Animation Tick ────────────────────────────────────────
+        OnTick?.Invoke();
+
         // ── Inertial scroll decay + overscroll bounce ─────────────
         NeedsAnimationFrame = false;
         bool needsMicroRebuild = UpdateScrollPhysics();
@@ -394,6 +400,11 @@ public class XenoEngine
     /// Callback to request a full application rebuild (re-compose).
     /// </summary>
     public Func<int>? RequestAppRebuild;
+
+    /// <summary>
+    /// Callback invoked every frame. Used for animations (e.g. page transitions).
+    /// </summary>
+    public Action? OnTick;
 
     // ── Scroll Physics ──────────────────────────────────────────────
 

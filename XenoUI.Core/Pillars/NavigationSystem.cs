@@ -9,17 +9,17 @@ namespace XenoUI.Core.Pillars;
 /// </summary>
 public unsafe struct RouteRecord
 {
-    public fixed char RouteName[64];
+    public fixed char RouteName[128];
 
     public RouteRecord(string name)
     {
         var span = name.AsSpan();
-        int length = Math.Min(64, span.Length);
+        int length = Math.Min(128, span.Length);
         for (int i = 0; i < length; i++)
         {
             RouteName[i] = span[i];
         }
-        if (length < 64)
+        if (length < 128)
         {
             RouteName[length] = '\0';
         }
@@ -71,11 +71,6 @@ public class NavigationSystem
             // We just need to trigger the UI to render the top page.
             var topPage = _history[_history.Count - 1];
             Console.WriteLine($"Restored navigation to: {topPage.GetName()}");
-        }
-        else
-        {
-            // Default initial route
-            Push("/home");
         }
     }
 

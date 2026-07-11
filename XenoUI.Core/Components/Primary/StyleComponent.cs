@@ -96,4 +96,14 @@ public struct StyleComponent
     /// overrides the parent's CrossAxisAlignment for this specific child.
     /// </summary>
     public CrossAxisAlignment AlignSelf;
+
+    /// <summary>
+    /// Visual translation X applied after layout.
+    /// </summary>
+    public float OffsetX;
+
+    /// <summary>
+    /// Visual translation Y applied after layout.
+    /// </summary>
+    public float OffsetY;
 }

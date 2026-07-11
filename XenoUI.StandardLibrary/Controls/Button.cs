@@ -62,6 +62,8 @@ public class Button
                 Text(_label, _fontSize)
                     .TextColor(_textColor)
                     .AlignSelf(CrossAxisAlignment.Center)
+                    .Elevation(8)
+                    .MainAxis(MainAxisAlignment.Center)
             )
             .Background(0xFF6200EE)
             .CornerRadius(8)

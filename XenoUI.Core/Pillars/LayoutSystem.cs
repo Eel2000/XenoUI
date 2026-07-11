@@ -200,17 +200,17 @@ public class LayoutSystem
         if ((entityState.Dirty & (LayoutDirtyFlags.Arrange | LayoutDirtyFlags.Children)) == 0)
             return;
 
+        ref var style = ref cacheMemory.Styles.Get(id);
+
         // Write calculated boundaries straight to the destination Transform slab row
         ref var transform = ref cacheMemory.Transforms.Get(id);
-        transform.X = x;
-        transform.Y = y;
+        transform.X = x + style.OffsetX;
+        transform.Y = y + style.OffsetY;
         transform.Width = w;
         transform.Height = h;
 
         cacheMemory.ChildrenMap.TryGetValue(id, out var children);
         if (children == null || children.Count == 0) return;
-
-        ref var style = ref cacheMemory.Styles.Get(id);
 
         // Inner content box (after padding)
         float innerX = x + style.PaddingLeft;

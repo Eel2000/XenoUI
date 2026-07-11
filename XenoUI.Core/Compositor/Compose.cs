@@ -626,4 +626,60 @@ public static partial class Compose
         return new XenoComponent(id);
     }
 
+    // ═══════════════════════════════════════════════════════════════
+    //  Scaffold & AnimatedContent
+    // ═══════════════════════════════════════════════════════════════
+
+    /// <summary>
+    /// Implements a material-design-like Scaffold containing a top bar, bottom bar, FAB, and flexible content area.
+    /// </summary>
+    public static XenoComponent Scaffold(
+        XenoComponent content,
+        XenoComponent topBar = default,
+        XenoComponent bottomBar = default,
+        XenoComponent floatingActionButton = default)
+    {
+        var mainColumn = Column(
+            topBar,
+            content.FlexGrow(1f),
+            bottomBar
+        );
+
+        if (!floatingActionButton.IsNone)
+        {
+            var positionedFab = Box(floatingActionButton)
+                .FlexGrow(1f)
+                .MainAxis(MainAxisAlignment.End)
+                .CrossAxis(CrossAxisAlignment.End)
+                .Padding(16f);
+
+            return ZStack(mainColumn, positionedFab);
+        }
+
+        return mainColumn;
+    }
+
+    /// <summary>
+    /// Animates transitions between outgoing and incoming pages.
+    /// </summary>
+    public static XenoComponent AnimatedContent(XenoPage incoming, XenoPage? outgoing, float progress, bool isPopping)
+    {
+        if (outgoing == null || progress >= 1.0f)
+        {
+            return incoming.Body();
+        }
+
+        // Slide in from right (push) or left (pop)
+        float incomingOffsetX = isPopping ? -200f * (1f - progress) : 200f * (1f - progress);
+        float outgoingOffsetX = isPopping ? 200f * progress : -200f * progress;
+
+        var incomingComp = incoming.Body().Offset(incomingOffsetX, 0);
+        var outgoingComp = outgoing.Body().Offset(outgoingOffsetX, 0);
+
+        // incoming should be on top if pushing, outgoing on top if popping
+        if (isPopping)
+            return ZStack(incomingComp, outgoingComp);
+        else
+            return ZStack(outgoingComp, incomingComp);
+    }
 }
