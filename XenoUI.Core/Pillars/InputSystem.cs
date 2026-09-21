@@ -256,6 +256,36 @@ public class InputSystem
         _dragStarted = false;
     }
 
+    /// <summary>
+    /// Cancels the active gesture without firing a tap or starting a fling.
+    /// Platform cancellation means the pointer sequence no longer belongs to
+    /// this view, so all transient interaction state must be released.
+    /// </summary>
+    public void OnPointerCancel(XenoUICacheMemory cache, XenoEngine engine)
+    {
+        if (_scrollingEntityId >= 0)
+        {
+            var scrollState = cache.ScrollTable.Get(_scrollingEntityId);
+            if (scrollState != null)
+            {
+                scrollState.IsDragging = false;
+                scrollState.Velocity = 0;
+                scrollState.ResetVelocityTracker();
+            }
+        }
+
+        if (_pressedEntityId >= 0)
+        {
+            ref var interaction = ref cache.Interactions.Get(_pressedEntityId);
+            interaction.State = InteractionState.Idle;
+            engine.MarkDirty(_pressedEntityId, LayoutDirtyFlags.Visual);
+        }
+
+        _pressedEntityId = -1;
+        _scrollingEntityId = -1;
+        _dragStarted = false;
+    }
+
     // ═══════════════════════════════════════════════════════════════
     //  Scroll Hit-Testing
     // ═══════════════════════════════════════════════════════════════

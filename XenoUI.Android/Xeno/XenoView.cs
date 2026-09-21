@@ -51,8 +51,11 @@ namespace XenoUI.Android.Xeno
                     Invalidate();
                     break;
                 case MotionEventActions.Up:
-                case MotionEventActions.Cancel:
                     _engine.HandlePointerUp(logicalX, logicalY);
+                    Invalidate();
+                    break;
+                case MotionEventActions.Cancel:
+                    _engine.HandlePointerCancel();
                     Invalidate();
                     break;
             }
@@ -72,6 +75,16 @@ namespace XenoUI.Android.Xeno
             // Keep rendering if momentum scroll or bounce animation is active
             if (_engine.NeedsAnimationFrame)
                 Invalidate();
+        }
+
+        protected override void Dispose(bool disposing)
+        {
+            if (disposing)
+            {
+                _app.Detach();
+                _engine.Dispose();
+            }
+            base.Dispose(disposing);
         }
     }
 }

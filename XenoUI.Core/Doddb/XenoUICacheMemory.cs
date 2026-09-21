@@ -11,6 +11,8 @@ namespace XenoUI.Core.Doddb;
 /// </summary>
 public class XenoUICacheMemory : IDisposable
 {
+    private bool _disposed;
+
     /// <summary>
     /// Represents a memory-efficient slab allocator that manages a collection
     /// of <see cref="StyleComponent"/> structures in contiguous memory.
@@ -68,7 +70,7 @@ public class XenoUICacheMemory : IDisposable
     /// <summary>
     /// Slab 7: Image components — stores ImageId + ScaleMode per entity.
     /// </summary>
-    public readonly XenoSlab<ImageComponent> Images = new();
+    public readonly XenoSlab<ImageComponent> Images;
 
     /// <summary>
     /// Managed cache for decoded SKImage instances referenced by ImageComponent.ImageId.
@@ -119,6 +121,7 @@ public class XenoUICacheMemory : IDisposable
     /// </returns>
     public int CreateEntity(StyleComponent style)
     {
+        ObjectDisposedException.ThrowIf(_disposed, this);
         int id = Styles.Push(style);
 
         //keep the slabs aligned
@@ -148,6 +151,7 @@ public class XenoUICacheMemory : IDisposable
 
     public int CreateEntity(StyleComponent style, VisualComponent visual)
     {
+        ObjectDisposedException.ThrowIf(_disposed, this);
         //Create a new entity in the UI cache memory by adding a style component to the
         int id = Styles.Push(style);
 
@@ -179,6 +183,7 @@ public class XenoUICacheMemory : IDisposable
     /// </summary>
     public void Reset()
     {
+        ObjectDisposedException.ThrowIf(_disposed, this);
         Styles.Clear();
         Transforms.Clear();
         Visuals.Clear();
@@ -198,6 +203,8 @@ public class XenoUICacheMemory : IDisposable
 
     public void Dispose()
     {
+        if (_disposed) return;
+        _disposed = true;
         Styles.Dispose();
         Transforms.Dispose();
         Visuals.Dispose();
@@ -208,6 +215,9 @@ public class XenoUICacheMemory : IDisposable
         Images.Dispose();
         ImageTable.Dispose();
         FontTable.Dispose();
+        Strings.Clear();
+        Callbacks.Clear();
+        ScrollTable.Clear();
         ChildrenMap.Clear();
     }
 }

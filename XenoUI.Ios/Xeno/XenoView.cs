@@ -7,7 +7,6 @@ namespace XenoUI.Ios.Xeno;
 
 public class XenoView : UIViewController
 {
-    private SKCanvasView _canvasView = null!;
     private SKGLView _skglView = null!;
     private XenoEngine _engine = null!;
     private XenoApp _app = null!;
@@ -35,7 +34,6 @@ public class XenoView : UIViewController
         base.ViewDidLoad();
         
         _engine = new XenoEngine();
-        _engine.ShowDebugBounds = true;
         
         var scalFactor = (float)UIScreen.MainScreen.Scale;
         _engine.SetDensity(scalFactor);
@@ -94,12 +92,8 @@ public class XenoView : UIViewController
     public override void TouchesCancelled(NSSet touches, UIEvent? evt)
     {
         base.TouchesCancelled(touches, evt);
-        if (touches.AnyObject is UITouch touch)
-        {
-            var point = touch.LocationInView(_skglView);
-            _engine.HandlePointerUp((float)point.X, (float)point.Y);
-            _skglView.SetNeedsDisplay();
-        }
+        _engine.HandlePointerCancel();
+        _skglView.SetNeedsDisplay();
     }
     
     private void OnPaintSurface(object? sender, SKPaintSurfaceEventArgs e)
@@ -132,8 +126,10 @@ public class XenoView : UIViewController
     {
         if (disposing)
         {
-            // _canvasView.PaintSurface -= OnPaintSurface;
-            _skglView.PaintSurface -= OnPaintSkglSurface;
+            if (_skglView is not null)
+                _skglView.PaintSurface -= OnPaintSkglSurface;
+            _app?.Detach();
+            _engine?.Dispose();
         }
         base.Dispose(disposing);
     }

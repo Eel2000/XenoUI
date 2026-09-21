@@ -6,8 +6,10 @@ using XenoUI.Core.Doddb;
 
 namespace XenoUI.Core.Pillars;
 
-public class XenoEngine
+public class XenoEngine : IDisposable
 {
+    private bool _disposed;
+
     public readonly XenoUICacheMemory XenoUICacheMemory;
     public readonly LayoutSystem LayoutSystem;
     public readonly RenderSystem RenderSystem;
@@ -269,6 +271,13 @@ public class XenoEngine
     public void HandlePointerMove(float logicalX, float logicalY)
         => InputSystem.OnPointerMove(logicalX, logicalY, XenoUICacheMemory, this);
 
+    /// <summary>
+    /// Platform calls this when the operating system cancels the current
+    /// pointer sequence. It releases pressed/dragging state without a tap.
+    /// </summary>
+    public void HandlePointerCancel()
+        => InputSystem.OnPointerCancel(XenoUICacheMemory, this);
+
     // ─── Text Measurement ──────────────────────────────────────────
 
     /// <summary>
@@ -469,7 +478,9 @@ public class XenoEngine
 
     public void Dispose()
     {
+        if (_disposed) return;
+        _disposed = true;
         XenoUICacheMemory.Dispose();
-        RenderSystem.ClearCache();
+        RenderSystem.Dispose();
     }
 }

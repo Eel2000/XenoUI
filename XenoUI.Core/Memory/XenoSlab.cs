@@ -14,14 +14,16 @@ public unsafe class XenoSlab<T> : IDisposable where T : unmanaged
     private T* _buffer;
     private int _capacity;
     private int _count;
+    private bool _disposed;
 
     public XenoSlab(int initialCapacity = 1014)
     {
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(initialCapacity);
         _capacity = initialCapacity;
         
         // Why NativeMemory? It's the fastest way to get raw RAM in .NET.
         // It's like malloc in C++.
-        _buffer = (T*)NativeMemory.Alloc((nuint)(sizeof(T) * _capacity));
+        _buffer = (T*)NativeMemory.Alloc(checked((nuint)sizeof(T) * (nuint)_capacity));
     }
 
     /// <summary>
@@ -50,7 +52,15 @@ public unsafe class XenoSlab<T> : IDisposable where T : unmanaged
     /// <returns>
     /// A reference to the element of type <typeparamref name="T"/> at the specified index.
     /// </returns>
-    public ref T Get(int index) => ref _buffer[index];
+    // References are borrowed: never retain one across Push, Clear or Dispose.
+    // This slab is single-owner and does not synchronize concurrent access.
+    public ref T Get(int index)
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        if ((uint)index >= (uint)_count)
+            throw new ArgumentOutOfRangeException(nameof(index));
+        return ref _buffer[index];
+    }
 
 
     /// <summary>
@@ -64,6 +74,7 @@ public unsafe class XenoSlab<T> : IDisposable where T : unmanaged
     /// </returns>
     public int Push(T value)
     {
+        ObjectDisposedException.ThrowIf(_disposed, this);
         if (_count >= _capacity) Resize();
 
         _buffer[_count] = value;
@@ -79,11 +90,11 @@ public unsafe class XenoSlab<T> : IDisposable where T : unmanaged
     /// </remarks>
     private void Resize()
     {
-        int newCapacity = _capacity * 2;
-        T* newBuf = (T*)NativeMemory.Alloc((nuint)(sizeof(T) * newCapacity));
+        int newCapacity = checked(_capacity * 2);
+        T* newBuf = (T*)NativeMemory.Alloc(checked((nuint)sizeof(T) * (nuint)newCapacity));
         
         //copy the old data to this new buffer
-        NativeMemory.Copy(_buffer, newBuf, (nuint)(_capacity * sizeof(T)));
+        NativeMemory.Copy(_buffer, newBuf, checked((nuint)_count * (nuint)sizeof(T)));
         
         // free the old buffer
         NativeMemory.Free(_buffer);
@@ -98,11 +109,19 @@ public unsafe class XenoSlab<T> : IDisposable where T : unmanaged
     /// The buffer is reused on the next Push() — zero reallocation.
     /// Used by Engine.Reset() during Rebuild() to clear the ECS in-place.
     /// </summary>
-    public void Clear() => _count = 0;
+    public void Clear()
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        _count = 0;
+    }
 
     public void Dispose()
     {
-        // Free the allocated memory when the slab is disposed. This is crucial to prevent memory leaks, as we're manually managing memory here.
-        if (_buffer != null) NativeMemory.Free(_buffer);
+        if (_disposed) return;
+        _disposed = true;
+        NativeMemory.Free(_buffer);
+        _buffer = null;
+        _count = 0;
+        _capacity = 0;
     }
 }

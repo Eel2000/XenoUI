@@ -106,4 +106,12 @@ public abstract class XenoApp
         RootEntityId = Body();
         return RootEntityId;
     }
+
+    /// <summary>Disconnects platform callbacks and releases the app's engine binding.</summary>
+    internal void Detach()
+    {
+        OnRebuildRequested = null;
+        Engine = null;
+        RootEntityId = -1;
+    }
 }

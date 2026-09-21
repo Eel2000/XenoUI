@@ -18,8 +18,10 @@ namespace XenoUI.Core.Pillars;
 /// are created once and cached. The render loop only reads cached references and
 /// calls SkiaSharp draw APIs.
 /// </remarks>
-public class RenderSystem
+public class RenderSystem : IDisposable
 {
+    private bool _disposed;
+
     /// <summary>
     /// A paint cache organized by color hex key. This eliminates allocations inside the render loop
     /// while ensuring distinct UI elements don't corrupt each other's styling states.
@@ -70,6 +72,7 @@ public class RenderSystem
     /// <param name="showDebugBounds">When true, draws cyan wireframe bounds and entity IDs for debugging.</param>
     public void Render(SKCanvas canvas, XenoUICacheMemory cacheMemory, int rootEntityId, float density, bool showDebugBounds = false)
     {
+        ObjectDisposedException.ThrowIf(_disposed, this);
         if (showDebugBounds)
             _debugTextFont.Size = 10f * Math.Max(density, 1f);
 
@@ -441,10 +444,11 @@ public class RenderSystem
     }
 
     /// <summary>
-    /// Completely disposes all cached paints to prevent native C++ Skia memory leaks on mobile devices.
+    /// Releases entries that can be recreated by a future render.
     /// </summary>
     public void ClearCache()
     {
+        ObjectDisposedException.ThrowIf(_disposed, this);
         foreach (var paint in _paintCache.Values)
         {
             paint.Dispose();
@@ -463,7 +467,14 @@ public class RenderSystem
             paint.Dispose();
         }
         _shadowPaintCache.Clear();
+    }
 
+    /// <summary>Releases all native Skia resources owned by this renderer.</summary>
+    public void Dispose()
+    {
+        if (_disposed) return;
+        ClearCache();
+        _disposed = true;
         _clipRoundRect.Dispose();
         _debugBoundsPaint.Dispose();
         _debugTextPaint.Dispose();
