@@ -9,6 +9,30 @@ using XenoUI.Core.Hooks;
 // Lightweight executable regression suite. Run using dotnet run, not dotnet test.
 var tests = new (string Name, Action Run)[]
 {
+    ("Render waits for an atomic tree mutation", () =>
+    {
+        using var engine = new XenoEngine();
+        Compose.Mount(engine);
+        int root = Compose.Box(100, 100);
+        using var bitmap = new SkiaSharp.SKBitmap(100, 100);
+        using var canvas = new SkiaSharp.SKCanvas(bitmap);
+        using var mutationEntered = new ManualResetEventSlim();
+        using var releaseMutation = new ManualResetEventSlim();
+
+        var mutation = Task.Run(() => engine.SynchronizeTree(() =>
+        {
+            mutationEntered.Set();
+            releaseMutation.Wait();
+            return 0;
+        }));
+
+        Equal(true, mutationEntered.Wait(TimeSpan.FromSeconds(2)));
+        var render = Task.Run(() => engine.Refresh(canvas, 100, 100, root));
+        Equal(false, render.Wait(TimeSpan.FromMilliseconds(100)));
+
+        releaseMutation.Set();
+        Equal(true, Task.WaitAll(new[] { mutation, render }, TimeSpan.FromSeconds(2)));
+    }),
     ("Scroll without overflow stops immediately", () =>
     {
         var scroll = new ScrollState

@@ -101,12 +101,15 @@ public abstract class XenoApp
     {
         if (Engine == null) return;
 
-        // 1. Reset ECS — clear all slabs in-place (buffers reused, zero realloc)
-        Engine.Reset();
+        RootEntityId = Engine.SynchronizeTree(() =>
+        {
+            // 1. Reset ECS — clear all slabs in-place (buffers reused, zero realloc)
+            Engine.Reset();
 
-        // 2. Re-bind engine and rebuild the entity tree
-        Compose.Mount(Engine);
-        RootEntityId = Body();
+            // 2. Re-bind engine and rebuild the entity tree atomically relative to rendering
+            Compose.Mount(Engine);
+            return (int)Body();
+        });
 
         // 3. Request platform redraw
         OnRebuildRequested?.Invoke();
@@ -119,8 +122,11 @@ public abstract class XenoApp
     internal int InitialBuild()
     {
         OnStart();
-        Compose.Mount(Engine!);
-        RootEntityId = Body();
+        RootEntityId = Engine!.SynchronizeTree(() =>
+        {
+            Compose.Mount(Engine);
+            return (int)Body();
+        });
         return RootEntityId;
     }
 

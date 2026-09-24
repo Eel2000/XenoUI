@@ -9,6 +9,7 @@ public class App : XenoApp
     {
         Page<HomePage>();
         Page<ContactsPage>();
+        Page<SettingsPage>();
         Navigate<HomePage>();
     }
 }

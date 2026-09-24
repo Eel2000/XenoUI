@@ -1,150 +1,242 @@
 namespace SampleApp.Pages;
 
 /// <summary>
-/// Welcome / showcase page — demonstrates the XenoUI framework with a polished,
-/// MAUI-inspired design featuring a hero section, interactive counter, feature
-/// badges, and page navigation.
+/// Product-style showcase for the framework's layout, images, typography,
+/// interaction, navigation, elevation and scrolling capabilities.
 /// </summary>
 public class HomePage : XenoPage
 {
     private readonly ScrollState _scroll = new();
 
-    // ── Palette ──────────────────────────────────────────────────────────
-    private const uint Primary      = 0xFF6200EE;
-    private const uint PrimaryDark  = 0xFF3700B3;
-    private const uint Accent       = 0xFFBB86FC;
-    private const uint Secondary    = 0xFF03DAC6;
-    private const uint Background   = 0xFFF5F5F6;
-    private const uint Surface      = 0xFFFFFFFF;
-    private const uint OnPrimary    = 0xFFFFFFFF;
-    private const uint OnSurface    = 0xFF121212;
-    private const uint SubtleText   = 0xFF757575;
-    private const uint White        = 0xFFFFFFFF;
-    private const string FA         = "Font Awesome 5 Free-Solid-900";
+    private const uint Ink = 0xFF111827;
+    private const uint Muted = 0xFF6B7280;
+    private const uint Canvas = 0xFFF6F7FB;
+    private const uint Surface = 0xFFFFFFFF;
+    private const uint Purple = 0xFF6D28D9;
+    private const uint PurpleDark = 0xFF25105A;
+    private const uint VioletSoft = 0xFFEDE9FE;
+    private const uint Green = 0xFF16A34A;
+    private const uint GreenSoft = 0xFFDCFCE7;
+    private const uint Blue = 0xFF2563EB;
+    private const uint BlueSoft = 0xFFDBEAFE;
+    private const uint Orange = 0xFFEA580C;
+    private const uint OrangeSoft = 0xFFFFE7D6;
+    private const uint White = 0xFFFFFFFF;
+    private const string FA = "Font Awesome 5 Free-Solid-900";
 
     public override XenoComponent Body()
     {
-        var count = UseState(0);
+        var count = UseState(24);
 
         return Column(
+            Hero(),
 
-            // ── Hero section ─────────────────────────────────────────────
             Column(
-                // Logo circle
-                Box(140, 140,
-                    Image("xeno_logo_1")
-                        .Size(120, 120)
-                        .ScaleMode(ImageScaleMode.Fit)
-                        .AlignSelf(CrossAxisAlignment.Center)
-                ).Background(White)
-                 .CornerRadius(70)
-                 .Elevation(6)
-                 .CenterContent()
-                 .AlignSelf(CrossAxisAlignment.Center)
-                 .Margin(Spacing.Only(top: 24)),
-
-                // App title
-                Text("XenoUI", 28)
-                    .TextColor(White)
-                    .AlignSelf(CrossAxisAlignment.Center)
-                    .Margin(Spacing.Only(top: 16)),
-
-                // Subtitle
-                Text("Cross-Platform UI Framework", 14)
-                    .TextColor(Accent)
-                    .AlignSelf(CrossAxisAlignment.Center)
-                    .Margin(Spacing.Only(top: 4))
-            )
-            .Padding(Spacing.Symmetric(horizontal: 24, vertical: 32))
-            .CrossAxis(CrossAxisAlignment.Stretch)
-            .Background(PrimaryDark),
-
-            // ── Counter card ─────────────────────────────────────────────
-            Column(
-                Text($"Tapped {count} times", 20)
-                    .TextColor(OnSurface)
-                    .AlignSelf(CrossAxisAlignment.Center)
-                    .Margin(Spacing.Only(bottom: 16)),
+                SectionHeading("Everything you need", "Small API. Native canvas. Fast iteration."),
 
                 Row(
-                    // Minus button
-                    Box(48, 48,
-                        Icon("\uf068", FA, 18)
-                            .TextColor(White)
-                            .AlignSelf(CrossAxisAlignment.Center)
-                     ).Background(0xFFE53935)
-                     .CornerRadius(24)
-                     .Elevation(2)
-                     .CenterContent()
-                     .Clickable(() => count.Value--),
-
-                    // Plus button
-                    Box(48, 48,
-                        Icon("\uf067", FA, 18)
-                            .TextColor(White)
-                            .AlignSelf(CrossAxisAlignment.Center)
-                     ).Background(0xFF43A047)
-                     .CornerRadius(24)
-                     .Elevation(2)
-                     .CenterContent()
-                     .Clickable(() => count.Value++)
+                    Capability("\uf1b2", "Layout", "Flex", VioletSoft, Purple),
+                    Capability("\uf03e", "Assets", "Images", BlueSoft, Blue),
+                    Capability("\uf0e7", "Effects", "Shadows", OrangeSoft, Orange)
                 )
-                .MainAxis(MainAxisAlignment.Center)
+                .Gap(10)
+                .CrossAxis(CrossAxisAlignment.Stretch),
+
+                InteractionCard(count),
+
+                Row(
+                    Text("Built with XenoUI", 19).TextColor(Ink),
+                    Spacer(),
+                    Text("LIVE", 11)
+                        .TextColor(Green)
+                        .Background(GreenSoft)
+                        .CornerRadius(12)
+                        .Padding(10, 5)
+                )
                 .CrossAxis(CrossAxisAlignment.Center)
-                .Gap(32)
+                .Margin(Spacing.Only(top: 8)),
+
+                Column(
+                    Person("Sarah Chen", "Engineering Lead", "Online"),
+                    Divider(),
+                    Person("Marcus Johnson", "Product Designer", "Designing"),
+                    Divider(),
+                    Person("Priya Patel", "Data Scientist", "Available")
+                )
+                .Background(Surface)
+                .CornerRadius(20)
+                .Elevation(2)
+                .Padding(16)
+                .CrossAxis(CrossAxisAlignment.Stretch),
+
+                Button("Explore the contact list", () => Navigate<ContactsPage>(), 16)
+                    .Background(Purple)
+                    .CornerRadius(16)
+                    .Elevation(5)
+                    .Padding(20, 16)
+                    .Margin(Spacing.Only(top: 4)),
+
+                Button("Open preferences", () => Navigate<SettingsPage>(), 15, Purple)
+                    .Background(VioletSoft)
+                    .CornerRadius(16)
+                    .Elevation(0)
+                    .Padding(20, 15)
+                    .Margin(Spacing.Only(bottom: 26))
             )
-            .Background(Surface)
-            .CornerRadius(16)
-            .Elevation(3)
-            .Padding(24)
-            .Margin(Spacing.Symmetric(horizontal: 20, vertical: 20)),
-
-            // ── Feature badges row ───────────────────────────────────────
-            Row(
-                FeatureBadge("\uf03e", "Images",  0x1A6200EE)
-                    .AlignSelf(CrossAxisAlignment.Center),
-                FeatureBadge("\uf031", "Fonts",   0x1ABB86FC)
-                    .AlignSelf(CrossAxisAlignment.Center),
-                FeatureBadge("\uf03a", "Lists",   0x1A3700B3)
-                    .AlignSelf(CrossAxisAlignment.Center)
-            )
-            .MainAxis(MainAxisAlignment.SpaceEvenly)
-            .CrossAxis(CrossAxisAlignment.Center)
-            .Padding(Spacing.Symmetric(horizontal: 20)),
-
-            Spacer(),
-
-            // ── Navigation button ────────────────────────────────────────
-            Box(0, 52,
-                Text("Explore Contacts", 16)
-                    .TextColor(White)
-                    .AlignSelf(CrossAxisAlignment.Center)
-            ).Background(Primary)
-             .CornerRadius(26)
-             .Elevation(4)
-             .CenterContent()
-             .FlexGrow(0)
-             .Clickable(() => Navigate<ContactsPage>())
-             .Margin(Spacing.Symmetric(horizontal: 20, vertical: 24))
+            .Gap(16)
+            .Padding(Spacing.Symmetric(horizontal: 18, vertical: 20))
+            .CrossAxis(CrossAxisAlignment.Stretch)
         )
-        .Background(White)
+        .Background(Canvas)
         .CrossAxis(CrossAxisAlignment.Stretch)
         .Scrollable(_scroll);
     }
 
-    // ── Helpers ──────────────────────────────────────────────────────────
-
-    private static XenoComponent FeatureBadge(string glyph, string label, uint bgColor) =>
+    private XenoComponent Hero() =>
         Column(
-            Icon(glyph, FA, 22)
-                .TextColor(Primary)
-                .AlignSelf(CrossAxisAlignment.Center),
-            Text(label, 12)
-                .TextColor(SubtleText)
-                .AlignSelf(CrossAxisAlignment.Center)
-                .Margin(Spacing.Only(top: 6))
+            Row(
+                Row(
+                    Box(46, 46,
+                        Image("xeno_logo_1")
+                            .Size(40, 40)
+                            .ScaleMode(ImageScaleMode.Fit)
+                    )
+                    .Background(White)
+                    .CornerRadius(14)
+                    .CenterContent(),
+
+                    Column(
+                        Text("XenoUI", 19).TextColor(White),
+                        Text("Native UI framework", 11).TextColor(0xFFC4B5FD)
+                    )
+                    .Gap(1)
+                    .Margin(Spacing.Only(left: 10))
+                )
+                .CrossAxis(CrossAxisAlignment.Center),
+
+                Spacer(),
+
+                Box(42, 42,
+                    Icon("\uf013", FA, 17).TextColor(White)
+                )
+                .Background(0x26FFFFFF)
+                .CornerRadius(14)
+                .CenterContent()
+                .Clickable(() => Navigate<SettingsPage>())
+            )
+            .CrossAxis(CrossAxisAlignment.Center),
+
+            Text("Design once.", 31)
+                .TextColor(White)
+                .Margin(Spacing.Only(top: 28)),
+            Text("Feel native everywhere.", 31)
+                .TextColor(0xFFC4B5FD),
+            Text("C#, Skia and ECS — compact by design.", 14)
+                .TextColor(0xFFD1D5DB)
+                .Margin(Spacing.Only(top: 10)),
+
+            Row(
+                HeroPill("\uf3cd", "Android"),
+                HeroPill("\uf179", "iOS"),
+                HeroPill("\uf121", "C#")
+            )
+            .Gap(8)
+            .Margin(Spacing.Only(top: 18))
         )
-        .Background(bgColor)
-        .CornerRadius(12)
-        .Padding(Spacing.Symmetric(horizontal: 20, vertical: 12));
+        .Background(PurpleDark)
+        .Padding(Spacing.Only(left: 20, top: 42, right: 20, bottom: 28))
+        .CrossAxis(CrossAxisAlignment.Stretch);
+
+    private static XenoComponent HeroPill(string glyph, string label) =>
+        Row(
+            Icon(glyph, FA, 12).TextColor(0xFFD8B4FE),
+            Text(label, 12).TextColor(White)
+        )
+        .Gap(7)
+        .CrossAxis(CrossAxisAlignment.Center)
+        .Background(0x22FFFFFF)
+        .CornerRadius(14)
+        .Padding(10, 7);
+
+    private static XenoComponent SectionHeading(string title, string subtitle) =>
+        Column(
+            Text(title, 21).TextColor(Ink),
+            Text(subtitle, 13).TextColor(Muted).Margin(Spacing.Only(top: 3))
+        );
+
+    private static XenoComponent Capability(
+        string glyph,
+        string title,
+        string subtitle,
+        uint background,
+        uint accent) =>
+        Column(
+            Box(38, 38, Icon(glyph, FA, 16).TextColor(accent))
+                .Background(background)
+                .CornerRadius(12)
+                .CenterContent(),
+            Text(title, 14).TextColor(Ink).Margin(Spacing.Only(top: 10)),
+            Text(subtitle, 11).TextColor(Muted).Margin(Spacing.Only(top: 2))
+        )
+        .Background(Surface)
+        .CornerRadius(17)
+        .Elevation(2)
+        .Padding(12)
+        .Height(112)
+        .FlexGrow(1);
+
+    private static XenoComponent InteractionCard(XenoUI.Core.Hooks.State<int> count) =>
+        Row(
+            Column(
+                Text("Reactive state", 12).TextColor(0xFFC4B5FD),
+                Text($"{count}", 32).TextColor(White).Margin(Spacing.Only(top: 2)),
+                Text("interactions", 12).TextColor(0xFFD1D5DB)
+            )
+            .FlexGrow(1),
+
+            Row(
+                RoundAction("\uf068", () => count.Value--),
+                RoundAction("\uf067", () => count.Value++)
+            )
+            .Gap(10)
+            .CrossAxis(CrossAxisAlignment.Center)
+        )
+        .Background(0xFF312E81)
+        .CornerRadius(20)
+        .Shadow(0, 8, 15, 0x38312E81)
+        .Padding(18)
+        .CrossAxis(CrossAxisAlignment.Center);
+
+    private static XenoComponent RoundAction(string glyph, Action onTap) =>
+        Box(46, 46, Icon(glyph, FA, 16).TextColor(White))
+            .Background(0x30FFFFFF)
+            .CornerRadius(15)
+            .CenterContent()
+            .Clickable(onTap);
+
+    private static XenoComponent Person(string name, string role, string status) =>
+        Row(
+            Image("avatar")
+                .Size(44, 44)
+                .CornerRadius(14)
+                .ScaleMode(ImageScaleMode.Cover),
+            Column(
+                Text(name, 14).TextColor(Ink),
+                Text(role, 11).TextColor(Muted).Margin(Spacing.Only(top: 2))
+            )
+            .FlexGrow(1)
+            .Margin(Spacing.Only(left: 12)),
+            Text(status, 10)
+                .TextColor(Green)
+                .Background(GreenSoft)
+                .CornerRadius(10)
+                .Padding(8, 5)
+        )
+        .CrossAxis(CrossAxisAlignment.Center)
+        .Padding(Spacing.Symmetric(vertical: 4));
+
+    private static XenoComponent Divider() =>
+        Box(0, 1)
+            .Background(0xFFE5E7EB)
+            .Margin(Spacing.Symmetric(vertical: 10));
 }

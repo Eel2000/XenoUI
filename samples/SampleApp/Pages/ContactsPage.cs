@@ -1,111 +1,150 @@
 namespace SampleApp.Pages;
 
 /// <summary>
-/// Contacts page — demonstrates LazyColumn virtualization with 50 premium-styled
-/// contact cards, circular avatars, and a dark header with back navigation.
+/// Full-width, scrollable people directory showcasing images, icons, cards,
+/// elevation and native back navigation.
 /// </summary>
 public class ContactsPage : XenoPage
 {
     private readonly ScrollState _scroll = new();
 
-    // ── Palette ──────────────────────────────────────────────────────────
-    private const uint HeaderBg    = 0xFF1A1A2E;
-    private const uint PageBg     = 0xFFF0F0F5;
-    private const uint CardBg     = 0xFFFFFFFF;
-    private const uint TitleColor = 0xFF212121;
-    private const uint SubColor   = 0xFF9E9E9E;
-    private const uint ChevronClr = 0xFFBDBDBD;
-    private const uint White      = 0xFFFFFFFF;
-    private const uint Accent     = 0xFF6200EE;
-    private const string FA       = "Font Awesome 5 Free-Solid-900";
+    private const uint Navy = 0xFF111827;
+    private const uint Canvas = 0xFFF6F7FB;
+    private const uint Surface = 0xFFFFFFFF;
+    private const uint Ink = 0xFF111827;
+    private const uint Muted = 0xFF6B7280;
+    private const uint Purple = 0xFF6D28D9;
+    private const uint PurpleSoft = 0xFFEDE9FE;
+    private const uint Green = 0xFF16A34A;
+    private const uint White = 0xFFFFFFFF;
+    private const string FA = "Font Awesome 5 Free-Solid-900";
 
-    // ── Data ─────────────────────────────────────────────────────────────
     private static readonly string[] Names =
     {
-        "Sarah Chen",      "Marcus Johnson",  "Priya Patel",
-        "James O'Brien",   "Aisha Mohammed",  "Carlos Rivera",
-        "Emma Larsson",    "David Kim",       "Fatima Al-Rashid",
-        "Luca Bianchi",    "Yuki Tanaka",     "Olivia Bennett"
+        "Sarah Chen", "Marcus Johnson", "Priya Patel", "James O'Brien",
+        "Aisha Mohammed", "Carlos Rivera", "Emma Larsson", "David Kim",
+        "Fatima Al-Rashid", "Luca Bianchi", "Yuki Tanaka", "Olivia Bennett"
     };
 
     private static readonly string[] Roles =
     {
-        "Engineering Lead",    "Product Designer",    "Data Scientist",
-        "Backend Developer",   "UX Researcher",       "DevOps Engineer",
-        "Frontend Developer",  "Mobile Engineer",     "QA Architect",
-        "Cloud Architect",     "ML Engineer",         "Tech Writer"
+        "Engineering Lead", "Product Designer", "Data Scientist", "Backend Developer",
+        "UX Researcher", "DevOps Engineer", "Frontend Developer", "Mobile Engineer",
+        "QA Architect", "Cloud Architect", "ML Engineer", "Tech Writer"
     };
 
     public override XenoComponent Body() =>
         Column(
+            Header(),
 
-            // ── Header ──────────────────────────────────────────────────
-            Row(
-                Icon("\uf060", FA, 20)
-                    .TextColor(White)
-                    .Clickable(GoBack)
-                    .AlignSelf(CrossAxisAlignment.Center)
-                    .Margin(Spacing.Symmetric(horizontal:10)),
+            Column(
+                Row(
+                    Icon("\uf002", FA, 14).TextColor(Muted),
+                    Text("Search people, roles or teams", 13).TextColor(Muted)
+                )
+                .Gap(10)
+                .CrossAxis(CrossAxisAlignment.Center)
+                .Background(Surface)
+                .CornerRadius(15)
+                .Elevation(1)
+                .Padding(15, 13),
 
-                Text("Contacts", 20)
-                    .TextColor(White)
-                    .AlignSelf(CrossAxisAlignment.Center)
-                    .Margin(Spacing.Only(left: 16))
+                Row(
+                    Column(
+                        Text("People", 21).TextColor(Ink),
+                        Text("50 collaborators", 12).TextColor(Muted)
+                    ),
+                    Spacer(),
+                    Row(
+                        Box(8, 8).Background(Green).CornerRadius(4),
+                        Text("32 online", 11).TextColor(Green)
+                    )
+                    .Gap(7)
+                    .CrossAxis(CrossAxisAlignment.Center)
+                    .Background(0xFFDCFCE7)
+                    .CornerRadius(13)
+                    .Padding(10, 7)
+                )
+                .CrossAxis(CrossAxisAlignment.Center)
+                .Margin(Spacing.Only(top: 18, bottom: 12))
             )
-            .Background(HeaderBg)
-            .Padding(Spacing.Symmetric(horizontal: 20, vertical: 16))
-            .Padding(Spacing.Only(top: 28))
-            .CrossAxis(CrossAxisAlignment.Center)
-            .Height(100),
+            .Padding(Spacing.Only(left: 16, top: 16, right: 16)),
 
-            // ── Contact list ────────────────────────────────────────────
-            // found the issue with the LazyColumn, the itemsCount and estimateditemheight shoudb be calculated based on the actual number of items and their heights, not hardcoded values.
-            // the i params of the func should be deducted from items type not just a simple int, so that the func can be used to build the items based on their actual data.
-            // it should also allow to passed in data list
-            LazyColumn(_scroll, 50, 80, i =>
-                ContactCard(i)
-            ).Background(PageBg)
-             .FlexGrow(1)
-             .Padding(Spacing.Symmetric(horizontal: 12, vertical: 8))
+            LazyColumn(_scroll, 50, 86, ContactCard)
+                .Background(Canvas)
+                .FlexGrow(1)
+                .CrossAxis(CrossAxisAlignment.Stretch)
+                .Padding(Spacing.Only(left: 16, right: 16, bottom: 14))
         )
+        .Background(Canvas)
         .CrossAxis(CrossAxisAlignment.Stretch);
 
-    // ── Card builder ────────────────────────────────────────────────────
+    private XenoComponent Header() =>
+        Row(
+            Box(42, 42, Icon("\uf060", FA, 17).TextColor(White))
+                .Background(0x25FFFFFF)
+                .CornerRadius(14)
+                .CenterContent()
+                .Clickable(GoBack),
+            Column(
+                Text("Team directory", 20).TextColor(White),
+                Text("Meet the people building the future", 11).TextColor(0xFF9CA3AF)
+            )
+            .Gap(2)
+            .Margin(Spacing.Only(left: 12)),
+            Spacer(),
+            Box(40, 40, Icon("\uf0c0", FA, 15).TextColor(0xFFC4B5FD))
+                .Background(0x25FFFFFF)
+                .CornerRadius(14)
+                .CenterContent()
+        )
+        .Background(Navy)
+        .Padding(Spacing.Only(left: 16, top: 42, right: 16, bottom: 18))
+        .CrossAxis(CrossAxisAlignment.Center);
 
     private static XenoComponent ContactCard(int index)
     {
-        var name = Names[index % Names.Length];
-        var role = Roles[index % Roles.Length];
+        string name = Names[index % Names.Length];
+        string role = Roles[index % Roles.Length];
+        bool online = index % 3 != 1;
 
         return Row(
-            // Circular avatar
-            Image("avatar")
-                .Size(48, 48)
-                .CornerRadius(24)
-                .ScaleMode(ImageScaleMode.Cover),
+            Box(54, 54,
+                Image("avatar")
+                    .Size(48, 48)
+                    .CornerRadius(16)
+                    .ScaleMode(ImageScaleMode.Cover)
+            )
+            .Background(PurpleSoft)
+            .CornerRadius(17)
+            .CenterContent(),
 
-            // Name & role
             Column(
-                Text(name, 16)
-                    .TextColor(TitleColor),
-                Text(role, 13)
-                    .TextColor(SubColor)
-                    .Margin(Spacing.Only(top: 2))
+                Text(name, 15).TextColor(Ink),
+                Text(role, 12).TextColor(Muted).Margin(Spacing.Only(top: 3)),
+                Row(
+                    Box(7, 7).Background(online ? Green : 0xFFD1D5DB).CornerRadius(4),
+                    Text(online ? "Available" : "Away", 10)
+                        .TextColor(online ? Green : Muted)
+                )
+                .Gap(6)
+                .CrossAxis(CrossAxisAlignment.Center)
+                .Margin(Spacing.Only(top: 5))
             )
             .FlexGrow(1)
-            .CrossAxis(CrossAxisAlignment.Start)
-            .Margin(Spacing.Only(left: 14)),
+            .Margin(Spacing.Only(left: 13)),
 
-            // Chevron
-            Icon("\uf054", FA, 14)
-                .TextColor(ChevronClr)
-                .AlignSelf(CrossAxisAlignment.Center)
+            Box(34, 34, Icon("\uf054", FA, 11).TextColor(Purple))
+                .Background(PurpleSoft)
+                .CornerRadius(11)
+                .CenterContent()
         )
-        .Background(CardBg)
-        .CornerRadius(14)
+        .Background(Surface)
+        .CornerRadius(18)
         .Elevation(2)
-        .Padding(Spacing.Symmetric(horizontal: 14, vertical: 14))
-        .Margin(Spacing.Only(bottom: 8))
-        .CrossAxis(CrossAxisAlignment.Center);
+        .Padding(13)
+        .Margin(Spacing.Only(bottom: 10))
+        .CrossAxis(CrossAxisAlignment.Center)
+        .AlignSelf(CrossAxisAlignment.Stretch);
     }
 }

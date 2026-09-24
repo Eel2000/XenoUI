@@ -9,6 +9,7 @@ namespace XenoUI.Core.Pillars;
 public class XenoEngine : IDisposable
 {
     private bool _disposed;
+    private readonly object _syncRoot = new();
     private readonly List<Action> _unsubscribe = new();
     private int _treeVersion;
 
@@ -18,7 +19,10 @@ public class XenoEngine : IDisposable
         int version = _treeVersion;
         void OnUpdate()
         {
-            if (!_disposed && version == _treeVersion) update();
+            lock (_syncRoot)
+            {
+                if (!_disposed && version == _treeVersion) update();
+            }
         }
         subscribe(OnUpdate);
         _unsubscribe.Add(() => unsubscribe(OnUpdate));
@@ -63,6 +67,20 @@ public class XenoEngine : IDisposable
 
         // Wire text measurement callback — LayoutSystem stays renderer-agnostic
         LayoutSystem.TextMeasurer = MeasureText;
+    }
+
+    /// <summary>
+    /// Runs a complete tree mutation while excluding the platform render thread.
+    /// A rebuild resets every slab, so it must be atomic relative to Refresh().
+    /// </summary>
+    internal T SynchronizeTree<T>(Func<T> action)
+    {
+        ArgumentNullException.ThrowIfNull(action);
+        lock (_syncRoot)
+        {
+            ObjectDisposedException.ThrowIf(_disposed, this);
+            return action();
+        }
     }
 
     /// <summary>
@@ -275,7 +293,10 @@ public class XenoEngine : IDisposable
     /// Sets only the Visual dirty flag — zero layout cost.
     /// </summary>
     public void HandlePointerDown(float logicalX, float logicalY)
-        => InputSystem.OnPointerDown(logicalX, logicalY, XenoUICacheMemory, this);
+    {
+        lock (_syncRoot)
+            InputSystem.OnPointerDown(logicalX, logicalY, XenoUICacheMemory, this);
+    }
 
     /// <summary>
     /// Platform calls this on touch-up. Coordinates in logical (dp) units.
@@ -283,21 +304,30 @@ public class XenoEngine : IDisposable
     /// Sets only the Visual dirty flag — zero layout cost.
     /// </summary>
     public void HandlePointerUp(float logicalX, float logicalY)
-        => InputSystem.OnPointerUp(logicalX, logicalY, XenoUICacheMemory, this);
+    {
+        lock (_syncRoot)
+            InputSystem.OnPointerUp(logicalX, logicalY, XenoUICacheMemory, this);
+    }
 
     /// <summary>
     /// Platform calls this on touch-move. Coordinates in logical (dp) units.
     /// Dispatches drag events to scrollable containers.
     /// </summary>
     public void HandlePointerMove(float logicalX, float logicalY)
-        => InputSystem.OnPointerMove(logicalX, logicalY, XenoUICacheMemory, this);
+    {
+        lock (_syncRoot)
+            InputSystem.OnPointerMove(logicalX, logicalY, XenoUICacheMemory, this);
+    }
 
     /// <summary>
     /// Platform calls this when the operating system cancels the current
     /// pointer sequence. It releases pressed/dragging state without a tap.
     /// </summary>
     public void HandlePointerCancel()
-        => InputSystem.OnPointerCancel(XenoUICacheMemory, this);
+    {
+        lock (_syncRoot)
+            InputSystem.OnPointerCancel(XenoUICacheMemory, this);
+    }
 
     // ─── Text Measurement ──────────────────────────────────────────
 
@@ -328,6 +358,14 @@ public class XenoEngine : IDisposable
     /// Skips layout passes when the tree is clean (incremental layout).
     /// </summary>
     public void Refresh(SKCanvas canvas, float width, float height, int rootPageEntityId)
+    {
+        lock (_syncRoot)
+        {
+            RefreshCore(canvas, width, height, rootPageEntityId);
+        }
+    }
+
+    private void RefreshCore(SKCanvas canvas, float width, float height, int rootPageEntityId)
     {
         float safeDensity = ScreenDensity <= 0f ? 1f : ScreenDensity;
         float logicalWidth = width / safeDensity;
@@ -426,12 +464,15 @@ public class XenoEngine : IDisposable
 
     public void Dispose()
     {
-        if (_disposed) return;
-        HandlePointerCancel();
-        _disposed = true;
-        ReleaseSubscriptions();
-        Compose.Unmount(this);
-        XenoUICacheMemory.Dispose();
-        RenderSystem.Dispose();
+        lock (_syncRoot)
+        {
+            if (_disposed) return;
+            InputSystem.OnPointerCancel(XenoUICacheMemory, this);
+            _disposed = true;
+            ReleaseSubscriptions();
+            Compose.Unmount(this);
+            XenoUICacheMemory.Dispose();
+            RenderSystem.Dispose();
+        }
     }
 }
