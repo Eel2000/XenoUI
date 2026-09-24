@@ -22,6 +22,11 @@ public static partial class Compose
     /// </summary>
     public static void Mount(XenoEngine engine) => Engine = engine;
 
+    internal static void Unmount(XenoEngine engine)
+    {
+        if (ReferenceEquals(Engine, engine)) Engine = null!;
+    }
+
     // ═══════════════════════════════════════════════════════════════
     //  NEW FLUENT API — zero GC, zero 'new', full chaining
     // ═══════════════════════════════════════════════════════════════
@@ -131,16 +136,17 @@ public static partial class Compose
         var component = Text(textState.Value, fontSize);
         int entityId = component.Id;
 
-        textState.OnChanged += () =>
+        var engine = Engine;
+        engine.Subscribe(cb => textState.OnChanged += cb, cb => textState.OnChanged -= cb, () =>
         {
-            if (Engine.XenoUICacheMemory.EntityStates.Get(entityId).IsAlive)
+            if (engine.XenoUICacheMemory.EntityStates.Get(entityId).IsAlive)
             {
-                int newStringId = Engine.XenoUICacheMemory.Strings.Add(textState.Value);
-                ref var textComp = ref Engine.XenoUICacheMemory.Texts.Get(entityId);
+                int newStringId = engine.XenoUICacheMemory.Strings.Add(textState.Value);
+                ref var textComp = ref engine.XenoUICacheMemory.Texts.Get(entityId);
                 textComp.StringId = newStringId;
-                Engine.MarkDirty(entityId, LayoutDirtyFlags.Measure | LayoutDirtyFlags.Arrange | LayoutDirtyFlags.Visual);
+                engine.MarkDirty(entityId, LayoutDirtyFlags.Measure | LayoutDirtyFlags.Arrange | LayoutDirtyFlags.Visual);
             }
-        };
+        });
 
         return component;
     }
@@ -154,16 +160,17 @@ public static partial class Compose
         var component = Text(state.Value?.ToString() ?? "", fontSize);
         int entityId = component.Id;
 
-        state.OnChanged += () =>
+        var engine = Engine;
+        engine.Subscribe(cb => state.OnChanged += cb, cb => state.OnChanged -= cb, () =>
         {
-            if (Engine.XenoUICacheMemory.EntityStates.Get(entityId).IsAlive)
+            if (engine.XenoUICacheMemory.EntityStates.Get(entityId).IsAlive)
             {
-                int newStringId = Engine.XenoUICacheMemory.Strings.Add(state.Value?.ToString() ?? "");
-                ref var textComp = ref Engine.XenoUICacheMemory.Texts.Get(entityId);
+                int newStringId = engine.XenoUICacheMemory.Strings.Add(state.Value?.ToString() ?? "");
+                ref var textComp = ref engine.XenoUICacheMemory.Texts.Get(entityId);
                 textComp.StringId = newStringId;
-                Engine.MarkDirty(entityId, LayoutDirtyFlags.Measure | LayoutDirtyFlags.Arrange | LayoutDirtyFlags.Visual);
+                engine.MarkDirty(entityId, LayoutDirtyFlags.Measure | LayoutDirtyFlags.Arrange | LayoutDirtyFlags.Visual);
             }
-        };
+        });
 
         return component;
     }
@@ -177,14 +184,15 @@ public static partial class Compose
         var component = Text(textHandler.GetText(), fontSize);
         int entityId = component.Id;
 
-        textHandler.Subscribe(() =>
+        var engine = Engine;
+        engine.Subscribe(textHandler.Subscribe, textHandler.Unsubscribe, () =>
         {
-            if (Engine.XenoUICacheMemory.EntityStates.Get(entityId).IsAlive)
+            if (engine.XenoUICacheMemory.EntityStates.Get(entityId).IsAlive)
             {
-                int newStringId = Engine.XenoUICacheMemory.Strings.Add(textHandler.GetText());
-                ref var textComp = ref Engine.XenoUICacheMemory.Texts.Get(entityId);
+                int newStringId = engine.XenoUICacheMemory.Strings.Add(textHandler.GetText());
+                ref var textComp = ref engine.XenoUICacheMemory.Texts.Get(entityId);
                 textComp.StringId = newStringId;
-                Engine.MarkDirty(entityId, LayoutDirtyFlags.Measure | LayoutDirtyFlags.Arrange | LayoutDirtyFlags.Visual);
+                engine.MarkDirty(entityId, LayoutDirtyFlags.Measure | LayoutDirtyFlags.Arrange | LayoutDirtyFlags.Visual);
             }
         });
 
@@ -508,8 +516,8 @@ public static partial class Compose
     // ═══════════════════════════════════════════════════════════════
 
     /// <summary>
-    /// Creates a virtualized, scrollable vertical list.
-    /// Only items in the visible window + overscan buffer are created as entities.
+    /// Creates a scrollable vertical list. Until subtree recycling is available,
+    /// all items are materialized so the list never scrolls into an empty window.
     /// Scroll offset persists across Rebuild() because ScrollState lives in page fields.
     ///
     /// <code>
@@ -535,8 +543,8 @@ public static partial class Compose
     }
 
     /// <summary>
-    /// Creates a virtualized, scrollable horizontal list.
-    /// Only items in the visible window + overscan buffer are created as entities.
+    /// Creates a scrollable horizontal list. Until subtree recycling is available,
+    /// all items are materialized so the list never scrolls into an empty window.
     ///
     /// <code>
     /// private readonly ScrollState _scroll = new();
@@ -576,6 +584,11 @@ public static partial class Compose
         LayoutDirection direction,
         bool isHorizontal)
     {
+        ArgumentNullException.ThrowIfNull(scrollState);
+        ArgumentNullException.ThrowIfNull(itemBuilder);
+        ArgumentOutOfRangeException.ThrowIfNegative(itemCount);
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(estimatedItemSize);
+
         var style = new StyleComponent { LayoutDirection = direction };
         var visual = new VisualComponent { Color = 0x00000000 };
         int id = Engine.CreateEntity(style, visual);
@@ -587,23 +600,11 @@ public static partial class Compose
         scrollState.TotalItemCount = itemCount;
         Engine.XenoUICacheMemory.ScrollTable.Register(id, scrollState);
 
-        // Compute visible window using cached viewport from previous frame
-        int firstIndex, lastIndex;
-        if (scrollState.ViewportHeight > 0 && estimatedItemSize > 0)
-        {
-            // We have viewport data from a previous layout pass
-            firstIndex = Math.Max(0,
-                (int)(-scrollState.Offset / estimatedItemSize) - ScrollState.OverscanCount);
-            lastIndex = Math.Min(itemCount,
-                firstIndex + (int)(scrollState.ViewportHeight / estimatedItemSize)
-                + ScrollState.OverscanCount * 2 + 1);
-        }
-        else
-        {
-            // First frame — viewport unknown. Create a reasonable default window.
-            firstIndex = 0;
-            lastIndex = Math.Min(itemCount, 20);
-        }
+        // Correctness-first v1 behavior: materialize the complete collection.
+        // The previous partial window had no rewindow trigger and exposed blank
+        // space after the first 20 items.
+        int firstIndex = 0;
+        int lastIndex = itemCount;
 
         // Track created range for NeedsRewindow() checks
         scrollState.FirstCreatedIndex = firstIndex;

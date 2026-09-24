@@ -1,11 +1,257 @@
 using XenoUI.Core.Components.Primary;
+using XenoUI.Core.Components.Enums;
 using XenoUI.Core.Doddb;
 using XenoUI.Core.Memory;
 using XenoUI.Core.Pillars;
+using XenoUI.Core.Compositor;
+using XenoUI.Core.Hooks;
 
 // Lightweight executable regression suite. Run using dotnet run, not dotnet test.
 var tests = new (string Name, Action Run)[]
 {
+    ("Scroll without overflow stops immediately", () =>
+    {
+        var scroll = new ScrollState
+        {
+            Offset = -80,
+            Velocity = -15,
+            OverscrollAmount = -12
+        };
+        scroll.UpdateMetrics(100, 200);
+        Equal(false, scroll.IsScrollable);
+        Equal(0f, scroll.CurrentOffset);
+        Equal(0f, scroll.Velocity);
+        Equal(0f, scroll.OverscrollAmount);
+        Equal(false, scroll.AdvancePhysics(out bool changed));
+        Equal(false, changed);
+    }),
+    ("Scroll clamps and stops when content shrinks", () =>
+    {
+        var scroll = new ScrollState();
+        scroll.UpdateMetrics(1000, 200);
+        scroll.Offset = -700;
+        scroll.Velocity = -20;
+        scroll.OverscrollAmount = -8;
+        scroll.UpdateMetrics(300, 200);
+        Equal(-100f, scroll.CurrentOffset);
+        Equal(-100f, scroll.MinOffset);
+        Equal(0f, scroll.Velocity);
+        Equal(0f, scroll.OverscrollAmount);
+    }),
+    ("Fling stops on the content boundary", () =>
+    {
+        var scroll = new ScrollState();
+        scroll.UpdateMetrics(1000, 200);
+        scroll.Offset = -790;
+        scroll.Velocity = -50;
+        Equal(false, scroll.AdvancePhysics(out bool changed));
+        Equal(true, changed);
+        Equal(-800f, scroll.CurrentOffset);
+        Equal(0f, scroll.Velocity);
+    }),
+    ("Elastic motion settles in a bounded number of frames", () =>
+    {
+        var scroll = new ScrollState();
+        scroll.UpdateMetrics(1000, 200);
+        scroll.OverscrollAmount = 30;
+        int frames = 0;
+        while (scroll.AdvancePhysics(out _) && frames++ < 100) { }
+        Equal(true, frames < 100);
+        Equal(0f, scroll.OverscrollAmount);
+    }),
+    ("Normal Column scrolls and reports exact bounds", () =>
+    {
+        using var engine = new XenoEngine();
+        Compose.Mount(engine);
+        var scroll = new ScrollState();
+        var root = Compose.Column(
+            Compose.Box(100, 80),
+            Compose.Box(100, 80)
+        ).Size(100, 100).Scrollable(scroll);
+
+        engine.LayoutSystem.Measure(root, 100, 100, engine.XenoUICacheMemory);
+        engine.LayoutSystem.ArrangeEntity(root, 0, 0, 100, 100, engine.XenoUICacheMemory);
+        Equal(true, scroll.IsScrollable);
+        Equal(-60f, scroll.MinOffset);
+
+        engine.HandlePointerDown(10, 50);
+        engine.HandlePointerMove(10, 30);
+        engine.HandlePointerMove(10, 10);
+        engine.HandlePointerUp(10, 10);
+        Equal(true, scroll.CurrentOffset < 0);
+    }),
+    ("Lazy list materializes every item until recycling exists", () =>
+    {
+        using var engine = new XenoEngine();
+        Compose.Mount(engine);
+        var scroll = new ScrollState();
+        int built = 0;
+        Compose.LazyColumn(scroll, 50, 20, _ =>
+        {
+            built++;
+            return Compose.Box(100, 20);
+        });
+        Equal(50, built);
+    }),
+    ("Flex lazy list uses the remaining viewport height", () =>
+    {
+        using var engine = new XenoEngine();
+        Compose.Mount(engine);
+        var scroll = new ScrollState();
+        var list = Compose.LazyColumn(scroll, 10, 50, _ => Compose.Box(100, 50))
+            .FlexGrow(1);
+        var root = Compose.Column(
+            Compose.Box(100, 100),
+            list
+        ).Size(100, 300);
+
+        engine.LayoutSystem.Measure(root, 100, 300, engine.XenoUICacheMemory);
+        engine.LayoutSystem.ArrangeEntity(root, 0, 0, 100, 300, engine.XenoUICacheMemory);
+
+        ref var listTransform = ref engine.XenoUICacheMemory.Transforms.Get(list);
+        Equal(200f, listTransform.Height);
+        Equal(200f, scroll.ViewportHeight);
+        Equal(500f, scroll.ContentHeight);
+        Equal(-300f, scroll.MinOffset);
+        Equal(true, scroll.IsScrollable);
+    }),
+    ("Native back contract pops XenoUI before platform fallback", () =>
+    {
+        using var engine = new XenoEngine();
+        var app = new NavigationTestApp
+        {
+            Engine = engine
+        };
+        int rebuilds = 0;
+        app.OnRebuildRequested = () => rebuilds++;
+        app.InitialBuild();
+
+        Equal(typeof(NavigationRootPage), app.ActivePage?.GetType());
+        Equal(false, app.CanGoBack);
+        Equal(false, app.TryGoBack());
+
+        app.Navigate<NavigationDetailsPage>();
+        Equal(true, app.CanGoBack);
+        Equal(typeof(NavigationDetailsPage), app.ActivePage?.GetType());
+        Equal(true, app.TryGoBack());
+        Equal(typeof(NavigationRootPage), app.ActivePage?.GetType());
+        Equal(false, app.CanGoBack);
+        Equal(false, app.TryGoBack());
+        Equal(3, rebuilds);
+    }),
+    ("CenterContent centers a child on both axes", () =>
+    {
+        using var engine = new XenoEngine();
+        Compose.Mount(engine);
+        var child = Compose.Box(20, 10);
+        var parent = Compose.Box(100, 80, child).CenterContent();
+
+        engine.LayoutSystem.Measure(parent, 100, 80, engine.XenoUICacheMemory);
+        engine.LayoutSystem.ArrangeEntity(parent, 0, 0, 100, 80, engine.XenoUICacheMemory);
+
+        ref var childTransform = ref engine.XenoUICacheMemory.Transforms.Get(child);
+        Equal(40f, childTransform.X);
+        Equal(35f, childTransform.Y);
+    }),
+    ("Text alignment is explicit and preserves padding in measurement", () =>
+    {
+        using var engine = new XenoEngine();
+        Compose.Mount(engine);
+        engine.LayoutSystem.TextMeasurer = (_, _, _) => (40, 20);
+        var text = Compose.Text("Centered", 16)
+            .Padding(new Spacing(10, 5, 10, 5))
+            .TextAlign(TextAlignment.Center);
+
+        engine.LayoutSystem.Measure(text, 200, 100, engine.XenoUICacheMemory);
+
+        ref var textData = ref engine.XenoUICacheMemory.Texts.Get(text);
+        ref var textLayout = ref engine.XenoUICacheMemory.LayoutCache.Get(text);
+        Equal(TextAlignment.Center, textData.Alignment);
+        Equal(60f, textLayout.DesiredWidth);
+        Equal(30f, textLayout.DesiredHeight);
+    }),
+    ("Clickable descendants follow scroll translation and viewport clipping", () =>
+    {
+        using var engine = new XenoEngine();
+        Compose.Mount(engine);
+        var scroll = new ScrollState();
+        int taps = 0;
+        var button = Compose.Box(100, 40).Clickable(() => taps++);
+        var root = Compose.Column(
+            Compose.Box(100, 100),
+            button,
+            Compose.Box(100, 100)
+        ).Size(100, 100).Scrollable(scroll);
+
+        engine.LayoutSystem.Measure(root, 100, 100, engine.XenoUICacheMemory);
+        engine.LayoutSystem.ArrangeEntity(root, 0, 0, 100, 100, engine.XenoUICacheMemory);
+        scroll.Offset = -80;
+
+        // Layout y=100 becomes painted y=20 after the scroll translation.
+        engine.HandlePointerDown(50, 30);
+        engine.HandlePointerUp(50, 30);
+        Equal(1, taps);
+
+        // This point intersects the translated button bounds but lies outside
+        // the viewport, so the scroll clip must reject it.
+        scroll.Offset = 10;
+        engine.HandlePointerDown(50, 115);
+        engine.HandlePointerUp(50, 115);
+        Equal(1, taps);
+    }),
+    ("Reactive bindings expire on reset and disposal", () =>
+    {
+        using var engine = new XenoEngine();
+        Compose.Mount(engine);
+        var text = new State<string>("old");
+        var count = new State<int>(1);
+        Compose.Text(text);
+        Compose.Text(count);
+        var handler = new ReactiveString(0, 1);
+        handler.AppendFormatted(count);
+        Compose.Text(handler);
+        engine.Reset();
+        var replacement = Compose.Text("replacement");
+        text.Value = "new";
+        count.Value = 2;
+        Equal("replacement", engine.XenoUICacheMemory.Strings.Get(engine.XenoUICacheMemory.Texts.Get(replacement).StringId));
+        Compose.Text(text);
+        Compose.Text(count);
+        Compose.Text(handler);
+        engine.Dispose();
+        text.Value = "after disposal";
+        count.Value = 3;
+    }),
+    ("Reactive callbacks stay bound to their owning engine", () =>
+    {
+        using var first = new XenoEngine();
+        using var second = new XenoEngine();
+        var state = new State<string>("first");
+        Compose.Mount(first);
+        var original = Compose.Text(state);
+        Compose.Mount(second);
+        var other = Compose.Text("second");
+        state.Value = "updated";
+        Equal("updated", first.XenoUICacheMemory.Strings.Get(first.XenoUICacheMemory.Texts.Get(original).StringId));
+        Equal("second", second.XenoUICacheMemory.Strings.Get(second.XenoUICacheMemory.Texts.Get(other).StringId));
+        first.Dispose();
+        Compose.Text("still mounted");
+    }),
+    ("Reset cancels gestures before slots are recycled", () =>
+    {
+        using var engine = new XenoEngine();
+        Compose.Mount(engine);
+        int taps = 0;
+        var button = Compose.Box(100, 100).Clickable(() => taps++);
+        engine.XenoUICacheMemory.Transforms.Get(button) = new TransformComponent { Width = 100, Height = 100 };
+        engine.HandlePointerDown(10, 10);
+        engine.Reset();
+        engine.HandlePointerCancel();
+        var replacement = Compose.Box(100, 100).Clickable(() => taps++);
+        engine.XenoUICacheMemory.Transforms.Get(replacement) = new TransformComponent { Width = 100, Height = 100 };
+        engine.HandlePointerUp(10, 10);
+        Equal(0, taps);
+    }),
     ("Slab rejects non-positive capacity", () =>
     {
         Throws<ArgumentOutOfRangeException>(() => { using var slab = new XenoSlab<int>(0); });
@@ -113,4 +359,24 @@ static void Throws<T>(Action action) where T : Exception
     try { action(); }
     catch (T) { return; }
     throw new InvalidOperationException($"Expected {typeof(T).Name}.");
+}
+
+sealed class NavigationTestApp : XenoApp
+{
+    public override void OnStart()
+    {
+        Page<NavigationRootPage>();
+        Page<NavigationDetailsPage>();
+        Navigate<NavigationRootPage>();
+    }
+}
+
+sealed class NavigationRootPage : XenoPage
+{
+    public override XenoUI.Core.Compositor.Widgets.XenoComponent Body() => Compose.Text("Root");
+}
+
+sealed class NavigationDetailsPage : XenoPage
+{
+    public override XenoUI.Core.Compositor.Widgets.XenoComponent Body() => Compose.Text("Details");
 }

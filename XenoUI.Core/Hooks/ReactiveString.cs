@@ -17,6 +17,7 @@ public class ReactiveString
     private readonly List<object> _segments;
     // Holds subscription setup functions for any embedded states
     private readonly List<Action<Action>> _subscribers;
+    private readonly List<Action<Action>> _unsubscribers = new();
 
     public ReactiveString(int literalLength, int formattedCount)
     {
@@ -33,6 +34,7 @@ public class ReactiveString
     {
         _segments.Add(t);
         _subscribers.Add(cb => t.OnChanged += cb);
+        _unsubscribers.Add(cb => t.OnChanged -= cb);
     }
 
     public void AppendFormatted<T>(T t)
@@ -68,5 +70,10 @@ public class ReactiveString
         {
             sub(onUpdate);
         }
+    }
+
+    public void Unsubscribe(Action onUpdate)
+    {
+        foreach (var unsubscribe in _unsubscribers) unsubscribe(onUpdate);
     }
 }

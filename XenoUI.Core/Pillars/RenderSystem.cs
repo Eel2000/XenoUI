@@ -92,6 +92,7 @@ public class RenderSystem : IDisposable
 
         // Retrieve the style, visual, and transform components for the current UI element from the cache memory.
         ref var transform = ref cacheMemory.Transforms.Get(entityId);
+        ref var style = ref cacheMemory.Styles.Get(entityId);
         ref var visual = ref cacheMemory.Visuals.Get(entityId);
         ref var interaction = ref cacheMemory.Interactions.Get(entityId);
 
@@ -168,11 +169,40 @@ public class RenderSystem : IDisposable
                 float physicalFontSize = textComp.FontSize * density;
                 var font = GetOrCreateFontWithTypeface(physicalFontSize, textComp.TypefaceId, cacheMemory);
                 var textPaint = GetPaintForColor(textComp.TextColor);
+                var metrics = font.Metrics;
 
-                // Vertically center text within the entity's rect
-                float textY = rect.Top + (rect.Height + physicalFontSize * 0.8f) / 2f;
+                // Text is aligned inside the content box, not over its padding.
+                float contentLeft = rect.Left + style.PaddingLeft * density;
+                float contentRight = rect.Right - style.PaddingRight * density;
+                float contentTop = rect.Top + style.PaddingTop * density;
+                float contentBottom = rect.Bottom - style.PaddingBottom * density;
+                if (contentRight < contentLeft) contentRight = contentLeft;
+                if (contentBottom < contentTop) contentBottom = contentTop;
 
-                canvas.DrawText(text, rect.Left, textY, SKTextAlign.Left, font, textPaint);
+                float textX;
+                SKTextAlign skAlignment;
+                switch (textComp.Alignment)
+                {
+                    case TextAlignment.Center:
+                        textX = (contentLeft + contentRight) / 2f;
+                        skAlignment = SKTextAlign.Center;
+                        break;
+                    case TextAlignment.End:
+                        textX = contentRight;
+                        skAlignment = SKTextAlign.Right;
+                        break;
+                    default:
+                        textX = contentLeft;
+                        skAlignment = SKTextAlign.Left;
+                        break;
+                }
+
+                // Center the font's actual ascent/descent instead of assuming
+                // that every typeface has an 0.8-em ascent.
+                float textY = (contentTop + contentBottom) / 2f
+                    - (metrics.Ascent + metrics.Descent) / 2f;
+
+                canvas.DrawText(text, textX, textY, skAlignment, font, textPaint);
             }
 
             // ── Restore clip ─────────────────────────────────────

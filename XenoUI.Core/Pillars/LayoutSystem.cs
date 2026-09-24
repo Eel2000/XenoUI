@@ -17,7 +17,7 @@ public class LayoutSystem
     /// LayoutSystem stays renderer-agnostic — it never references SkiaSharp directly.
     /// (string text, float fontSize) → (float width, float height)
     /// </summary>
-    public Func<string, float, (float width, float height)>? TextMeasurer;
+    public Func<string, float, int, (float width, float height)>? TextMeasurer;
 
     /// <summary>
     /// Pass 1: Measure (Bottom-Up)
@@ -57,7 +57,7 @@ public class LayoutSystem
             if (TextMeasurer != null)
             {
                 string text = cacheMemory.Strings.Get(textComp.StringId);
-                var (tw, th) = TextMeasurer(text, textComp.FontSize);
+                var (tw, th) = TextMeasurer(text, textComp.FontSize, textComp.TypefaceId);
 
                 ref var textCache = ref cacheMemory.LayoutCache.Get(id);
                 textCache.DesiredWidth = style.Width > 0 ? style.Width : tw + paddingH;
@@ -207,9 +207,6 @@ public class LayoutSystem
         transform.Width = w;
         transform.Height = h;
 
-        cacheMemory.ChildrenMap.TryGetValue(id, out var children);
-        if (children == null || children.Count == 0) return;
-
         ref var style = ref cacheMemory.Styles.Get(id);
 
         // Inner content box (after padding)
@@ -220,6 +217,15 @@ public class LayoutSystem
         if (innerW < 0) innerW = 0;
         if (innerH < 0) innerH = 0;
 
+        cacheMemory.ChildrenMap.TryGetValue(id, out var children);
+        if (children == null || children.Count == 0)
+        {
+            var emptyScrollState = cacheMemory.ScrollTable.Get(id);
+            if (emptyScrollState != null)
+                emptyScrollState.UpdateMetrics(0, emptyScrollState.IsHorizontal ? innerW : innerH);
+            return;
+        }
+
         // ─── ZStack: all children overlap at same origin ───────────
         if (style.LayoutDirection == LayoutDirection.ZStack)
         {
@@ -227,11 +233,11 @@ public class LayoutSystem
             return;
         }
 
-        // ─── LazyVertical / LazyHorizontal: scrollable container ───
-        if (style.LayoutDirection == LayoutDirection.LazyVertical ||
-            style.LayoutDirection == LayoutDirection.LazyHorizontal)
+        // Any entity registered with a ScrollState is a viewport. Lazy layouts
+        // and normal Row/Column containers share the same bounds contract.
+        if (cacheMemory.ScrollTable.Get(id) != null)
         {
-            ArrangeLazy(id, children, innerX, innerY, innerW, innerH, style, cacheMemory);
+            ArrangeScrollable(id, children, innerX, innerY, innerW, innerH, style, cacheMemory);
             return;
         }
 
@@ -255,12 +261,21 @@ public class LayoutSystem
             ref var childCache = ref cacheMemory.LayoutCache.Get(childId);
             ref var childStyle = ref cacheMemory.Styles.Get(childId);
 
+            float childDesiredMain = isHorizontal ? childCache.DesiredWidth : childCache.DesiredHeight;
+            float childExplicitMain = isHorizontal ? childStyle.Width : childStyle.Height;
+
+            // Flex children without an explicit main-axis size use a zero basis.
+            // Their measured content must not make the parent allocate the entire
+            // scroll extent as the viewport (for example a LazyColumn.FlexGrow(1)).
+            float childBasisMain = childStyle.FlexGrow > 0
+                ? Math.Max(0, childExplicitMain)
+                : childDesiredMain;
             float childOuterMain = isHorizontal
-                ? childCache.DesiredWidth + childStyle.MarginLeft + childStyle.MarginRight
-                : childCache.DesiredHeight + childStyle.MarginTop + childStyle.MarginBottom;
+                ? childBasisMain + childStyle.MarginLeft + childStyle.MarginRight
+                : childBasisMain + childStyle.MarginTop + childStyle.MarginBottom;
 
             contentMain += childOuterMain;
-            totalFlexGrow += childStyle.FlexGrow;
+            totalFlexGrow += Math.Max(0, childStyle.FlexGrow);
             aliveCount++;
         }
 
@@ -332,10 +347,14 @@ public class LayoutSystem
 
             // Main-axis sizing (with FlexGrow)
             float childDesiredMain = isHorizontal ? childCache.DesiredWidth : childCache.DesiredHeight;
+            float childExplicitMain = isHorizontal ? childStyle.Width : childStyle.Height;
+            float childBasisMain = childStyle.FlexGrow > 0
+                ? Math.Max(0, childExplicitMain)
+                : childDesiredMain;
             float flexExtra = 0;
             if (totalFlexGrow > 0 && childStyle.FlexGrow > 0)
                 flexExtra = flexFreeSpace * (childStyle.FlexGrow / totalFlexGrow);
-            float childMainSize = childDesiredMain + flexExtra;
+            float childMainSize = childBasisMain + flexExtra;
 
             // Cross-axis sizing and positioning
             float childDesiredCross = isHorizontal ? childCache.DesiredHeight : childCache.DesiredWidth;
@@ -506,14 +525,15 @@ public class LayoutSystem
     /// their natural positions (as in a normal Column/Row). The ScrollState's
     /// ContentHeight/ViewportHeight are updated so RenderSystem can clip + translate.
     /// </summary>
-    private void ArrangeLazy(
+    private void ArrangeScrollable(
         int parentId,
         List<int> children,
         float innerX, float innerY, float innerW, float innerH,
         StyleComponent parentStyle,
         XenoUICacheMemory cacheMemory)
     {
-        bool isHorizontal = parentStyle.LayoutDirection == LayoutDirection.LazyHorizontal;
+        var scrollState = cacheMemory.ScrollTable.Get(parentId)!;
+        bool isHorizontal = scrollState.IsHorizontal;
         float innerMainSize = isHorizontal ? innerW : innerH;
         float innerCrossSize = isHorizontal ? innerH : innerW;
 
@@ -543,31 +563,16 @@ public class LayoutSystem
             contentMain += baseGap * (aliveCount - 1);
 
         // ─── Step B: Update ScrollState with content/viewport metrics ──
-        var scrollState = cacheMemory.ScrollTable.Get(parentId);
-        if (scrollState != null)
+        // For virtualized containers, the content extent may represent more
+        // items than are currently materialized.
+        float totalContentMain = contentMain;
+        if (scrollState.TotalItemCount > 0 && aliveCount > 0
+            && scrollState.TotalItemCount > aliveCount)
         {
-            // For virtualized containers, ContentHeight must represent the TOTAL
-            // scrollable content — not just the visible window of created items.
-            // Use the measured average from created items to estimate the full content.
-            float totalContentMain = contentMain;
-            if (scrollState.TotalItemCount > 0 && aliveCount > 0
-                && scrollState.TotalItemCount > aliveCount)
-            {
-                float avgItemSize = contentMain / aliveCount;
-                totalContentMain = avgItemSize * scrollState.TotalItemCount;
-            }
-
-            if (isHorizontal)
-            {
-                scrollState.ContentHeight = totalContentMain;
-                scrollState.ViewportHeight = innerW;
-            }
-            else
-            {
-                scrollState.ContentHeight = totalContentMain;
-                scrollState.ViewportHeight = innerH;
-            }
+            float avgItemSize = contentMain / aliveCount;
+            totalContentMain = avgItemSize * scrollState.TotalItemCount;
         }
+        scrollState.UpdateMetrics(totalContentMain, isHorizontal ? innerW : innerH);
 
         // ─── Step C: Place each child at its natural position ──────
         // RenderSystem will clip to viewport and translate by scroll offset.

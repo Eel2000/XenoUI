@@ -39,6 +39,7 @@ public class HomePage : XenoPage
                 ).Background(White)
                  .CornerRadius(70)
                  .Elevation(6)
+                 .CenterContent()
                  .AlignSelf(CrossAxisAlignment.Center)
                  .Margin(Spacing.Only(top: 24)),
 
@@ -71,9 +72,10 @@ public class HomePage : XenoPage
                         Icon("\uf068", FA, 18)
                             .TextColor(White)
                             .AlignSelf(CrossAxisAlignment.Center)
-                    ).Background(0xFFE53935)
+                     ).Background(0xFFE53935)
                      .CornerRadius(24)
                      .Elevation(2)
+                     .CenterContent()
                      .Clickable(() => count.Value--),
 
                     // Plus button
@@ -81,9 +83,10 @@ public class HomePage : XenoPage
                         Icon("\uf067", FA, 18)
                             .TextColor(White)
                             .AlignSelf(CrossAxisAlignment.Center)
-                    ).Background(0xFF43A047)
+                     ).Background(0xFF43A047)
                      .CornerRadius(24)
                      .Elevation(2)
+                     .CenterContent()
                      .Clickable(() => count.Value++)
                 )
                 .MainAxis(MainAxisAlignment.Center)
@@ -119,6 +122,7 @@ public class HomePage : XenoPage
             ).Background(Primary)
              .CornerRadius(26)
              .Elevation(4)
+             .CenterContent()
              .FlexGrow(0)
              .Clickable(() => Navigate<ContactsPage>())
              .Margin(Spacing.Symmetric(horizontal: 20, vertical: 24))

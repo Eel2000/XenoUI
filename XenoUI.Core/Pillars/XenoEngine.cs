@@ -9,6 +9,27 @@ namespace XenoUI.Core.Pillars;
 public class XenoEngine : IDisposable
 {
     private bool _disposed;
+    private readonly List<Action> _unsubscribe = new();
+    private int _treeVersion;
+
+    internal void Subscribe(Action<Action> subscribe, Action<Action> unsubscribe, Action update)
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        int version = _treeVersion;
+        void OnUpdate()
+        {
+            if (!_disposed && version == _treeVersion) update();
+        }
+        subscribe(OnUpdate);
+        _unsubscribe.Add(() => unsubscribe(OnUpdate));
+    }
+
+    private void ReleaseSubscriptions()
+    {
+        _treeVersion++;
+        foreach (var unsubscribe in _unsubscribe) unsubscribe();
+        _unsubscribe.Clear();
+    }
 
     public readonly XenoUICacheMemory XenoUICacheMemory;
     public readonly LayoutSystem LayoutSystem;
@@ -285,14 +306,6 @@ public class XenoEngine : IDisposable
     /// so the layout system stays renderer-agnostic.
     /// Supports custom typefaces for correct icon font glyph measurement.
     /// </summary>
-    private (float width, float height) MeasureText(string text, float fontSize)
-    {
-        return MeasureText(text, fontSize, -1);
-    }
-
-    /// <summary>
-    /// Measures text size using SkiaSharp with optional custom typeface.
-    /// </summary>
     internal (float width, float height) MeasureText(string text, float fontSize, int typefaceId)
     {
         using var font = new SKFont { Size = fontSize };
@@ -302,7 +315,8 @@ public class XenoEngine : IDisposable
             if (typeface != null) font.Typeface = typeface;
         }
         float width = font.MeasureText(text);
-        float height = fontSize * 1.2f; // standard line-height approximation
+        var metrics = font.Metrics;
+        float height = metrics.Descent - metrics.Ascent + metrics.Leading;
         return (width, height);
     }
 
@@ -379,6 +393,9 @@ public class XenoEngine : IDisposable
     /// </summary>
     public void Reset()
     {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        HandlePointerCancel();
+        ReleaseSubscriptions();
         XenoUICacheMemory.Reset();
         _lastLogicalWidth = 0;
         _lastLogicalHeight = 0;
@@ -387,13 +404,8 @@ public class XenoEngine : IDisposable
     // ── Scroll Physics ──────────────────────────────────────────────
 
     /// <summary>
-    /// Updates all active scroll states: applies inertial glide, boundary clamping,
-    /// and tension-spring decay for visual bounce. Zero-GC — only mutates float fields.
-    ///
-    /// Physics tuning:
-    ///   Friction = 0.985f → ~1.5% per frame, long smooth iOS-style glide
-    ///   Spring   = 0.15f → fast critically damped decay for tension
-    ///   Fling threshold = 0.3dp/frame
+    /// Updates all active scroll states and schedules another frame only while
+    /// visible motion remains. Zero-GC — only mutates existing state.
     /// </summary>
     private void UpdateScrollPhysics()
     {
@@ -402,72 +414,8 @@ public class XenoEngine : IDisposable
         {
             var (entityId, scroll) = (enumerator.Current.Key, enumerator.Current.Value);
 
-            // Skip if user is actively dragging
-            if (scroll.IsDragging) continue;
-
-            bool changed = false;
-
-            // ── Tension decay (Overscroll bounce) ────────
-            if (scroll.OverscrollAmount != 0)
-            {
-                // Critically damped spring back to 0
-                float springForce = (0 - scroll.OverscrollAmount) * 0.15f;
-                scroll.OverscrollAmount += springForce;
-
-                // Add slight velocity damping to the tension for realism
-                scroll.OverscrollAmount *= 0.85f;
-
-                if (Math.Abs(scroll.OverscrollAmount) < 0.5f)
-                {
-                    scroll.OverscrollAmount = 0;
-                }
-                else
-                {
-                    NeedsAnimationFrame = true;
-                }
-                changed = true;
-            }
-
-            // ── Inertial scroll (friction) & Clamping ────────
-            if (Math.Abs(scroll.Velocity) > 0.3f)
-            {
-                float targetOffset = scroll.Offset + scroll.Velocity;
-                float maxOffset = Math.Min(0, -(scroll.ContentHeight - scroll.ViewportHeight));
-
-                if (targetOffset > 0)
-                {
-                    // Hit top edge with velocity
-                    float overage = targetOffset;
-                    scroll.Offset = 0;
-                    
-                    // Convert remaining velocity into tension burst
-                    scroll.OverscrollAmount += overage * 0.5f; 
-                    scroll.Velocity = 0; // Hard clamp velocity
-                }
-                else if (targetOffset < maxOffset)
-                {
-                    // Hit bottom edge with velocity
-                    float overage = targetOffset - maxOffset;
-                    scroll.Offset = maxOffset;
-                    
-                    // Convert remaining velocity into tension burst
-                    scroll.OverscrollAmount += overage * 0.5f;
-                    scroll.Velocity = 0; // Hard clamp velocity
-                }
-                else
-                {
-                    // Normal glide
-                    scroll.Offset = targetOffset;
-                    scroll.Velocity *= 0.985f; // Very smooth, long glide
-                }
-
-                if (Math.Abs(scroll.Velocity) >= 0.3f)
-                    NeedsAnimationFrame = true;
-                else
-                    scroll.Velocity = 0;
-
-                changed = true;
-            }
+            bool needsAnotherFrame = scroll.AdvancePhysics(out bool changed);
+            NeedsAnimationFrame |= needsAnotherFrame;
 
             if (changed)
             {
@@ -479,7 +427,10 @@ public class XenoEngine : IDisposable
     public void Dispose()
     {
         if (_disposed) return;
+        HandlePointerCancel();
         _disposed = true;
+        ReleaseSubscriptions();
+        Compose.Unmount(this);
         XenoUICacheMemory.Dispose();
         RenderSystem.Dispose();
     }

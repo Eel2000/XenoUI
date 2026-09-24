@@ -10,9 +10,9 @@ namespace XenoUI.Core.Pillars;
 /// and toggles InteractionState for visual feedback via the Visual dirty flag.
 /// Press/release only sets <see cref="LayoutDirtyFlags.Visual"/> — zero layout cost.
 ///
-/// <para>Scroll handling: detects LazyVertical/LazyHorizontal containers and
-/// dispatches drag events to their ScrollState. Disambiguates tap vs scroll
-/// using a distance threshold (8dp slop).</para>
+/// <para>Scroll handling: detects registered scroll viewports and dispatches
+/// drag events to their ScrollState. Hit-testing applies ancestor scroll
+/// offsets and viewport clips so input matches painted geometry.</para>
 /// </summary>
 public class InputSystem
 {
@@ -66,8 +66,7 @@ public class InputSystem
             ref var interaction = ref cache.Interactions.Get(i);
             if (interaction.TapCallbackId < 0) continue;
 
-            ref var transform = ref cache.Transforms.Get(i);
-            if (HitTest(logicalX, logicalY, ref transform))
+            if (HitTestEntity(logicalX, logicalY, i, cache))
             {
                 _pressedEntityId = i;
                 interaction.State = InteractionState.Pressed;
@@ -130,10 +129,21 @@ public class InputSystem
                 float delta = currentPos - scrollState.LastPointerPos;
                 scrollState.LastPointerPos = currentPos;
 
+                if (!scrollState.IsScrollable)
+                {
+                    scrollState.Offset = 0;
+                    scrollState.StopMotion();
+                    engine.MarkDirty(_scrollingEntityId, LayoutDirtyFlags.Visual);
+                    _lastPointerX = logicalX;
+                    _lastPointerY = logicalY;
+                    return;
+                }
+
                 // Record raw delta for velocity estimation
                 scrollState.RecordDelta(delta);
 
-                float maxOffset = Math.Min(0, -(scrollState.ContentHeight - scrollState.ViewportHeight));
+                float minOffset = scrollState.MinOffset;
+                float overscrollLimit = Math.Max(24f, scrollState.ViewportHeight * 0.15f);
 
                 if (scrollState.OverscrollAmount != 0)
                 {
@@ -158,7 +168,8 @@ public class InputSystem
                     else
                     {
                         // Still in tension
-                        scrollState.OverscrollAmount = newTension;
+                        scrollState.OverscrollAmount = Math.Clamp(
+                            newTension, -overscrollLimit, overscrollLimit);
                     }
                 }
                 else
@@ -169,14 +180,17 @@ public class InputSystem
                     if (targetOffset > 0)
                     {
                         // Hit top edge
-                        scrollState.OverscrollAmount = targetOffset * 0.30f;
+                        scrollState.OverscrollAmount = Math.Min(
+                            targetOffset * 0.30f, overscrollLimit);
                         scrollState.Offset = 0;
                     }
-                    else if (targetOffset < maxOffset)
+                    else if (targetOffset < minOffset)
                     {
                         // Hit bottom edge
-                        scrollState.OverscrollAmount = (targetOffset - maxOffset) * 0.30f;
-                        scrollState.Offset = maxOffset;
+                        scrollState.OverscrollAmount = Math.Clamp(
+                            (targetOffset - minOffset) * 0.30f,
+                            -overscrollLimit, overscrollLimit);
+                        scrollState.Offset = minOffset;
                     }
                     else
                     {
@@ -216,7 +230,9 @@ public class InputSystem
 
                     // Scale up for more natural fling momentum
                     // (each sample is 1 move event's delta — multiply for frames)
-                    scrollState.Velocity = flingVelocity * 1.8f;
+                    scrollState.Velocity = scrollState.IsScrollable
+                        ? flingVelocity * 1.8f
+                        : 0;
 
                     // If overscrolled, cancel fling and start bounce-back
                     if (scrollState.OverscrollAmount != 0)
@@ -242,8 +258,7 @@ public class InputSystem
             if (!_dragStarted)
             {
                 // Fire callback if pointer is still inside bounds
-                ref var transform = ref cache.Transforms.Get(_pressedEntityId);
-                if (HitTest(logicalX, logicalY, ref transform))
+                if (HitTestEntity(logicalX, logicalY, _pressedEntityId, cache))
                 {
                     var callback = cache.Callbacks.Get(interaction.TapCallbackId);
                     callback?.Invoke();
@@ -269,8 +284,7 @@ public class InputSystem
             if (scrollState != null)
             {
                 scrollState.IsDragging = false;
-                scrollState.Velocity = 0;
-                scrollState.ResetVelocityTracker();
+                scrollState.StopMotion();
             }
         }
 
@@ -291,8 +305,8 @@ public class InputSystem
     // ═══════════════════════════════════════════════════════════════
 
     /// <summary>
-    /// Finds the deepest scrollable container (LazyVertical/LazyHorizontal)
-    /// whose bounds contain the given point.
+    /// Finds the deepest registered scrollable container whose painted bounds
+    /// contain the given point.
     /// Searches reverse entity order for top-most-first hit.
     /// </summary>
     private static int FindScrollableAt(float logicalX, float logicalY,
@@ -303,16 +317,11 @@ public class InputSystem
             ref var state = ref cache.EntityStates.Get(i);
             if (!state.IsAlive) continue;
 
-            ref var style = ref cache.Styles.Get(i);
-            if (style.LayoutDirection != LayoutDirection.LazyVertical &&
-                style.LayoutDirection != LayoutDirection.LazyHorizontal)
-                continue;
-
-            // Only if a ScrollState is registered (Body() was called)
+            // Scroll behavior is attached explicitly and is independent of
+            // the container's Row/Column/Lazy layout direction.
             if (cache.ScrollTable.Get(i) == null) continue;
 
-            ref var transform = ref cache.Transforms.Get(i);
-            if (HitTest(logicalX, logicalY, ref transform))
+            if (HitTestEntity(logicalX, logicalY, i, cache))
                 return i;
         }
         return -1;
@@ -320,7 +329,64 @@ public class InputSystem
 
 
 
-    private static bool HitTest(float x, float y, ref TransformComponent t)
-        => x >= t.X && x <= t.X + t.Width
-        && y >= t.Y && y <= t.Y + t.Height;
+    private static bool HitTestEntity(float x, float y, int entityId,
+        XenoUICacheMemory cache)
+    {
+        GetPaintedBounds(entityId, cache,
+            out float left, out float top, out float right, out float bottom);
+
+        if (!HitTest(x, y, left, top, right, bottom))
+            return false;
+
+        // A descendant translated by scroll is still interactive only inside
+        // every scroll viewport that clips it during rendering.
+        int ancestorId = cache.EntityStates.Get(entityId).ParentId;
+        while (ancestorId >= 0)
+        {
+            if (cache.ScrollTable.Get(ancestorId) != null)
+            {
+                GetPaintedBounds(ancestorId, cache,
+                    out float clipLeft, out float clipTop,
+                    out float clipRight, out float clipBottom);
+                if (!HitTest(x, y, clipLeft, clipTop, clipRight, clipBottom))
+                    return false;
+            }
+
+            ancestorId = cache.EntityStates.Get(ancestorId).ParentId;
+        }
+
+        return true;
+    }
+
+    private static void GetPaintedBounds(int entityId, XenoUICacheMemory cache,
+        out float left, out float top, out float right, out float bottom)
+    {
+        ref var transform = ref cache.Transforms.Get(entityId);
+        left = transform.X;
+        top = transform.Y;
+
+        // Layout coordinates are absolute and unscrolled. Rendering translates
+        // each descendant once for every scrollable ancestor.
+        int ancestorId = cache.EntityStates.Get(entityId).ParentId;
+        while (ancestorId >= 0)
+        {
+            var scroll = cache.ScrollTable.Get(ancestorId);
+            if (scroll != null)
+            {
+                if (scroll.IsHorizontal)
+                    left += scroll.CurrentOffset;
+                else
+                    top += scroll.CurrentOffset;
+            }
+
+            ancestorId = cache.EntityStates.Get(ancestorId).ParentId;
+        }
+
+        right = left + transform.Width;
+        bottom = top + transform.Height;
+    }
+
+    private static bool HitTest(float x, float y,
+        float left, float top, float right, float bottom)
+        => x >= left && x <= right && y >= top && y <= bottom;
 }

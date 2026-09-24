@@ -133,11 +133,113 @@ public class ScrollState
     /// <summary>Current scroll offset in dp. 0 = top/left.</summary>
     public float CurrentOffset => Offset;
 
-    /// <summary>Maximum scroll offset (always negative or zero).</summary>
-    public float MaxOffset => Math.Min(0, -(ContentHeight - ViewportHeight));
+    /// <summary>Furthest valid offset toward the end (always negative or zero).</summary>
+    public float MinOffset => Math.Min(0, ViewportHeight - ContentHeight);
+
+    /// <summary>Legacy name for <see cref="MinOffset"/>.</summary>
+    public float MaxOffset => MinOffset;
 
     /// <summary>True if content is taller/wider than the viewport.</summary>
-    public bool IsScrollable => ContentHeight > ViewportHeight;
+    public bool IsScrollable => ViewportHeight > 0 && ContentHeight > ViewportHeight;
+
+    /// <summary>
+    /// Updates the content and viewport metrics, then brings the current motion
+    /// back inside the new bounds. A container without overflow is stationary.
+    /// </summary>
+    internal void UpdateMetrics(float contentSize, float viewportSize)
+    {
+        ContentHeight = float.IsFinite(contentSize) ? Math.Max(0, contentSize) : 0;
+        ViewportHeight = float.IsFinite(viewportSize) ? Math.Max(0, viewportSize) : 0;
+
+        if (!IsScrollable)
+        {
+            Offset = 0;
+            StopMotion();
+            return;
+        }
+
+        float clamped = Math.Clamp(Offset, MinOffset, 0);
+        if (clamped != Offset)
+        {
+            Offset = clamped;
+            StopMotion();
+        }
+    }
+
+    /// <summary>Stops fling and elastic motion while preserving the valid offset.</summary>
+    internal void StopMotion()
+    {
+        Velocity = 0;
+        OverscrollAmount = 0;
+        ResetVelocityTracker();
+    }
+
+    /// <summary>
+    /// Advances one animation step. Returns true only while another frame is
+    /// required; <paramref name="changed"/> reports a visible state mutation.
+    /// </summary>
+    internal bool AdvancePhysics(out bool changed)
+    {
+        changed = false;
+        if (IsDragging) return false;
+
+        if (!IsScrollable || !float.IsFinite(Offset) ||
+            !float.IsFinite(Velocity) || !float.IsFinite(OverscrollAmount))
+        {
+            changed = Offset != 0 || Velocity != 0 || OverscrollAmount != 0;
+            Offset = IsScrollable && float.IsFinite(Offset)
+                ? Math.Clamp(Offset, MinOffset, 0)
+                : 0;
+            StopMotion();
+            return false;
+        }
+
+        bool needsAnotherFrame = false;
+
+        if (OverscrollAmount != 0)
+        {
+            OverscrollAmount *= 0.7225f;
+            if (MathF.Abs(OverscrollAmount) < 0.5f)
+                OverscrollAmount = 0;
+            else
+                needsAnotherFrame = true;
+            changed = true;
+        }
+
+        if (MathF.Abs(Velocity) <= 0.3f)
+        {
+            if (Velocity != 0)
+            {
+                Velocity = 0;
+                changed = true;
+            }
+            return needsAnotherFrame;
+        }
+
+        float targetOffset = Offset + Velocity;
+        if (targetOffset >= 0)
+        {
+            Offset = 0;
+            Velocity = 0;
+        }
+        else if (targetOffset <= MinOffset)
+        {
+            Offset = MinOffset;
+            Velocity = 0;
+        }
+        else
+        {
+            Offset = targetOffset;
+            Velocity *= 0.985f;
+            if (MathF.Abs(Velocity) < 0.3f)
+                Velocity = 0;
+            else
+                needsAnotherFrame = true;
+        }
+
+        changed = true;
+        return needsAnotherFrame;
+    }
 
     /// <summary>
     /// Checks whether a given item index needs the visible window to shift.

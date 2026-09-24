@@ -1,3 +1,5 @@
+using XenoUI.Core.Components.Enums;
+
 namespace XenoUI.Core.Components.Primary;
 
 /// <summary>
@@ -22,6 +24,11 @@ public struct TextComponent
     /// Text foreground color in ARGB format.
     /// </summary>
     public uint TextColor;
+
+    /// <summary>
+    /// Horizontal placement inside the entity's content box. The default is Start.
+    /// </summary>
+    public TextAlignment Alignment;
 
     /// <summary>
     /// Index into FontTable. -1 = system default typeface.

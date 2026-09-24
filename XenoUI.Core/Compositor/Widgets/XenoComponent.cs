@@ -176,6 +176,20 @@ public readonly partial struct XenoComponent
         return this;
     }
 
+    /// <summary>
+    /// Centers children on both axes. Useful for button surfaces, icon boxes,
+    /// empty states, and other single-content containers.
+    /// </summary>
+    public XenoComponent CenterContent()
+    {
+        if (IsNone) return this;
+        ref var s = ref Compose.Engine.GetStyle(Id);
+        s.MainAxisAlignment = MainAxisAlignment.Center;
+        s.CrossAxisAlignment = CrossAxisAlignment.Center;
+        Compose.Engine.MarkDirty(Id, LayoutDirtyFlags.Arrange);
+        return this;
+    }
+
     // ─── Visual Modifiers (mutate VisualComponent slab in-place) ─────────
 
     /// <summary>Sets the background color in ARGB format (e.g. 0xFF2196F3).</summary>
@@ -217,6 +231,16 @@ public readonly partial struct XenoComponent
         ref var t = ref Compose.Engine.XenoUICacheMemory.Texts.Get(Id);
         t.FontSize = size;
         Compose.Engine.MarkDirty(Id, LayoutDirtyFlags.Measure | LayoutDirtyFlags.Arrange);
+        return this;
+    }
+
+    /// <summary>Sets horizontal text alignment inside this component's content box.</summary>
+    public XenoComponent TextAlign(TextAlignment alignment)
+    {
+        if (IsNone) return this;
+        ref var t = ref Compose.Engine.XenoUICacheMemory.Texts.Get(Id);
+        t.Alignment = alignment;
+        Compose.Engine.MarkDirty(Id, LayoutDirtyFlags.Visual);
         return this;
     }
 

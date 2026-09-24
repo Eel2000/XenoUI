@@ -1,16 +1,92 @@
 // Auto-generated Android entry point for XenoUI apps
 using Android.App;
 using Android.OS;
+using Android.Window;
+using System.Runtime.Versioning;
 
 namespace XenoUI.Android;
 
 [Activity(MainLauncher = true, Theme = "@android:style/Theme.NoTitleBar.Fullscreen")]
 public class MainActivity : Activity
 {
+    private Xeno.XenoView? _xenoView;
+    private IOnBackInvokedCallback? _backInvokedCallback;
+    private bool _backInvokedCallbackRegistered;
+
     protected override void OnCreate(Bundle? savedInstanceState)
     {
         base.OnCreate(savedInstanceState);
-        var xenoView = new Xeno.XenoView(this);
-        SetContentView(xenoView);
+        _xenoView = new Xeno.XenoView(this);
+        _xenoView.CanGoBackChanged += OnCanGoBackChanged;
+        SetContentView(_xenoView);
+
+        if (OperatingSystem.IsAndroidVersionAtLeast(33))
+        {
+            _backInvokedCallback = new XenoBackInvokedCallback(HandleXenoBack);
+            UpdateBackInvokedCallback(_xenoView.CanGoBack);
+        }
+    }
+
+#pragma warning disable CA1422 // Required fallback for Android 7-12; API 33+ uses OnBackInvokedDispatcher.
+    public override void OnBackPressed()
+    {
+        if (HandleXenoBack())
+            return;
+
+        base.OnBackPressed();
+    }
+#pragma warning restore CA1422
+
+    protected override void OnDestroy()
+    {
+        if (_xenoView != null)
+            _xenoView.CanGoBackChanged -= OnCanGoBackChanged;
+
+        if (OperatingSystem.IsAndroidVersionAtLeast(33))
+        {
+            if (_backInvokedCallbackRegistered && _backInvokedCallback != null)
+                OnBackInvokedDispatcher.UnregisterOnBackInvokedCallback(_backInvokedCallback);
+
+            _backInvokedCallbackRegistered = false;
+            _backInvokedCallback?.Dispose();
+            _backInvokedCallback = null;
+        }
+
+        base.OnDestroy();
+    }
+
+    private bool HandleXenoBack() => _xenoView?.HandleBackPressed() == true;
+
+    private void OnCanGoBackChanged(bool canGoBack)
+    {
+        if (OperatingSystem.IsAndroidVersionAtLeast(33))
+            UpdateBackInvokedCallback(canGoBack);
+    }
+
+    [SupportedOSPlatform("android33.0")]
+    private void UpdateBackInvokedCallback(bool canGoBack)
+    {
+        if (_backInvokedCallback == null || canGoBack == _backInvokedCallbackRegistered)
+            return;
+
+        if (canGoBack)
+        {
+            OnBackInvokedDispatcher.RegisterOnBackInvokedCallback(
+                IOnBackInvokedDispatcher.PriorityDefault,
+                _backInvokedCallback);
+        }
+        else
+        {
+            OnBackInvokedDispatcher.UnregisterOnBackInvokedCallback(_backInvokedCallback);
+        }
+
+        _backInvokedCallbackRegistered = canGoBack;
+    }
+
+    [SupportedOSPlatform("android33.0")]
+    private sealed class XenoBackInvokedCallback(Func<bool> handler)
+        : Java.Lang.Object, IOnBackInvokedCallback
+    {
+        public void OnBackInvoked() => handler();
     }
 }

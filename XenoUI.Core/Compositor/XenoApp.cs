@@ -23,6 +23,13 @@ public abstract class XenoApp
     /// <summary>The page currently being displayed.</summary>
     public XenoPage? ActivePage => _navStack.Count > 0 ? _navStack[^1] : null;
 
+    /// <summary>
+    /// Whether the application has a previous XenoUI page to return to.
+    /// Platform hosts use this to decide whether a native back action should
+    /// be consumed by XenoUI or delegated to the operating system.
+    /// </summary>
+    public bool CanGoBack => _navStack.Count > 1;
+
     // ── Lifecycle ───────────────────────────────────────────────
 
     /// <summary>
@@ -58,11 +65,21 @@ public abstract class XenoApp
     /// <summary>Pop the current page and return to the previous one. No-op on root.</summary>
     public void GoBack()
     {
-        if (_navStack.Count > 1)
-        {
-            _navStack.RemoveAt(_navStack.Count - 1);
-            Rebuild();
-        }
+        TryGoBack();
+    }
+
+    /// <summary>
+    /// Attempts to pop the current page. Returns <see langword="true"/> only
+    /// when XenoUI consumed the back action; the platform may perform its
+    /// default behavior when this returns <see langword="false"/>.
+    /// </summary>
+    public bool TryGoBack()
+    {
+        if (!CanGoBack) return false;
+
+        _navStack.RemoveAt(_navStack.Count - 1);
+        Rebuild();
+        return true;
     }
 
     // ── Core contract ───────────────────────────────────────────

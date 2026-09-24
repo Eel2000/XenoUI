@@ -26,6 +26,7 @@ public class SettingsPage : XenoPage
                     
                     ).Background(0xFF9C27B0)
                 .CornerRadius(26)
+                .CenterContent()
                 .Clickable(() => { _darkMode = !_darkMode; Rebuild(); })
                 .Margin(Spacing.Symmetric(horizontal:40)),
 

@@ -46,7 +46,8 @@ public class Button
     /// Produces the entity tree for this button. Returns a <see cref="XenoComponent"/>
     /// with default styling applied — chain modifiers to customize.
     ///
-    /// <para>Default styling: purple background, 8dp corners, 20/12dp padding, centered text.</para>
+    /// <para>Default styling: purple background, 8dp corners, 2dp elevation,
+    /// 20/12dp padding, and centered text.</para>
     ///
     /// <para>Internal structure (ZStack-based):</para>
     /// <code>
@@ -65,9 +66,9 @@ public class Button
             )
             .Background(0xFF6200EE)
             .CornerRadius(8)
+            .Elevation(2)
             .Padding(20, 12)
-            .MainAxis(MainAxisAlignment.Center)
-            .CrossAxis(CrossAxisAlignment.Center)
+            .CenterContent()
             .Clickable(_onTap);
     }
 }

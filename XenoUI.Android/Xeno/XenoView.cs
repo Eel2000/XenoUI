@@ -12,6 +12,16 @@ namespace XenoUI.Android.Xeno
         private readonly XenoEngine _engine;
         private readonly XenoApp _app;
 
+        /// <summary>
+        /// Raised when navigation changes whether XenoUI can consume a native
+        /// back action. Android 13+ uses this to register its callback only
+        /// while an internal destination is available.
+        /// </summary>
+        public event Action<bool>? CanGoBackChanged;
+
+        /// <summary>Whether the XenoUI navigation stack has a previous page.</summary>
+        public bool CanGoBack => _app.CanGoBack;
+
         public XenoView(Context context) : base(context)
         {
             _engine = new XenoEngine();
@@ -22,7 +32,11 @@ namespace XenoUI.Android.Xeno
             // Discover the developer's XenoApp subclass
             _app = XenoAppDiscovery.Find();
             _app.Engine = _engine;
-            _app.OnRebuildRequested = () => Invalidate();
+            _app.OnRebuildRequested = () =>
+            {
+                CanGoBackChanged?.Invoke(_app.CanGoBack);
+                Invalidate();
+            };
 
             // Initialize asset pipeline — loads images + fonts from embedded resources
             _engine.AssetLoader = new AssetLoader(_app.GetType().Assembly);
@@ -63,6 +77,13 @@ namespace XenoUI.Android.Xeno
             return true;
         }
 
+        /// <summary>
+        /// Handles a native platform back request. Returns true when the
+        /// XenoUI navigation stack consumed it; false lets the Activity apply
+        /// Android's normal back behavior (normally closing the root screen).
+        /// </summary>
+        public bool HandleBackPressed() => _app.TryGoBack();
+
         protected override void OnPaintSurface(SKPaintGLSurfaceEventArgs e)
         {
             base.OnPaintSurface(e);
@@ -81,6 +102,7 @@ namespace XenoUI.Android.Xeno
         {
             if (disposing)
             {
+                CanGoBackChanged = null;
                 _app.Detach();
                 _engine.Dispose();
             }
