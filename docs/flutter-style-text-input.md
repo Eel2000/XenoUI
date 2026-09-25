@@ -24,7 +24,10 @@ Rebuilds may replace all entity IDs without replacing an active editing session.
 ## Current checkpoint
 
 `TextEditController` and immutable `TextEditingValue` now model text, directed
-selection, provisional composition and basic undo/redo. `NativeTunnel` is a
+selection, provisional composition and bounded undo/redo. It supports both
+UTF-16-unit and Unicode-code-point deletion plus Android's relative caret
+placement. `TextInputCoordinator` owns the focused native session across tree
+rebuilds and rejects actions from a retired session. `NativeTunnel` is a
 typed, per-app capability registry with a text-input contract. Neither a
 paragraph layout backend nor a rendered editor or platform session is installed.
 The sample app therefore does not yet expose an editable field.
@@ -41,9 +44,10 @@ cursor-location contracts before it is registered in the host.
    selection geometry. The existing `SKFont.MeasureText`/`DrawText` path is not
    sufficient for editing. Evaluate a native SkParagraph bridge rather than
    inventing independent shaping and line-breaking rules.
-2. Extend the editing controller with bounded history, batch edits, deletion by
-   code point, input formatters and explicit external-update policy during
-   composition. Test Unicode graphemes and concurrency.
+2. Extend the editing controller with batch edits, input formatters and an
+   explicit external-update policy during composition. Bounded history and
+   code-point deletion are implemented; Unicode and concurrency coverage
+   remains incomplete.
 3. Implement `EditableText` rendering and hit-testing against the same
    paragraph snapshot. Add focus and stable identity before opening an IME.
 4. Implement the Android `InputConnection` and iOS `UITextInput` adapters as

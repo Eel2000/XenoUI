@@ -83,6 +83,51 @@ var tests = new (string Name, Action Run)[]
         Equal("acdf", controller.Value.Text);
         Equal(new TextSelection(1, 3), controller.Value.Selection);
     }),
+    ("Code-point deletion preserves supplementary characters and selection", () =>
+    {
+        var controller = new TextEditController("A😀B😀C");
+        controller.SetSelection(new TextSelection(3, 4));
+        controller.DeleteSurroundingCodePoints(1, 1);
+        Equal("ABC", controller.Value.Text);
+        Equal(new TextSelection(1, 2), controller.Value.Selection);
+        Equal(true, controller.Undo());
+        Equal("A😀B😀C", controller.Value.Text);
+    }),
+    ("Code-point deletion rejects a caret inside a surrogate pair", () =>
+    {
+        var controller = new TextEditController("A😀B");
+        controller.SetSelection(new TextSelection(2, 2));
+        long version = controller.Version;
+        controller.DeleteSurroundingCodePoints(1, 0);
+        Equal("A😀B", controller.Value.Text);
+        Equal(version, controller.Version);
+    }),
+    ("Relative IME caret placement follows Android convention", () =>
+    {
+        var controller = new TextEditController("abcd");
+        controller.SetSelection(new TextSelection(1, 3));
+        controller.CommitTextRelative("XY", 1);
+        Equal("aXYd", controller.Value.Text);
+        Equal(new TextSelection(3, 3), controller.Value.Selection);
+        controller.SetSelection(new TextSelection(1, 3));
+        controller.CommitTextRelative("Z", 0);
+        Equal("aZd", controller.Value.Text);
+        Equal(new TextSelection(1, 1), controller.Value.Selection);
+    }),
+    ("Undo history is bounded without discarding newest changes", () =>
+    {
+        var controller = new TextEditController(historyLimit: 2);
+        controller.CommitText("a", 1);
+        controller.CommitText("b", 2);
+        controller.CommitText("c", 3);
+        Equal(2, controller.UndoCount);
+        Equal(true, controller.Undo());
+        Equal("ab", controller.Value.Text);
+        Equal(true, controller.Undo());
+        Equal("a", controller.Value.Text);
+        Equal(false, controller.Undo());
+        Throws<ArgumentOutOfRangeException>(() => new TextEditController(historyLimit: 0));
+    }),
     ("Native tunnel resolves typed capabilities", () =>
     {
         var tunnel = new NativeTunnel();
@@ -91,6 +136,35 @@ var tests = new (string Name, Action Run)[]
         var capability = new FakeTextInputCapability();
         tunnel.Register<ITextInputCapability>(capability);
         Equal<ITextInputCapability>(capability, tunnel.Require<ITextInputCapability>());
+    }),
+    ("Text input session survives rebuild and rejects stale actions", () =>
+    {
+        var capability = new FakeTextInputCapability();
+        using var coordinator = new TextInputCoordinator(capability);
+        var first = new TextEditController();
+        var second = new TextEditController();
+        int firstActions = 0;
+        int refreshedActions = 0;
+        int secondActions = 0;
+        var configuration = new TextInputConfiguration(NativeKeyboardType.Text);
+
+        coordinator.Focus(first, configuration, _ => firstActions++);
+        var firstSession = capability.LastSession!;
+        coordinator.Focus(first, configuration, _ => refreshedActions++);
+        Equal(1, capability.OpenCount);
+        firstSession.Action(NativeInputAction.Done);
+        Equal(0, firstActions);
+        Equal(1, refreshedActions);
+
+        coordinator.Focus(second, configuration, _ => secondActions++);
+        Equal(true, firstSession.IsDisposed);
+        firstSession.Action(NativeInputAction.Done);
+        Equal(1, refreshedActions);
+        capability.LastSession!.Action(NativeInputAction.Done);
+        Equal(1, secondActions);
+        coordinator.Blur();
+        Equal<TextEditController?>(null, coordinator.FocusedController);
+        Equal(true, capability.LastSession.IsDisposed);
     }),
     ("Published root belongs to the current tree during rebuilds", () =>
     {
@@ -515,9 +589,26 @@ static void Throws<T>(Action action) where T : Exception
 
 sealed class FakeTextInputCapability : ITextInputCapability
 {
+    public int OpenCount { get; private set; }
+    public FakeTextInputSession? LastSession { get; private set; }
+
     public ITextInputSession Open(TextEditController controller,
-        TextInputConfiguration configuration, Action<NativeInputAction> onAction) =>
-        throw new NotImplementedException();
+        TextInputConfiguration configuration, Action<NativeInputAction> onAction)
+    {
+        OpenCount++;
+        return LastSession = new FakeTextInputSession(onAction);
+    }
+}
+
+sealed class FakeTextInputSession(Action<NativeInputAction> onAction) : ITextInputSession
+{
+    public bool IsDisposed { get; private set; }
+    public void Action(NativeInputAction action) => onAction(action);
+    public void UpdateCaretRect(NativeRect caretInWindow) { }
+    public void UpdateConfiguration(TextInputConfiguration configuration) { }
+    public void ShowKeyboard() { }
+    public void HideKeyboard() { }
+    public void Dispose() => IsDisposed = true;
 }
 
 sealed class NavigationTestApp : XenoApp

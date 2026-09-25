@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Text;
 
 namespace XenoUI.Core.Text;
 
@@ -11,15 +12,18 @@ public sealed class TextEditController
     private readonly object _sync = new();
     private readonly Stack<TextEditingValue> _undo = new();
     private readonly Stack<TextEditingValue> _redo = new();
+    private readonly int _historyLimit;
     private TextEditingValue _value;
     private TextEditingValue? _compositionBase;
     private long _version;
 
     public event EventHandler<TextEditingChangedEventArgs>? Changed;
 
-    public TextEditController(string initialText = "")
+    public TextEditController(string initialText = "", int historyLimit = 100)
     {
         ArgumentNullException.ThrowIfNull(initialText);
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(historyLimit);
+        _historyLimit = historyLimit;
         _value = new TextEditingValue(initialText,
             new TextSelection(initialText.Length, initialText.Length));
     }
@@ -32,6 +36,7 @@ public sealed class TextEditController
             (_compositionBase is { } before && before.Text != _value.Text); }
     }
     public bool CanRedo { get { lock (_sync) return _redo.Count > 0; } }
+    public int UndoCount { get { lock (_sync) return _undo.Count; } }
 
     /// <summary>Replaces the value supplied by the application or a platform adapter.</summary>
     public void SetValue(TextEditingValue value, TextEditOrigin origin = TextEditOrigin.Programmatic)
@@ -43,7 +48,7 @@ public sealed class TextEditController
             if (_value == value) return;
             if (_value.Text != value.Text)
             {
-                _undo.Push(_compositionBase ?? _value);
+                PushHistory(_undo, _compositionBase ?? _value);
                 _redo.Clear();
             }
             _compositionBase = null;
@@ -115,7 +120,7 @@ public sealed class TextEditController
             var result = new TextEditingValue(next, new TextSelection(caret, caret));
             if (before.Text != result.Text)
             {
-                _undo.Push(before);
+                PushHistory(_undo, before);
                 _redo.Clear();
             }
             _compositionBase = null;
@@ -132,7 +137,7 @@ public sealed class TextEditController
             if (_value.Composing == null) return;
             if (_compositionBase is { } before && before.Text != _value.Text)
             {
-                _undo.Push(before);
+                PushHistory(_undo, before);
                 _redo.Clear();
             }
             _compositionBase = null;
@@ -166,7 +171,7 @@ public sealed class TextEditController
                 new TextRange(start, end), ""), new TextSelection(start, start));
             if (before.Text != result.Text)
             {
-                _undo.Push(before);
+                PushHistory(_undo, before);
                 _redo.Clear();
             }
             _compositionBase = null;
@@ -196,10 +201,82 @@ public sealed class TextEditController
                 _value.Text.AsSpan(to));
             int start = from;
             int end = from + selection.End - selection.Start;
-            _undo.Push(_compositionBase ?? _value);
+            PushHistory(_undo, _compositionBase ?? _value);
             _redo.Clear();
             _compositionBase = null;
             change = Publish(new TextEditingValue(next, new TextSelection(start, end)),
+                TextEditOrigin.InputMethod);
+        }
+        Changed?.Invoke(this, change);
+    }
+
+    /// <summary>
+    /// Android's code-point deletion counts Unicode scalar values rather than
+    /// UTF-16 units, so a supplementary character is never split in half.
+    /// </summary>
+    public void DeleteSurroundingCodePoints(int beforeLength, int afterLength)
+    {
+        ArgumentOutOfRangeException.ThrowIfNegative(beforeLength);
+        ArgumentOutOfRangeException.ThrowIfNegative(afterLength);
+        TextEditingChangedEventArgs? change;
+        lock (_sync)
+        {
+            var selection = _value.Selection;
+            if (!IsCodePointBoundary(_value.Text, selection.Start) ||
+                !IsCodePointBoundary(_value.Text, selection.End)) return;
+            int from = selection.Start;
+            int to = selection.End;
+            for (int i = 0; i < beforeLength && from > 0; i++)
+            {
+                Rune.DecodeLastFromUtf16(_value.Text.AsSpan(0, from), out _, out int consumed);
+                from -= consumed;
+            }
+            for (int i = 0; i < afterLength && to < _value.Text.Length; i++)
+            {
+                Rune.DecodeFromUtf16(_value.Text.AsSpan(to), out _, out int consumed);
+                to += consumed;
+            }
+            if (from == selection.Start && to == selection.End) return;
+
+            string next = string.Concat(_value.Text.AsSpan(0, from),
+                _value.Text.AsSpan(selection.Start, selection.End - selection.Start),
+                _value.Text.AsSpan(to));
+            PushHistory(_undo, _compositionBase ?? _value);
+            _redo.Clear();
+            _compositionBase = null;
+            change = Publish(new TextEditingValue(next,
+                new TextSelection(from, from + selection.End - selection.Start)),
+                TextEditOrigin.InputMethod);
+        }
+        Changed?.Invoke(this, change);
+    }
+
+    /// <summary>
+    /// Commits text using Android InputConnection's relative caret convention.
+    /// Positive positions count from the inserted text's end; zero and negative
+    /// positions count from its start. The whole operation is atomic.
+    /// </summary>
+    public void CommitTextRelative(string text, int newCursorPosition)
+    {
+        ArgumentNullException.ThrowIfNull(text);
+        TextEditingChangedEventArgs change;
+        lock (_sync)
+        {
+            var before = _compositionBase ?? _value;
+            var target = _value.Composing ??
+                new TextRange(_value.Selection.Start, _value.Selection.End);
+            string next = ReplaceRange(_value.Text, target, text);
+            long rawCaret = newCursorPosition > 0
+                ? (long)target.Start + text.Length + newCursorPosition - 1
+                : (long)target.Start + newCursorPosition;
+            int caret = (int)Math.Clamp(rawCaret, 0, next.Length);
+            if (before.Text != next)
+            {
+                PushHistory(_undo, before);
+                _redo.Clear();
+            }
+            _compositionBase = null;
+            change = Publish(new TextEditingValue(next, new TextSelection(caret, caret)),
                 TextEditOrigin.InputMethod);
         }
         Changed?.Invoke(this, change);
@@ -240,7 +317,7 @@ public sealed class TextEditController
         {
             if (_compositionBase is { } before && before.Text != _value.Text)
             {
-                _redo.Push(new TextEditingValue(_value.Text, _value.Selection));
+                PushHistory(_redo, new TextEditingValue(_value.Text, _value.Selection));
                 _compositionBase = null;
                 change = Publish(new TextEditingValue(before.Text, before.Selection),
                     TextEditOrigin.UndoRedo);
@@ -261,7 +338,7 @@ public sealed class TextEditController
         lock (_sync)
         {
             if (source.Count == 0) return false;
-            destination.Push(new TextEditingValue(_value.Text, _value.Selection));
+            PushHistory(destination, new TextEditingValue(_value.Text, _value.Selection));
             var restored = source.Pop();
             _compositionBase = null;
             change = Publish(new TextEditingValue(restored.Text, restored.Selection), TextEditOrigin.UndoRedo);
@@ -276,6 +353,22 @@ public sealed class TextEditController
         return new TextEditingChangedEventArgs(value, origin, ++_version);
     }
 
+    private void PushHistory(Stack<TextEditingValue> stack, TextEditingValue value)
+    {
+        if (stack.Count == _historyLimit)
+        {
+            var newestFirst = stack.ToArray();
+            stack.Clear();
+            for (int i = newestFirst.Length - 2; i >= 0; i--)
+                stack.Push(newestFirst[i]);
+        }
+        stack.Push(value);
+    }
+
     private static string ReplaceRange(string source, TextRange range, string text) =>
         string.Concat(source.AsSpan(0, range.Start), text, source.AsSpan(range.End));
+
+    private static bool IsCodePointBoundary(string text, int index) =>
+        index == 0 || index == text.Length ||
+        !(char.IsHighSurrogate(text[index - 1]) && char.IsLowSurrogate(text[index]));
 }
