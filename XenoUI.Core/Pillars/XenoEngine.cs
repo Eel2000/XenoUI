@@ -10,6 +10,7 @@ public class XenoEngine : IDisposable
 {
     private bool _disposed;
     private readonly object _syncRoot = new();
+    private int _rootEntityId = -1;
     private readonly List<Action> _unsubscribe = new();
     private int _treeVersion;
 
@@ -80,6 +81,29 @@ public class XenoEngine : IDisposable
         {
             ObjectDisposedException.ThrowIf(_disposed, this);
             return action();
+        }
+    }
+
+    /// <summary>
+    /// Builds a complete replacement tree and publishes its root while holding
+    /// the same lock used by layout and rendering. A frame therefore observes
+    /// either the previous tree or the complete next tree, never a mixture.
+    /// </summary>
+    internal int ReplaceTree(Func<int> build)
+    {
+        ArgumentNullException.ThrowIfNull(build);
+        lock (_syncRoot)
+        {
+            ObjectDisposedException.ThrowIf(_disposed, this);
+            ResetCore();
+            Compose.Mount(this);
+
+            int nextRoot = build();
+            if ((uint)nextRoot >= (uint)XenoUICacheMemory.EntityCount)
+                throw new InvalidOperationException("The composition did not produce a valid root entity.");
+
+            _rootEntityId = nextRoot;
+            return nextRoot;
         }
     }
 
@@ -357,6 +381,19 @@ public class XenoEngine : IDisposable
     /// and visual rendering onto the physical glass.
     /// Skips layout passes when the tree is clean (incremental layout).
     /// </summary>
+    public void Refresh(SKCanvas canvas, float width, float height)
+    {
+        lock (_syncRoot)
+        {
+            if (_rootEntityId < 0) return;
+            RefreshCore(canvas, width, height, _rootEntityId);
+        }
+    }
+
+    /// <summary>
+    /// Renders an explicit root for low-level hosts and tests. Application hosts
+    /// should use the overload without a root ID so publication stays atomic.
+    /// </summary>
     public void Refresh(SKCanvas canvas, float width, float height, int rootPageEntityId)
     {
         lock (_syncRoot)
@@ -431,10 +468,19 @@ public class XenoEngine : IDisposable
     /// </summary>
     public void Reset()
     {
-        ObjectDisposedException.ThrowIf(_disposed, this);
-        HandlePointerCancel();
+        lock (_syncRoot)
+        {
+            ObjectDisposedException.ThrowIf(_disposed, this);
+            ResetCore();
+        }
+    }
+
+    private void ResetCore()
+    {
+        InputSystem.OnPointerCancel(XenoUICacheMemory, this);
         ReleaseSubscriptions();
         XenoUICacheMemory.Reset();
+        _rootEntityId = -1;
         _lastLogicalWidth = 0;
         _lastLogicalHeight = 0;
     }
@@ -469,6 +515,7 @@ public class XenoEngine : IDisposable
             if (_disposed) return;
             InputSystem.OnPointerCancel(XenoUICacheMemory, this);
             _disposed = true;
+            _rootEntityId = -1;
             ReleaseSubscriptions();
             Compose.Unmount(this);
             XenoUICacheMemory.Dispose();

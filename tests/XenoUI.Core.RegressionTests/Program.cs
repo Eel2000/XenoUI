@@ -9,6 +9,50 @@ using XenoUI.Core.Hooks;
 // Lightweight executable regression suite. Run using dotnet run, not dotnet test.
 var tests = new (string Name, Action Run)[]
 {
+    ("Published root belongs to the current tree during rebuilds", () =>
+    {
+        using var engine = new XenoEngine();
+        using var bitmap = new SkiaSharp.SKBitmap(100, 100);
+        using var canvas = new SkiaSharp.SKCanvas(bitmap);
+
+        int previousRoot = engine.ReplaceTree(() =>
+        {
+            var child = Compose.Box(20, 20);
+            return Compose.Column(child);
+        });
+        Equal(1, previousRoot);
+        engine.Refresh(canvas, 100, 100);
+
+        int currentRoot = engine.ReplaceTree(() => Compose.Box(100, 100));
+        Equal(0, currentRoot);
+        engine.Refresh(canvas, 100, 100);
+        Equal(1, engine.XenoUICacheMemory.EntityCount);
+    }),
+    ("Render cannot observe a tree before its root is published", () =>
+    {
+        using var engine = new XenoEngine();
+        using var bitmap = new SkiaSharp.SKBitmap(100, 100);
+        using var canvas = new SkiaSharp.SKCanvas(bitmap);
+        engine.ReplaceTree(() => Compose.Box(100, 100));
+
+        using var buildEntered = new ManualResetEventSlim();
+        using var finishBuild = new ManualResetEventSlim();
+        var replace = Task.Run(() => engine.ReplaceTree(() =>
+        {
+            Compose.Box(20, 20);
+            buildEntered.Set();
+            finishBuild.Wait();
+            return Compose.Box(100, 100);
+        }));
+
+        Equal(true, buildEntered.Wait(TimeSpan.FromSeconds(2)));
+        var render = Task.Run(() => engine.Refresh(canvas, 100, 100));
+        Equal(false, render.Wait(TimeSpan.FromMilliseconds(100)));
+
+        finishBuild.Set();
+        Equal(true, Task.WaitAll(new Task[] { replace, render }, TimeSpan.FromSeconds(2)));
+        Equal(1, replace.Result);
+    }),
     ("Render waits for an atomic tree mutation", () =>
     {
         using var engine = new XenoEngine();
@@ -151,6 +195,7 @@ var tests = new (string Name, Action Run)[]
         app.InitialBuild();
 
         Equal(typeof(NavigationRootPage), app.ActivePage?.GetType());
+        Equal(1, app.BodyCalls);
         Equal(false, app.CanGoBack);
         Equal(false, app.TryGoBack());
 
@@ -161,7 +206,7 @@ var tests = new (string Name, Action Run)[]
         Equal(typeof(NavigationRootPage), app.ActivePage?.GetType());
         Equal(false, app.CanGoBack);
         Equal(false, app.TryGoBack());
-        Equal(3, rebuilds);
+        Equal(2, rebuilds);
     }),
     ("CenterContent centers a child on both axes", () =>
     {
@@ -387,6 +432,14 @@ static void Throws<T>(Action action) where T : Exception
 
 sealed class NavigationTestApp : XenoApp
 {
+    public int BodyCalls { get; private set; }
+
+    public override XenoUI.Core.Compositor.Widgets.XenoComponent Body()
+    {
+        BodyCalls++;
+        return base.Body();
+    }
+
     public override void OnStart()
     {
         Page<NavigationRootPage>();

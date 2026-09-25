@@ -19,6 +19,7 @@ public abstract class XenoApp
     // ── Page registry + navigation stack ────────────────────────
     private readonly Dictionary<Type, XenoPage> _pages = new();
     private readonly List<XenoPage> _navStack = new();
+    private bool _isStarting;
 
     /// <summary>The page currently being displayed.</summary>
     public XenoPage? ActivePage => _navStack.Count > 0 ? _navStack[^1] : null;
@@ -59,7 +60,8 @@ public abstract class XenoApp
                 $"Page {typeof(TPage).Name} not registered. Call Page<{typeof(TPage).Name}>() in OnStart().");
 
         _navStack.Add(page);
-        Rebuild();
+        if (!_isStarting)
+            Rebuild();
     }
 
     /// <summary>Pop the current page and return to the previous one. No-op on root.</summary>
@@ -101,15 +103,7 @@ public abstract class XenoApp
     {
         if (Engine == null) return;
 
-        RootEntityId = Engine.SynchronizeTree(() =>
-        {
-            // 1. Reset ECS — clear all slabs in-place (buffers reused, zero realloc)
-            Engine.Reset();
-
-            // 2. Re-bind engine and rebuild the entity tree atomically relative to rendering
-            Compose.Mount(Engine);
-            return (int)Body();
-        });
+        RootEntityId = Engine.ReplaceTree(() => Body());
 
         // 3. Request platform redraw
         OnRebuildRequested?.Invoke();
@@ -121,12 +115,20 @@ public abstract class XenoApp
     /// </summary>
     internal int InitialBuild()
     {
-        OnStart();
-        RootEntityId = Engine!.SynchronizeTree(() =>
+        _isStarting = true;
+        try
         {
-            Compose.Mount(Engine);
-            return (int)Body();
-        });
+            OnStart();
+        }
+        finally
+        {
+            _isStarting = false;
+        }
+
+        if (ActivePage == null)
+            throw new InvalidOperationException("OnStart() must navigate to an initial page.");
+
+        RootEntityId = Engine!.ReplaceTree(() => Body());
         return RootEntityId;
     }
 

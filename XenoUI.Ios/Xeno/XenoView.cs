@@ -104,7 +104,7 @@ public class XenoView : UIViewController
         var canvas = e.Surface.Canvas;
         canvas.Clear(SKColors.White);
 
-        _engine.Refresh(canvas, physicalWidth, physicalHeight, _app.RootEntityId);
+        _engine.Refresh(canvas, physicalWidth, physicalHeight);
     }
 
     private void OnPaintSkglSurface(object? sender, SKPaintGLSurfaceEventArgs e)
@@ -115,7 +115,7 @@ public class XenoView : UIViewController
         var canvas = e.Surface.Canvas;
         canvas.Clear(SKColors.White);
 
-        _engine.Refresh(canvas, physicalWidth, physicalHeight, _app.RootEntityId);
+        _engine.Refresh(canvas, physicalWidth, physicalHeight);
 
         // Keep rendering if momentum scroll or bounce animation is active
         if (_engine.NeedsAnimationFrame)

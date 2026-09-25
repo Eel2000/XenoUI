@@ -91,7 +91,7 @@ namespace XenoUI.Android.Xeno
             var canvas = e.Surface.Canvas;
             canvas.Clear(SKColors.White);
 
-            _engine.Refresh(canvas, e.Info.Width, e.Info.Height, _app.RootEntityId);
+            _engine.Refresh(canvas, e.Info.Width, e.Info.Height);
 
             // Keep rendering if momentum scroll or bounce animation is active
             if (_engine.NeedsAnimationFrame)
