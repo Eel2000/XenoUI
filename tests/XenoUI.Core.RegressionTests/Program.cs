@@ -5,10 +5,93 @@ using XenoUI.Core.Memory;
 using XenoUI.Core.Pillars;
 using XenoUI.Core.Compositor;
 using XenoUI.Core.Hooks;
+using XenoUI.Core.Text;
+using XenoUI.Core.NativeTunnel;
 
 // Lightweight executable regression suite. Run using dotnet run, not dotnet test.
 var tests = new (string Name, Action Run)[]
 {
+    ("Text editing preserves selection direction and composition", () =>
+    {
+        var controller = new TextEditController("bonjour");
+        controller.SetSelection(new TextSelection(7, 3));
+        Equal(3, controller.Value.Selection.Start);
+        Equal(7, controller.Value.Selection.End);
+        controller.SetComposingText("soir", 7);
+        Equal("bonsoir", controller.Value.Text);
+        Equal(new TextRange(3, 7), controller.Value.Composing);
+        controller.CommitText("soirée", 9);
+        Equal("bonsoirée", controller.Value.Text);
+        Equal<TextRange?>(null, controller.Value.Composing);
+        Equal(true, controller.Undo());
+        Equal("bonjour", controller.Value.Text);
+        Equal(true, controller.Redo());
+        Equal("bonsoirée", controller.Value.Text);
+    }),
+    ("Editing snapshots reject invalid UTF-16 offsets", () =>
+    {
+        Throws<ArgumentOutOfRangeException>(() =>
+            new TextEditingValue("abc", new TextSelection(0, 4)));
+        Throws<ArgumentOutOfRangeException>(() =>
+            new TextEditingValue("abc", new TextSelection(0, 0), new TextRange(0, 4)));
+    }),
+    ("Backspace deletes an emoji as one text element", () =>
+    {
+        var controller = new TextEditController("A😀B");
+        controller.SetSelection(new TextSelection(3, 3));
+        controller.DeleteBackward();
+        Equal("AB", controller.Value.Text);
+        Equal(new TextSelection(1, 1), controller.Value.Selection);
+    }),
+    ("Composing updates form one undo transaction", () =>
+    {
+        var controller = new TextEditController();
+        controller.SetComposingText("n", 1);
+        controller.SetComposingText("ni", 2);
+        controller.SetComposingText("你", 1);
+        controller.FinishComposition();
+        Equal("你", controller.Value.Text);
+        Equal(true, controller.Undo());
+        Equal("", controller.Value.Text);
+        Equal(true, controller.Redo());
+        Equal("你", controller.Value.Text);
+    }),
+    ("Undo can cancel provisional composition", () =>
+    {
+        var controller = new TextEditController("abc");
+        controller.SetComposingText("é", 4);
+        Equal(true, controller.Undo());
+        Equal("abc", controller.Value.Text);
+        Equal<TextRange?>(null, controller.Value.Composing);
+        Equal(true, controller.Redo());
+        Equal("abcé", controller.Value.Text);
+    }),
+    ("Invalid composition update leaves state and version unchanged", () =>
+    {
+        var controller = new TextEditController("abc");
+        long version = controller.Version;
+        Throws<ArgumentOutOfRangeException>(() => controller.SetComposingText("d", 99));
+        Equal("abc", controller.Value.Text);
+        Equal<TextRange?>(null, controller.Value.Composing);
+        Equal(version, controller.Version);
+    }),
+    ("Delete surrounding text keeps selected content", () =>
+    {
+        var controller = new TextEditController("abcdef");
+        controller.SetSelection(new TextSelection(2, 4));
+        controller.DeleteSurroundingText(1, 1);
+        Equal("acdf", controller.Value.Text);
+        Equal(new TextSelection(1, 3), controller.Value.Selection);
+    }),
+    ("Native tunnel resolves typed capabilities", () =>
+    {
+        var tunnel = new NativeTunnel();
+        Equal<ITextInputCapability?>(null, tunnel.Get<ITextInputCapability>());
+        Throws<NotSupportedException>(() => tunnel.Require<ITextInputCapability>());
+        var capability = new FakeTextInputCapability();
+        tunnel.Register<ITextInputCapability>(capability);
+        Equal<ITextInputCapability>(capability, tunnel.Require<ITextInputCapability>());
+    }),
     ("Published root belongs to the current tree during rebuilds", () =>
     {
         using var engine = new XenoEngine();
@@ -428,6 +511,13 @@ static void Throws<T>(Action action) where T : Exception
     try { action(); }
     catch (T) { return; }
     throw new InvalidOperationException($"Expected {typeof(T).Name}.");
+}
+
+sealed class FakeTextInputCapability : ITextInputCapability
+{
+    public ITextInputSession Open(TextEditController controller,
+        TextInputConfiguration configuration, Action<NativeInputAction> onAction) =>
+        throw new NotImplementedException();
 }
 
 sealed class NavigationTestApp : XenoApp

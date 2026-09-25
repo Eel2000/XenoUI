@@ -11,6 +11,9 @@ namespace XenoUI.Core.Compositor;
 /// </summary>
 public abstract class XenoApp
 {
+    /// <summary>Typed native services registered by the current platform host.</summary>
+    public XenoUI.Core.NativeTunnel.NativeTunnel Native { get; } = new();
+
     // ── Engine lifecycle (set by platform XenoView) ─────────────
     internal XenoEngine? Engine { get; set; }
     internal int RootEntityId { get; set; } = -1;
