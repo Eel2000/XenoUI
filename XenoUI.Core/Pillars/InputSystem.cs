@@ -2,6 +2,8 @@ using XenoUI.Core.Components.Enums;
 using XenoUI.Core.Components.Primary;
 using XenoUI.Core.Compositor;
 using XenoUI.Core.Doddb;
+using XenoUI.Core.Text;
+using System.Diagnostics;
 
 namespace XenoUI.Core.Pillars;
 
@@ -16,14 +18,26 @@ namespace XenoUI.Core.Pillars;
 /// </summary>
 public class InputSystem
 {
+    public float LastTapX { get; private set; }
+    public float LastTapY { get; private set; }
     private int _pressedEntityId = -1;
 
     // ── Scroll tracking ────────────────────────────────────────
     private int _scrollingEntityId = -1;
+    private int _selectionEntityId = -1;
+    private int _textScrollingEntityId = -1;
+    private bool _selectingText;
+    private int _selectionAnchor;
+    private TextEditingCommand? _pendingTextCommand;
+    private TextEditController? _lastTappedEditor;
+    private long _lastTapTimestamp;
+    private float _lastTapX;
+    private float _lastTapY;
     private float _pointerDownX;
     private float _pointerDownY;
     private float _lastPointerX;
     private float _lastPointerY;
+    private long _pointerDownTimestamp;
     private bool _dragStarted; // true once finger has moved past slop threshold
     private const float SlopThreshold = 8f; // dp — finger must move this far to count as drag
 
@@ -39,8 +53,39 @@ public class InputSystem
         _pointerDownY = logicalY;
         _lastPointerX = logicalX;
         _lastPointerY = logicalY;
+        _pointerDownTimestamp = Stopwatch.GetTimestamp();
         _dragStarted = false;
         _scrollingEntityId = -1;
+        _selectionEntityId = -1;
+        _textScrollingEntityId = -1;
+        _selectingText = false;
+        _pendingTextCommand = null;
+
+        if (engine.TryHitTextSelectionToolbar(logicalX, logicalY, out var command))
+        {
+            _pendingTextCommand = command;
+            return;
+        }
+
+        if (engine.TryBeginSelectionHandleDrag(logicalX, logicalY,
+                out int handleEntityId, out int fixedOffset))
+        {
+            _selectionEntityId = handleEntityId;
+            _selectionAnchor = fixedOffset;
+            _selectingText = true;
+            _dragStarted = true;
+            return;
+        }
+
+        for (int i = cache.EntityCount - 1; i >= 0; i--)
+        {
+            if (cache.TextEditors.TryGetValue(i, out var editor) && editor.IsFocused &&
+                HitTestEntity(logicalX, logicalY, i, cache))
+            {
+                _selectionEntityId = i;
+                break;
+            }
+        }
 
         // 1. Find the deepest scrollable container under the touch point
         _scrollingEntityId = FindScrollableAt(logicalX, logicalY, cache);
@@ -88,6 +133,21 @@ public class InputSystem
         float dx = logicalX - _pointerDownX;
         float dy = logicalY - _pointerDownY;
 
+        if (_selectingText)
+        {
+            engine.UpdateTextSelection(_selectionEntityId,
+                _selectionAnchor, logicalX, logicalY);
+            return;
+        }
+
+        if (_textScrollingEntityId >= 0)
+        {
+            engine.ScrollTextEditor(_textScrollingEntityId, logicalY - _lastPointerY);
+            _lastPointerX = logicalX;
+            _lastPointerY = logicalY;
+            return;
+        }
+
         // Check if we've exceeded the slop threshold
         if (!_dragStarted)
         {
@@ -97,6 +157,53 @@ public class InputSystem
                 _lastPointerX = logicalX;
                 _lastPointerY = logicalY;
                 return; // too small to be a drag
+            }
+
+            if (_selectionEntityId >= 0 && MathF.Abs(dx) > MathF.Abs(dy) * 1.2f)
+            {
+                _dragStarted = true;
+                _selectingText = true;
+                _selectionAnchor = engine.GetTextPositionAt(_selectionEntityId,
+                    _pointerDownX, _pointerDownY);
+                if (_scrollingEntityId >= 0 && cache.ScrollTable.Get(_scrollingEntityId) is { } s)
+                {
+                    s.IsDragging = false;
+                    s.StopMotion();
+                    _scrollingEntityId = -1;
+                }
+                if (_pressedEntityId >= 0)
+                {
+                    ref var pressed = ref cache.Interactions.Get(_pressedEntityId);
+                    pressed.State = InteractionState.Idle;
+                    engine.MarkDirty(_pressedEntityId, LayoutDirtyFlags.Visual);
+                    _pressedEntityId = -1;
+                }
+                engine.UpdateTextSelection(_selectionEntityId,
+                    _selectionAnchor, logicalX, logicalY);
+                return;
+            }
+
+            if (_selectionEntityId >= 0 && MathF.Abs(dy) > MathF.Abs(dx) &&
+                engine.CanScrollTextEditor(_selectionEntityId))
+            {
+                _dragStarted = true;
+                _textScrollingEntityId = _selectionEntityId;
+                if (_scrollingEntityId >= 0 && cache.ScrollTable.Get(_scrollingEntityId) is { } parent)
+                {
+                    parent.IsDragging = false;
+                    parent.StopMotion();
+                    _scrollingEntityId = -1;
+                }
+                if (_pressedEntityId >= 0)
+                {
+                    ref var pressed = ref cache.Interactions.Get(_pressedEntityId);
+                    pressed.State = InteractionState.Idle;
+                    engine.MarkDirty(_pressedEntityId, LayoutDirtyFlags.Visual);
+                    _pressedEntityId = -1;
+                }
+                _lastPointerX = logicalX;
+                _lastPointerY = logicalY;
+                return;
             }
 
             // Drag started — cancel any pending tap
@@ -215,6 +322,18 @@ public class InputSystem
     public void OnPointerUp(float logicalX, float logicalY,
         XenoUICacheMemory cache, XenoEngine engine)
     {
+        if (_pendingTextCommand is { } pendingCommand)
+        {
+            if (engine.TryHitTextSelectionToolbar(logicalX, logicalY, out var releasedCommand) &&
+                releasedCommand == pendingCommand)
+                engine.ExecuteTextEditingCommand(pendingCommand);
+            _pendingTextCommand = null;
+            return;
+        }
+
+        if (_selectingText)
+            engine.UpdateTextSelection(_selectionEntityId,
+                _selectionAnchor, logicalX, logicalY);
         // End scrolling
         if (_scrollingEntityId >= 0)
         {
@@ -260,8 +379,37 @@ public class InputSystem
                 // Fire callback if pointer is still inside bounds
                 if (HitTestEntity(logicalX, logicalY, _pressedEntityId, cache))
                 {
+                    int tappedId = _pressedEntityId;
+                    cache.TextEditors.TryGetValue(tappedId, out var tappedEditor);
+                    LastTapX = logicalX;
+                    LastTapY = logicalY;
                     var callback = cache.Callbacks.Get(interaction.TapCallbackId);
                     callback?.Invoke();
+                    if (tappedEditor != null)
+                    {
+                        long now = Stopwatch.GetTimestamp();
+                        bool longPress = Stopwatch.GetElapsedTime(
+                            _pointerDownTimestamp, now) >= TimeSpan.FromMilliseconds(500);
+                        bool doubleTap = !longPress && ReferenceEquals(_lastTappedEditor,
+                                tappedEditor.Controller) &&
+                            Stopwatch.GetElapsedTime(_lastTapTimestamp, now) <
+                                TimeSpan.FromMilliseconds(450) &&
+                            Math.Abs(logicalX - _lastTapX) <= 24 &&
+                            Math.Abs(logicalY - _lastTapY) <= 24;
+                        if (longPress || doubleTap)
+                        {
+                            engine.SelectTextWordAt(tappedId, logicalX, logicalY);
+                            _lastTappedEditor = null;
+                        }
+                        else
+                        {
+                            _lastTappedEditor = tappedEditor.Controller;
+                            _lastTapTimestamp = now;
+                            _lastTapX = logicalX;
+                            _lastTapY = logicalY;
+                        }
+                    }
+                    else _lastTappedEditor = null;
                 }
             }
 
@@ -269,6 +417,10 @@ public class InputSystem
         }
 
         _dragStarted = false;
+        _selectionEntityId = -1;
+        _textScrollingEntityId = -1;
+        _selectingText = false;
+        _pendingTextCommand = null;
     }
 
     /// <summary>
@@ -298,6 +450,10 @@ public class InputSystem
         _pressedEntityId = -1;
         _scrollingEntityId = -1;
         _dragStarted = false;
+        _selectionEntityId = -1;
+        _textScrollingEntityId = -1;
+        _selectingText = false;
+        _pendingTextCommand = null;
     }
 
     // ═══════════════════════════════════════════════════════════════
@@ -358,7 +514,7 @@ public class InputSystem
         return true;
     }
 
-    private static void GetPaintedBounds(int entityId, XenoUICacheMemory cache,
+    internal static void GetPaintedBounds(int entityId, XenoUICacheMemory cache,
         out float left, out float top, out float right, out float bottom)
     {
         ref var transform = ref cache.Transforms.Get(entityId);

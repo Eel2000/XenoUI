@@ -2,11 +2,13 @@
 using Android.App;
 using Android.OS;
 using Android.Window;
+using Android.Views;
 using System.Runtime.Versioning;
 
 namespace XenoUI.Android;
 
-[Activity(MainLauncher = true, Theme = "@android:style/Theme.NoTitleBar.Fullscreen")]
+[Activity(MainLauncher = true, Theme = "@android:style/Theme.NoTitleBar",
+    WindowSoftInputMode = SoftInput.AdjustResize)]
 public class MainActivity : Activity
 {
     private Xeno.XenoView? _xenoView;

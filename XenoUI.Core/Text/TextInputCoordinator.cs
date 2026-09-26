@@ -56,10 +56,10 @@ public sealed class TextInputCoordinator : IDisposable
         }
     }
 
-    public void UpdateCaretRect(NativeRect rect)
+    public void UpdateGeometry(NativeTextInputGeometry geometry)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
-        _session?.UpdateCaretRect(rect);
+        _session?.UpdateGeometry(geometry);
     }
 
     public void Blur()

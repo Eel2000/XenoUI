@@ -76,6 +76,12 @@ public class HomePage : XenoPage
                     .Padding(20, 16)
                     .Margin(Spacing.Only(top: 4)),
 
+                Button("Try text input", () => Navigate<TextInputPage>(), 16)
+                    .Background(0xFF2563EB)
+                    .CornerRadius(16)
+                    .Elevation(4)
+                    .Padding(20, 16),
+
                 Button("Open preferences", () => Navigate<SettingsPage>(), 15, Purple)
                     .Background(VioletSoft)
                     .CornerRadius(16)

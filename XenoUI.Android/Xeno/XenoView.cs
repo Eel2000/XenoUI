@@ -4,6 +4,8 @@ using SkiaSharp;
 using SkiaSharp.Views.Android;
 using XenoUI.Core.Compositor;
 using XenoUI.Core.Pillars;
+using XenoUI.Core.NativeTunnel;
+using XenoUI.Core.Text;
 
 namespace XenoUI.Android.Xeno
 {
@@ -11,6 +13,7 @@ namespace XenoUI.Android.Xeno
     {
         private readonly XenoEngine _engine;
         private readonly XenoApp _app;
+        private readonly TextInputCoordinator _textInput;
 
         /// <summary>
         /// Raised when navigation changes whether XenoUI can consume a native
@@ -32,6 +35,13 @@ namespace XenoUI.Android.Xeno
             // Discover the developer's XenoApp subclass
             _app = XenoAppDiscovery.Find();
             _app.Engine = _engine;
+            _app.Native.Register<ITextInputCapability>(new AndroidTextInputCapability(this));
+            _app.Native.Register<IClipboardCapability>(new AndroidClipboardCapability(context));
+            _textInput = new TextInputCoordinator(_app.Native.Require<ITextInputCapability>());
+            _engine.TextInputRequested += OnTextInputRequested;
+            _engine.TextInputDismissed += OnTextInputDismissed;
+            _engine.TextEditingCommandRequested += OnTextEditingCommandRequested;
+            _engine.RedrawRequested += OnRedrawRequested;
             _app.OnRebuildRequested = () =>
             {
                 CanGoBackChanged?.Invoke(_app.CanGoBack);
@@ -77,6 +87,48 @@ namespace XenoUI.Android.Xeno
             return true;
         }
 
+        public override WindowInsets? OnApplyWindowInsets(WindowInsets? insets)
+        {
+            var applied = base.OnApplyWindowInsets(insets);
+            if (insets != null && OperatingSystem.IsAndroidVersionAtLeast(30))
+            {
+                float density = _engine.ScreenDensity;
+                int imeBottom = insets.GetInsets(WindowInsets.Type.Ime()).Bottom;
+                _engine.SetViewportBottomInset(imeBottom / Math.Max(density, 1f));
+                Invalidate();
+            }
+            return applied;
+        }
+
+        private void OnTextInputRequested(TextEditController controller,
+            TextInputConfiguration configuration) =>
+            _textInput.Focus(controller, configuration, _engine.HandleTextInputAction);
+
+        private void OnTextInputDismissed() => _textInput.Blur();
+
+        private void OnTextEditingCommandRequested(TextEditingCommand command,
+            TextEditController controller)
+        {
+            var clipboard = _app.Native.Require<IClipboardCapability>();
+            var value = controller.Value;
+            string selected = value.Text[value.Selection.Start..value.Selection.End];
+            switch (command)
+            {
+                case TextEditingCommand.Copy when selected.Length > 0:
+                    clipboard.SetText(selected);
+                    break;
+                case TextEditingCommand.Cut when selected.Length > 0:
+                    clipboard.SetText(selected);
+                    controller.ReplaceSelection("");
+                    break;
+                case TextEditingCommand.Paste when clipboard.GetText() is { Length: > 0 } text:
+                    controller.ReplaceSelection(text);
+                    break;
+            }
+        }
+
+        private void OnRedrawRequested() => PostInvalidate();
+
         /// <summary>
         /// Handles a native platform back request. Returns true when the
         /// XenoUI navigation stack consumed it; false lets the Activity apply
@@ -93,6 +145,9 @@ namespace XenoUI.Android.Xeno
 
             _engine.Refresh(canvas, e.Info.Width, e.Info.Height);
 
+            if (_engine.GetActiveTextInputGeometry() is { } geometry)
+                Post(() => _textInput.UpdateGeometry(geometry));
+
             // Keep rendering if momentum scroll or bounce animation is active
             if (_engine.NeedsAnimationFrame)
                 Invalidate();
@@ -102,6 +157,11 @@ namespace XenoUI.Android.Xeno
         {
             if (disposing)
             {
+                _engine.TextInputRequested -= OnTextInputRequested;
+                _engine.TextInputDismissed -= OnTextInputDismissed;
+                _engine.TextEditingCommandRequested -= OnTextEditingCommandRequested;
+                _engine.RedrawRequested -= OnRedrawRequested;
+                _textInput.Dispose();
                 CanGoBackChanged = null;
                 _app.Detach();
                 _engine.Dispose();

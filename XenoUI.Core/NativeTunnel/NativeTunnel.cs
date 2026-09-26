@@ -28,14 +28,32 @@ public sealed class NativeTunnel
 
 public enum NativeKeyboardType { Text, Email, Number, Phone, Password, Multiline }
 public enum NativeInputAction { None, Done, Next, Search, Send, Go }
+public enum NativeAutofillHint
+{
+    None,
+    Name,
+    Email,
+    Username,
+    Password,
+    NewPassword,
+    Telephone,
+    OneTimeCode
+}
 
 public readonly record struct TextInputConfiguration(
     NativeKeyboardType KeyboardType,
     NativeInputAction Action = NativeInputAction.Done,
     bool AutoCorrect = true,
-    bool Secure = false);
+    bool Secure = false,
+    NativeAutofillHint AutofillHint = NativeAutofillHint.None,
+    string? AccessibilityLabel = null);
 
+/// <summary>
+/// Host-view logical coordinates: dp on Android, points on iOS. Adapters
+/// convert to the platform units expected by their text services.
+/// </summary>
 public readonly record struct NativeRect(float X, float Y, float Width, float Height);
+public readonly record struct NativeTextInputGeometry(NativeRect Editor, NativeRect Caret);
 
 /// <summary>
 /// Low-latency native input capability. The OS supplies input and composition;
@@ -49,8 +67,16 @@ public interface ITextInputCapability : INativeCapability
 
 public interface ITextInputSession : IDisposable
 {
-    void UpdateCaretRect(NativeRect caretInWindow);
+    void UpdateGeometry(NativeTextInputGeometry geometry);
     void UpdateConfiguration(TextInputConfiguration configuration);
     void ShowKeyboard();
     void HideKeyboard();
+}
+
+/// <summary>Platform clipboard exposed without leaking Android or UIKit types.</summary>
+public interface IClipboardCapability : INativeCapability
+{
+    bool HasText { get; }
+    string? GetText();
+    void SetText(string text);
 }

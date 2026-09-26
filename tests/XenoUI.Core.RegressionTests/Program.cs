@@ -11,6 +11,471 @@ using XenoUI.Core.NativeTunnel;
 // Lightweight executable regression suite. Run using dotnet run, not dotnet test.
 var tests = new (string Name, Action Run)[]
 {
+    ("Paragraph shares shaping geometry with paint and hit testing", () =>
+    {
+        var paragraph = new TextParagraph("A😀B hello world", 18, 100, 0xFF111827);
+        Equal(true, paragraph.LineCount >= 1);
+        var caret = paragraph.GetCaretRect(3);
+        Equal(true, caret.Height > 0);
+        Equal(3, paragraph.HitTest(caret.Left, (caret.Top + caret.Bottom) / 2));
+        using var bitmap = new SkiaSharp.SKBitmap(160, 80);
+        using var canvas = new SkiaSharp.SKCanvas(bitmap);
+        paragraph.Paint(canvas, 0, 0, new TextSelection(1, 3));
+        var masked = new TextParagraph("A😀B", 18, 100, 0xFF111827,
+            obscureText: true);
+        Equal(true, masked.GetCaretRect(3).Left > masked.GetCaretRect(0).Left);
+    }),
+    ("Selection changes painted pixels in the shaped paragraph", () =>
+    {
+        var paragraph = new TextParagraph("selection", 22, 180, 0xFF111827);
+        using var normal = new SkiaSharp.SKBitmap(200, 70);
+        using var selected = new SkiaSharp.SKBitmap(200, 70);
+        normal.Erase(SkiaSharp.SKColors.White);
+        selected.Erase(SkiaSharp.SKColors.White);
+        using (var canvas = new SkiaSharp.SKCanvas(normal))
+            paragraph.Paint(canvas, 0, 0, new TextSelection(0, 0));
+        using (var canvas = new SkiaSharp.SKCanvas(selected))
+            paragraph.Paint(canvas, 0, 0, new TextSelection(1, 6));
+        bool changed = false;
+        for (int y = 0; y < selected.Height && !changed; y++)
+            for (int x = 0; x < selected.Width; x++)
+                if (normal.GetPixel(x, y) != selected.GetPixel(x, y))
+                {
+                    changed = true;
+                    break;
+                }
+        Equal(true, changed);
+    }),
+    ("IME composition has underline segments across wrapped lines", () =>
+    {
+        const string text = "Composition spans several words and wraps to the next line";
+        var paragraph = new TextParagraph(text, 18, 95, 0xFF111827);
+        Equal(true, paragraph.LineCount > 1);
+        var segments = paragraph.GetRangeUnderlines(new TextRange(0, text.Length));
+        Equal(true, segments.Count > 1);
+        Equal(true, segments.All(rect => rect.Width > 0 && rect.Height > 0));
+        Equal(true, segments.Zip(segments.Skip(1), (a, b) => b.Top > a.Top).All(x => x));
+    }),
+    ("Bidi composition can produce disjoint visual spans on one line", () =>
+    {
+        const string text = "alpha אבגדה omega مرحبا end";
+        var paragraph = new TextParagraph(text, 20, 500, 0xFF111827);
+        bool foundDisjointSameLine = false;
+        for (int start = 0; start < text.Length && !foundDisjointSameLine; start++)
+        {
+            for (int end = start + 1; end <= text.Length; end++)
+            {
+                var spans = paragraph.GetRangeUnderlines(new TextRange(start, end));
+                if (spans.Count > 1 && spans.GroupBy(span => span.Top)
+                    .Any(group => group.Count() > 1))
+                {
+                    foundDisjointSameLine = true;
+                    break;
+                }
+            }
+        }
+        Equal(true, foundDisjointSameLine);
+    }),
+    ("Paragraph word boundaries use UTF-16 offsets", () =>
+    {
+        const string text = "hello world 😀";
+        var paragraph = new TextParagraph(text, 18, 280, 0xFF111827);
+        var word = paragraph.GetWordRange(8);
+        Equal("world", text.Substring(word.Start, word.Length));
+        var emoji = paragraph.GetWordRange(text.Length);
+        Equal(true, emoji.Start >= 0 && emoji.End <= text.Length);
+    }),
+    ("Editable field paints and retains controller after rebuild", () =>
+    {
+        using var engine = new XenoEngine();
+        var controller = new TextEditController("hello");
+        int requests = 0;
+        engine.TextInputRequested += (active, _) =>
+        {
+            Equal(controller, active);
+            requests++;
+        };
+        using var bitmap = new SkiaSharp.SKBitmap(300, 100);
+        using var canvas = new SkiaSharp.SKCanvas(bitmap);
+        engine.ReplaceTree(() => Compose.TextField(controller, "placeholder").Size(280, 55));
+        engine.Refresh(canvas, 300, 100);
+        engine.HandlePointerDown(30, 20);
+        engine.HandlePointerUp(30, 20);
+        Equal(1, requests);
+        Equal(true, engine.GetActiveCaretRect() is not null);
+        engine.HandlePointerDown(30, 20);
+        engine.HandlePointerMove(110, 20);
+        engine.HandlePointerUp(110, 20);
+        Equal(true, !controller.Value.Selection.IsCollapsed);
+        engine.ReplaceTree(() => Compose.TextField(controller, "placeholder").Size(280, 55));
+        engine.Refresh(canvas, 300, 100);
+        Equal(true, engine.GetActiveCaretRect() is not null);
+        controller.CommitText("!", controller.Value.Selection.Start + 1);
+        engine.Refresh(canvas, 300, 100);
+        Equal(true, controller.Value.Text.Contains('!'));
+    }),
+    ("Editor layout pairs a paragraph with one atomic editing snapshot", () =>
+    {
+        var controller = new TextEditController("a");
+        var paragraphEngine = new MutatingParagraphEngine(controller);
+        var node = new EditableTextNode(controller,
+            new TextInputConfiguration(NativeKeyboardType.Text), "", 16,
+            0xFF111827, false, paragraphEngine: paragraphEngine)
+        {
+            IsFocused = true
+        };
+        var layout = node.CaptureLayoutViewport(200, 50);
+        Equal("a", layout.Value.Text);
+        Equal(1, layout.Value.Selection.Extent);
+        Equal(true, layout.Paragraph.GetCaretRect(
+            layout.Value.Selection.Extent).Height > 0);
+        Equal("a much longer replacement", controller.Value.Text);
+    }),
+    ("Text input derives accessibility label and exposes painted geometry", () =>
+    {
+        using var engine = new XenoEngine();
+        var controller = new TextEditController("Ada");
+        using var bitmap = new SkiaSharp.SKBitmap(320, 100);
+        using var canvas = new SkiaSharp.SKCanvas(bitmap);
+        int field = engine.ReplaceTree(() => Compose.TextField(controller,
+            "Full name", new TextInputConfiguration(NativeKeyboardType.Text,
+                AutofillHint: NativeAutofillHint.Name)).Size(280, 55));
+        engine.Refresh(canvas, 320, 100);
+        Equal("Full name", engine.XenoUICacheMemory.TextEditors[field]
+            .Configuration.AccessibilityLabel);
+        Equal(NativeAutofillHint.Name, engine.XenoUICacheMemory.TextEditors[field]
+            .Configuration.AutofillHint);
+        engine.HandlePointerDown(25, 25);
+        engine.HandlePointerUp(25, 25);
+        var geometry = engine.GetActiveTextInputGeometry();
+        Equal(true, geometry is not null);
+        ref var transform = ref engine.XenoUICacheMemory.Transforms.Get(field);
+        Equal(transform.Width, geometry!.Value.Editor.Width);
+        Equal(transform.Height, geometry.Value.Editor.Height);
+        Equal(true, geometry.Value.Editor.Width > 0);
+        Equal(true, geometry.Value.Editor.Height > 0);
+        Equal(true, geometry.Value.Caret.Height > 0);
+    }),
+    ("Native keyboard actions dispatch and Next advances focus", () =>
+    {
+        using var engine = new XenoEngine();
+        var firstController = new TextEditController("first");
+        var secondController = new TextEditController("second");
+        var actions = new List<(string Field, NativeInputAction Action)>();
+        var requests = new List<TextEditController>();
+        engine.TextInputRequested += (controller, _) => requests.Add(controller);
+        int firstId = -1;
+        int secondId = -1;
+        using var bitmap = new SkiaSharp.SKBitmap(320, 150);
+        using var canvas = new SkiaSharp.SKCanvas(bitmap);
+        engine.ReplaceTree(() =>
+        {
+            var first = Compose.TextField(firstController, configuration:
+                new TextInputConfiguration(NativeKeyboardType.Text,
+                    NativeInputAction.Next),
+                onAction: action => actions.Add(("first", action))).Size(280, 55);
+            var second = Compose.TextField(secondController, configuration:
+                new TextInputConfiguration(NativeKeyboardType.Text,
+                    NativeInputAction.Done),
+                onAction: action => actions.Add(("second", action))).Size(280, 55);
+            firstId = first;
+            secondId = second;
+            return Compose.Column(first, second).Gap(8);
+        });
+        engine.Refresh(canvas, 320, 150);
+        ref var firstTransform = ref engine.XenoUICacheMemory.Transforms.Get(firstId);
+        engine.HandlePointerDown(firstTransform.X + 10, firstTransform.Y + 20);
+        engine.HandlePointerUp(firstTransform.X + 10, firstTransform.Y + 20);
+        Equal(firstController, engine.XenoUICacheMemory.TextEditors[firstId].Controller);
+        Equal(firstController, requests[^1]);
+
+        engine.HandleTextInputAction(NativeInputAction.Next);
+        Equal(("first", NativeInputAction.Next), actions[^1]);
+        Equal(secondController, requests[^1]);
+        Equal(true, engine.XenoUICacheMemory.TextEditors[secondId].IsFocused);
+
+        engine.HandleTextInputAction(NativeInputAction.Done);
+        Equal(("second", NativeInputAction.Done), actions[^1]);
+        Equal(true, engine.GetActiveTextInputGeometry() is null);
+    }),
+    ("Password keyboard defaults to secure native and painted modes", () =>
+    {
+        using var engine = new XenoEngine();
+        var controller = new TextEditController("secret");
+        int field = engine.ReplaceTree(() => Compose.TextField(controller,
+            configuration: new TextInputConfiguration(
+                NativeKeyboardType.Password)).Size(280, 55));
+        var node = engine.XenoUICacheMemory.TextEditors[field];
+        Equal(true, node.Configuration.Secure);
+        Equal(true, node.ObscureText);
+    }),
+    ("IME action callback can rebuild without applying stale focus", () =>
+    {
+        using var engine = new XenoEngine();
+        var controller = new TextEditController("navigate");
+        using var bitmap = new SkiaSharp.SKBitmap(300, 80);
+        using var canvas = new SkiaSharp.SKCanvas(bitmap);
+        engine.ReplaceTree(() => Compose.TextField(controller,
+            configuration: new TextInputConfiguration(NativeKeyboardType.Text,
+                NativeInputAction.Next),
+            onAction: _ => engine.ReplaceTree(() => Compose.Text("Destination")))
+            .Size(280, 55));
+        engine.Refresh(canvas, 300, 80);
+        engine.HandlePointerDown(20, 20);
+        engine.HandlePointerUp(20, 20);
+        Equal(true, engine.GetActiveTextInputGeometry() is not null);
+        engine.HandleTextInputAction(NativeInputAction.Next);
+        engine.Refresh(canvas, 300, 80);
+        Equal(true, engine.GetActiveTextInputGeometry() is null);
+    }),
+    ("Double tap selects a shaped word", () =>
+    {
+        using var engine = new XenoEngine();
+        var controller = new TextEditController("hello world");
+        using var bitmap = new SkiaSharp.SKBitmap(250, 70);
+        using var canvas = new SkiaSharp.SKCanvas(bitmap);
+        engine.ReplaceTree(() => Compose.TextField(controller).Size(240, 55));
+        engine.Refresh(canvas, 250, 70);
+        engine.HandlePointerDown(38, 27);
+        engine.HandlePointerUp(38, 27);
+        engine.HandlePointerDown(38, 27);
+        engine.HandlePointerUp(38, 27);
+        var selection = controller.Value.Selection;
+        Equal(true, !selection.IsCollapsed);
+        Equal("hello", controller.Value.Text.Substring(selection.Start,
+            selection.End - selection.Start));
+    }),
+    ("Caret blink follows focus and collapsed selection", () =>
+    {
+        using var engine = new XenoEngine();
+        var controller = new TextEditController("hello world");
+        using var bitmap = new SkiaSharp.SKBitmap(250, 70);
+        using var canvas = new SkiaSharp.SKCanvas(bitmap);
+        engine.ReplaceTree(() => Compose.TextField(controller).Size(240, 55));
+        engine.Refresh(canvas, 250, 70);
+        engine.HandlePointerDown(20, 27);
+        engine.HandlePointerUp(20, 27);
+        Equal(true, engine.IsCaretVisible);
+        controller.SetSelection(new TextSelection(0, 5));
+        Equal(false, engine.IsCaretVisible);
+        controller.SetSelection(new TextSelection(5, 5));
+        Equal(true, engine.IsCaretVisible);
+        engine.BlurTextEditor();
+        Equal(false, engine.IsCaretVisible);
+    }),
+    ("Long press selects a shaped word", () =>
+    {
+        using var engine = new XenoEngine();
+        var controller = new TextEditController("hello world");
+        using var bitmap = new SkiaSharp.SKBitmap(250, 70);
+        using var canvas = new SkiaSharp.SKCanvas(bitmap);
+        engine.ReplaceTree(() => Compose.TextField(controller).Size(240, 55));
+        engine.Refresh(canvas, 250, 70);
+        engine.HandlePointerDown(38, 27);
+        Thread.Sleep(520);
+        engine.HandlePointerUp(38, 27);
+        var selection = controller.Value.Selection;
+        Equal(true, !selection.IsCollapsed);
+        Equal("hello", controller.Value.Text.Substring(selection.Start,
+            selection.End - selection.Start));
+    }),
+    ("Selection drag auto-scrolls while preserving its anchor", () =>
+    {
+        using var engine = new XenoEngine();
+        var controller = new TextEditController(
+            "alpha beta gamma delta epsilon zeta eta theta iota kappa lambda");
+        using var bitmap = new SkiaSharp.SKBitmap(150, 70);
+        using var canvas = new SkiaSharp.SKCanvas(bitmap);
+        int field = engine.ReplaceTree(() => Compose.TextField(controller).Size(140, 55));
+        engine.Refresh(canvas, 150, 70);
+        engine.HandlePointerDown(15, 27);
+        engine.HandlePointerUp(15, 27);
+        engine.HandlePointerDown(15, 27);
+        engine.HandlePointerMove(138, 27);
+        int anchor = controller.Value.Selection.Anchor;
+        for (int i = 0; i < 8; i++)
+            engine.HandlePointerMove(160, 27);
+        engine.HandlePointerUp(160, 27);
+        Equal(anchor, controller.Value.Selection.Anchor);
+        Equal(true, controller.Value.Selection.Extent > anchor);
+        Equal(true, engine.XenoUICacheMemory.TextEditors[field].Viewport.ScrollX > 0);
+    }),
+    ("Selection handles drag either endpoint", () =>
+    {
+        using var engine = new XenoEngine();
+        var controller = new TextEditController("hello world");
+        using var bitmap = new SkiaSharp.SKBitmap(250, 70);
+        using var canvas = new SkiaSharp.SKCanvas(bitmap);
+        int field = engine.ReplaceTree(() => Compose.TextField(controller).Size(240, 55));
+        engine.Refresh(canvas, 250, 70);
+        engine.HandlePointerDown(20, 27);
+        engine.HandlePointerUp(20, 27);
+        controller.SetSelection(new TextSelection(0, 5));
+        engine.Refresh(canvas, 250, 70);
+        Equal(true, engine.TryGetSelectionHandleCenters(field,
+            out _, out var endHandle));
+        engine.HandlePointerDown(endHandle.X, endHandle.Y);
+        engine.HandlePointerMove(150, endHandle.Y);
+        engine.HandlePointerUp(150, endHandle.Y);
+        Equal(0, controller.Value.Selection.Anchor);
+        Equal(true, controller.Value.Selection.Extent > 5);
+    }),
+    ("Context toolbar dispatches copy cut paste and select all", () =>
+    {
+        using var engine = new XenoEngine();
+        var controller = new TextEditController("hello world");
+        using var bitmap = new SkiaSharp.SKBitmap(300, 100);
+        using var canvas = new SkiaSharp.SKCanvas(bitmap);
+        engine.ReplaceTree(() => Compose.TextField(controller).Size(280, 55));
+        engine.Refresh(canvas, 300, 100);
+        engine.HandlePointerDown(20, 27);
+        engine.HandlePointerUp(20, 27);
+        controller.SetSelection(new TextSelection(0, 5));
+        engine.Refresh(canvas, 300, 100);
+
+        string clipboard = "";
+        engine.TextEditingCommandRequested += (command, active) =>
+        {
+            string selected = active.Value.Text[
+                active.Value.Selection.Start..active.Value.Selection.End];
+            if (command is TextEditingCommand.Copy or TextEditingCommand.Cut)
+                clipboard = selected;
+            if (command == TextEditingCommand.Cut)
+                active.ReplaceSelection("");
+            if (command == TextEditingCommand.Paste)
+                active.ReplaceSelection(clipboard);
+        };
+
+        Equal(true, TextSelectionToolbar.TryGet(engine.XenoUICacheMemory,
+            out var toolbar));
+        TapToolbarItem(engine, toolbar, 1);
+        Equal("hello", clipboard);
+        TapToolbarItem(engine, toolbar, 0);
+        Equal(" world", controller.Value.Text);
+        controller.SetSelection(new TextSelection(1, 6));
+        engine.Refresh(canvas, 300, 100);
+        Equal(true, TextSelectionToolbar.TryGet(engine.XenoUICacheMemory,
+            out toolbar));
+        TapToolbarItem(engine, toolbar, 2);
+        Equal(" hello", controller.Value.Text);
+        controller.SetSelection(new TextSelection(0, 1));
+        engine.Refresh(canvas, 300, 100);
+        Equal(true, TextSelectionToolbar.TryGet(engine.XenoUICacheMemory,
+            out toolbar));
+        TapToolbarItem(engine, toolbar, 3);
+        Equal(new TextSelection(0, controller.Value.Text.Length),
+            controller.Value.Selection);
+    }),
+    ("Secure selection toolbar exposes no copy or cut", () =>
+    {
+        using var engine = new XenoEngine();
+        var controller = new TextEditController("secret");
+        using var bitmap = new SkiaSharp.SKBitmap(300, 100);
+        using var canvas = new SkiaSharp.SKCanvas(bitmap);
+        engine.ReplaceTree(() => Compose.TextField(controller, configuration:
+            new TextInputConfiguration(NativeKeyboardType.Password, Secure: true),
+            obscureText: true).Size(280, 55));
+        engine.Refresh(canvas, 300, 100);
+        engine.HandlePointerDown(20, 27);
+        engine.HandlePointerUp(20, 27);
+        controller.SetSelection(new TextSelection(0, 6));
+        engine.Refresh(canvas, 300, 100);
+        Equal(true, TextSelectionToolbar.TryGet(engine.XenoUICacheMemory,
+            out var toolbar));
+        Equal(2, toolbar.ItemCount);
+        Equal(TextEditingCommand.Paste, toolbar.CommandAt(0));
+        Equal(TextEditingCommand.SelectAll, toolbar.CommandAt(1));
+    }),
+    ("Caret movement reuses paragraph layout", () =>
+    {
+        var controller = new TextEditController("hello");
+        var node = new EditableTextNode(controller,
+            new TextInputConfiguration(NativeKeyboardType.Text), "", 16,
+            0xFF111827, false);
+        var paragraph = node.Paragraph(200);
+        controller.SetSelection(new TextSelection(2, 2));
+        Equal(true, ReferenceEquals(paragraph, node.Paragraph(200)));
+        controller.CommitText("!", 3);
+        Equal(false, ReferenceEquals(paragraph, node.Paragraph(200)));
+    }),
+    ("Long single-line text keeps its end caret and scrolls into view", () =>
+    {
+        const string text = "A long single-line editor value with emoji 😀 at the end";
+        var controller = new TextEditController(text);
+        var viewport = new TextViewportState();
+        var node = new EditableTextNode(controller,
+            new TextInputConfiguration(NativeKeyboardType.Text), "", 16,
+            0xFF111827, false, viewport: viewport) { IsFocused = true };
+        var paragraph = node.LayoutViewport(100, 32);
+        Equal(1, paragraph.LineCount);
+        Equal(true, paragraph.GetCaretRect(text.Length).Left > 100);
+        Equal(true, viewport.ScrollX > 0);
+        Equal(true, paragraph.GetCaretRect(text.Length).Right - viewport.ScrollX <= 100);
+        controller.SetSelection(new TextSelection(0, 0));
+        node.LayoutViewport(100, 32);
+        Equal(0f, viewport.ScrollX);
+    }),
+    ("Multiline editor scroll is bounded and survives a rebuilt node", () =>
+    {
+        string text = string.Join('\n', Enumerable.Range(1, 20).Select(i => $"Line {i}"));
+        var controller = new TextEditController(text);
+        var viewport = new TextViewportState();
+        var configuration = new TextInputConfiguration(NativeKeyboardType.Multiline);
+        var first = new EditableTextNode(controller, configuration, "", 16,
+            0xFF111827, true, viewport: viewport) { IsFocused = true };
+        var paragraph = first.LayoutViewport(160, 70);
+        Equal(true, paragraph.Height > 70);
+        Equal(true, viewport.ScrollY > 0);
+        Equal(true, viewport.ScrollVertical(10000, paragraph, 70));
+        Equal(0f, viewport.ScrollY);
+        Equal(true, viewport.ScrollVertical(-10000, paragraph, 70));
+        Equal(true, viewport.ScrollY <= paragraph.Height - 70);
+        float scrolled = viewport.ScrollY;
+        var rebuilt = new EditableTextNode(controller, configuration, "", 16,
+            0xFF111827, true, viewport: viewport) { IsFocused = true };
+        rebuilt.LayoutViewport(160, 70);
+        Equal(scrolled, viewport.ScrollY);
+    }),
+    ("First tap in a long editor uses its visible viewport", () =>
+    {
+        string text = string.Join('\n', Enumerable.Range(1, 25).Select(i => $"Line {i}"));
+        using var engine = new XenoEngine();
+        var controller = new TextEditController(text);
+        using var bitmap = new SkiaSharp.SKBitmap(220, 100);
+        using var canvas = new SkiaSharp.SKCanvas(bitmap);
+        engine.ReplaceTree(() => Compose.TextArea(controller).Size(200, 90));
+        engine.Refresh(canvas, 220, 100);
+        var viewport = engine.XenoUICacheMemory.TextEditors.Values.Single().Viewport;
+        Equal(0f, viewport.ScrollY);
+        engine.HandlePointerDown(40, 26);
+        engine.HandlePointerUp(40, 26);
+        Equal(true, controller.Value.Selection.Extent < 10);
+        Equal(0f, viewport.ScrollY);
+    }),
+    ("Focused editor remains above a resized keyboard viewport", () =>
+    {
+        using var engine = new XenoEngine();
+        var controller = new TextEditController("note");
+        var scroll = new ScrollState();
+        using var bitmap = new SkiaSharp.SKBitmap(220, 600);
+        using var canvas = new SkiaSharp.SKCanvas(bitmap);
+        engine.ReplaceTree(() => Compose.Column(
+            Compose.Box(200, 250),
+            Compose.TextArea(controller).Size(200, 80),
+            Compose.Box(200, 400)
+        ).Scrollable(scroll));
+        engine.Refresh(canvas, 220, 600);
+        engine.HandlePointerDown(40, 280);
+        engine.HandlePointerUp(40, 280);
+        Equal(true, engine.GetActiveCaretRect() is not null);
+        engine.SetViewportBottomInset(300);
+        engine.Refresh(canvas, 220, 600);
+        Equal(true, scroll.CurrentOffset < 0);
+        var editorId = engine.XenoUICacheMemory.TextEditors.Keys.Single();
+        InputSystem.GetPaintedBounds(editorId, engine.XenoUICacheMemory,
+            out _, out _, out _, out float bottom);
+        Equal(true, bottom <= 300 - 12 + 0.5f);
+    }),
     ("Text editing preserves selection direction and composition", () =>
     {
         var controller = new TextEditController("bonjour");
@@ -55,6 +520,96 @@ var tests = new (string Name, Action Run)[]
         Equal("", controller.Value.Text);
         Equal(true, controller.Redo());
         Equal("你", controller.Value.Text);
+    }),
+    ("Batch edit emits one change and creates one undo transaction", () =>
+    {
+        var controller = new TextEditController("a");
+        int changes = 0;
+        TextEditingChangedEventArgs? last = null;
+        controller.Changed += (_, change) =>
+        {
+            changes++;
+            last = change;
+        };
+        using (controller.BeginBatchEdit())
+        {
+            controller.CommitText("b", 2);
+            controller.CommitText("c", 3);
+            controller.SetSelection(new TextSelection(0, 3));
+        }
+        Equal("abc", controller.Value.Text);
+        Equal(new TextSelection(0, 3), controller.Value.Selection);
+        Equal(1, changes);
+        Equal(controller.Version, last!.Version);
+        Equal(1, controller.UndoCount);
+        Equal(true, controller.Undo());
+        Equal("a", controller.Value.Text);
+    }),
+    ("Nested batch edit remains atomic and rejects undo inside the batch", () =>
+    {
+        var controller = new TextEditController();
+        int changes = 0;
+        controller.Changed += (_, _) => changes++;
+        using (controller.BeginBatchEdit())
+        {
+            controller.CommitText("a", 1);
+            using (controller.BeginBatchEdit())
+                controller.CommitText("b", 2);
+            Throws<InvalidOperationException>(() => controller.Undo());
+        }
+        Equal("ab", controller.Value.Text);
+        Equal(1, changes);
+        Equal(1, controller.UndoCount);
+    }),
+    ("External update can defer until IME composition commits", () =>
+    {
+        var controller = new TextEditController
+        {
+            ExternalUpdatePolicy = ExternalTextUpdatePolicy.DeferUntilCompositionEnds
+        };
+        controller.SetComposingText("に", 1);
+        controller.SetValue(new TextEditingValue("server",
+            new TextSelection(6, 6)));
+        Equal("に", controller.Value.Text);
+        Equal(true, controller.HasDeferredExternalUpdate);
+        controller.ApplyNativeSnapshot(new TextEditingValue("日本",
+            new TextSelection(2, 2)));
+        Equal("server", controller.Value.Text);
+        Equal(false, controller.HasDeferredExternalUpdate);
+        Equal(true, controller.Undo());
+        Equal("日本", controller.Value.Text);
+    }),
+    ("External update can reject or cancel active composition", () =>
+    {
+        var rejecting = new TextEditController
+        {
+            ExternalUpdatePolicy = ExternalTextUpdatePolicy.RejectDuringComposition
+        };
+        rejecting.SetComposingText("x", 1);
+        Throws<InvalidOperationException>(() => rejecting.SetValue(
+            new TextEditingValue("server", new TextSelection(6, 6))));
+        Equal("x", rejecting.Value.Text);
+        Equal(true, rejecting.Value.Composing != null);
+
+        var cancelling = new TextEditController();
+        cancelling.SetComposingText("x", 1);
+        cancelling.SetValue(new TextEditingValue("server", new TextSelection(6, 6)));
+        Equal("server", cancelling.Value.Text);
+        Equal<TextRange?>(null, cancelling.Value.Composing);
+    }),
+    ("Native snapshots keep provisional composition in one undo step", () =>
+    {
+        var controller = new TextEditController("A");
+        controller.ApplyNativeSnapshot(new TextEditingValue("An",
+            new TextSelection(2, 2), new TextRange(1, 2)));
+        controller.ApplyNativeSnapshot(new TextEditingValue("Ani",
+            new TextSelection(3, 3), new TextRange(1, 3)));
+        Equal(0, controller.UndoCount);
+        controller.ApplyNativeSnapshot(new TextEditingValue("Ani",
+            new TextSelection(3, 3)));
+        Equal(1, controller.UndoCount);
+        Equal(true, controller.Undo());
+        Equal("A", controller.Value.Text);
     }),
     ("Undo can cancel provisional composition", () =>
     {
@@ -150,6 +705,10 @@ var tests = new (string Name, Action Run)[]
 
         coordinator.Focus(first, configuration, _ => firstActions++);
         var firstSession = capability.LastSession!;
+        var geometry = new NativeTextInputGeometry(
+            new NativeRect(10, 20, 200, 50), new NativeRect(30, 25, 1, 20));
+        coordinator.UpdateGeometry(geometry);
+        Equal<NativeTextInputGeometry?>(geometry, firstSession.LastGeometry);
         coordinator.Focus(first, configuration, _ => refreshedActions++);
         Equal(1, capability.OpenCount);
         firstSession.Action(NativeInputAction.Done);
@@ -587,6 +1146,16 @@ static void Throws<T>(Action action) where T : Exception
     throw new InvalidOperationException($"Expected {typeof(T).Name}.");
 }
 
+static void TapToolbarItem(XenoEngine engine,
+    TextSelectionToolbarGeometry toolbar, int index)
+{
+    var bounds = toolbar.ItemBounds(index);
+    float x = (bounds.Left + bounds.Right) / 2;
+    float y = (bounds.Top + bounds.Bottom) / 2;
+    engine.HandlePointerDown(x, y);
+    engine.HandlePointerUp(x, y);
+}
+
 sealed class FakeTextInputCapability : ITextInputCapability
 {
     public int OpenCount { get; private set; }
@@ -603,12 +1172,33 @@ sealed class FakeTextInputCapability : ITextInputCapability
 sealed class FakeTextInputSession(Action<NativeInputAction> onAction) : ITextInputSession
 {
     public bool IsDisposed { get; private set; }
+    public NativeTextInputGeometry? LastGeometry { get; private set; }
     public void Action(NativeInputAction action) => onAction(action);
-    public void UpdateCaretRect(NativeRect caretInWindow) { }
+    public void UpdateGeometry(NativeTextInputGeometry geometry) => LastGeometry = geometry;
     public void UpdateConfiguration(TextInputConfiguration configuration) { }
     public void ShowKeyboard() { }
     public void HideKeyboard() { }
     public void Dispose() => IsDisposed = true;
+}
+
+sealed class MutatingParagraphEngine(TextEditController controller) : ITextParagraphEngine
+{
+    private bool _mutated;
+
+    public ITextParagraph Layout(string text, float fontSize, float maxWidth,
+        uint textColor, bool multiline, bool obscureText)
+    {
+        var paragraph = new TextParagraph(text, fontSize, maxWidth, textColor,
+            multiline, obscureText);
+        if (!_mutated)
+        {
+            _mutated = true;
+            const string replacement = "a much longer replacement";
+            controller.SetValue(new TextEditingValue(replacement,
+                new TextSelection(replacement.Length, replacement.Length)));
+        }
+        return paragraph;
+    }
 }
 
 sealed class NavigationTestApp : XenoApp

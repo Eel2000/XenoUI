@@ -57,6 +57,14 @@ public enum TextEditOrigin
     UndoRedo
 }
 
+/// <summary>How application-owned text changes interact with active IME composition.</summary>
+public enum ExternalTextUpdatePolicy
+{
+    CancelComposition,
+    DeferUntilCompositionEnds,
+    RejectDuringComposition
+}
+
 public sealed class TextEditingChangedEventArgs(
     TextEditingValue value, TextEditOrigin origin, long version) : EventArgs
 {

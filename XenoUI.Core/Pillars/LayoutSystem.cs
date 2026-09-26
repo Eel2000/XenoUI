@@ -49,6 +49,17 @@ public class LayoutSystem
         if (innerW < 0) innerW = 0;
         if (innerH < 0) innerH = 0;
 
+        if (cacheMemory.TextEditors.TryGetValue(id, out var editor))
+        {
+            float editorWidth = style.Width > 0 ? innerW : Math.Min(innerW, 300f);
+            var paragraph = editor.Paragraph(Math.Max(editorWidth, 1));
+            ref var editorCache = ref cacheMemory.LayoutCache.Get(id);
+            editorCache.DesiredWidth = style.Width > 0 ? style.Width : editorWidth + paddingH;
+            editorCache.DesiredHeight = style.Height > 0 ? style.Height :
+                Math.Max(editor.Multiline ? 96f : 48f, paragraph.Height + paddingV);
+            return;
+        }
+
         // ─── Text measurement for leaf text entities ───────────
         ref var textComp = ref cacheMemory.Texts.Get(id);
         if (textComp.StringId >= 0 && (children == null || children.Count == 0))

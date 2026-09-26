@@ -3,6 +3,9 @@ using XenoUI.Core.Components.Enums;
 using XenoUI.Core.Components.Primary;
 using XenoUI.Core.Compositor;
 using XenoUI.Core.Doddb;
+using XenoUI.Core.NativeTunnel;
+using XenoUI.Core.Text;
+using System.Runtime.CompilerServices;
 
 namespace XenoUI.Core.Pillars;
 
@@ -13,6 +16,18 @@ public class XenoEngine : IDisposable
     private int _rootEntityId = -1;
     private readonly List<Action> _unsubscribe = new();
     private int _treeVersion;
+    private TextEditController? _activeTextController;
+    private bool _revealFocusedEditor;
+    private Timer? _caretBlinkTimer;
+    private bool _caretVisible;
+    private readonly ConditionalWeakTable<TextEditController, TextViewportState> _textViewports = new();
+
+    private static readonly TimeSpan CaretBlinkInterval = TimeSpan.FromMilliseconds(500);
+
+    public event Action<TextEditController, TextInputConfiguration>? TextInputRequested;
+    public event Action? TextInputDismissed;
+    public event Action? RedrawRequested;
+    public event Action<TextEditingCommand, TextEditController>? TextEditingCommandRequested;
 
     internal void Subscribe(Action<Action> subscribe, Action<Action> unsubscribe, Action update)
     {
@@ -43,9 +58,12 @@ public class XenoEngine : IDisposable
 
     private float _lastLogicalWidth;
     private float _lastLogicalHeight;
+    private float _viewportBottomInset;
 
     public float ScreenDensity { get; private set; } = 1.0f;
     public bool ShowDebugBounds { get; set; }
+    public ITextParagraphEngine ParagraphEngine { get; set; } =
+        new RichTextKitParagraphEngine();
 
     /// <summary>
     /// True when inertial scroll or bounce animation is running.
@@ -103,6 +121,16 @@ public class XenoEngine : IDisposable
                 throw new InvalidOperationException("The composition did not produce a valid root entity.");
 
             _rootEntityId = nextRoot;
+            if (_activeTextController != null &&
+                !XenoUICacheMemory.TextEditors.Values.Any(node =>
+                    ReferenceEquals(node.Controller, _activeTextController)))
+            {
+                _activeTextController = null;
+                StopCaretBlinkCore();
+                TextInputDismissed?.Invoke();
+            }
+            else if (_activeTextController != null)
+                _revealFocusedEditor = true;
             return nextRoot;
         }
     }
@@ -114,6 +142,19 @@ public class XenoEngine : IDisposable
     public void SetDensity(float density)
     {
         ScreenDensity = density;
+    }
+
+    /// <summary>Area covered by the on-screen keyboard, in logical units.</summary>
+    public void SetViewportBottomInset(float inset)
+    {
+        if (!float.IsFinite(inset) || inset < 0)
+            throw new ArgumentOutOfRangeException(nameof(inset));
+        lock (_syncRoot)
+        {
+            if (Math.Abs(_viewportBottomInset - inset) < 0.5f) return;
+            _viewportBottomInset = inset;
+            RedrawRequested?.Invoke();
+        }
     }
 
     /// <summary>
@@ -311,6 +352,355 @@ public class XenoEngine : IDisposable
 
     // ─── Input Handling ────────────────────────────────────────────
 
+    internal void RegisterTextEditor(int entityId, EditableTextNode node)
+    {
+        XenoUICacheMemory.TextEditors.Add(entityId, node);
+        node.IsFocused = ReferenceEquals(node.Controller, _activeTextController);
+        int version = _treeVersion;
+        string lastText = node.Controller.Value.Text;
+        void OnChanged(object? _, TextEditingChangedEventArgs change)
+        {
+            lock (_syncRoot)
+            {
+                if (_disposed || version != _treeVersion) return;
+                bool textChanged = lastText != change.Value.Text;
+                lastText = change.Value.Text;
+                MarkDirty(entityId, textChanged
+                    ? LayoutDirtyFlags.Measure | LayoutDirtyFlags.Arrange | LayoutDirtyFlags.Visual
+                    : LayoutDirtyFlags.Visual);
+                if (ReferenceEquals(node.Controller, _activeTextController))
+                    UpdateCaretBlinkCore(change.Value);
+                RedrawRequested?.Invoke();
+            }
+        }
+        node.Controller.Changed += OnChanged;
+        _unsubscribe.Add(() => node.Controller.Changed -= OnChanged);
+    }
+
+    internal TextViewportState GetTextViewport(TextEditController controller) =>
+        _textViewports.GetValue(controller, _ => new TextViewportState());
+
+    internal bool CanScrollTextEditor(int entityId)
+    {
+        if (!XenoUICacheMemory.TextEditors.TryGetValue(entityId, out var node) ||
+            !node.Multiline) return false;
+        ref var transform = ref XenoUICacheMemory.Transforms.Get(entityId);
+        ref var style = ref XenoUICacheMemory.Styles.Get(entityId);
+        float width = Math.Max(1, transform.Width - style.PaddingLeft - style.PaddingRight);
+        float height = Math.Max(1, transform.Height - style.PaddingTop - style.PaddingBottom);
+        return node.Paragraph(width).Height > height + 0.5f;
+    }
+
+    internal void ScrollTextEditor(int entityId, float fingerDelta)
+    {
+        if (!XenoUICacheMemory.TextEditors.TryGetValue(entityId, out var node)) return;
+        ref var transform = ref XenoUICacheMemory.Transforms.Get(entityId);
+        ref var style = ref XenoUICacheMemory.Styles.Get(entityId);
+        float width = Math.Max(1, transform.Width - style.PaddingLeft - style.PaddingRight);
+        float height = Math.Max(1, transform.Height - style.PaddingTop - style.PaddingBottom);
+        if (node.Viewport.ScrollVertical(fingerDelta, node.Paragraph(width), height))
+        {
+            MarkDirty(entityId, LayoutDirtyFlags.Visual);
+            RedrawRequested?.Invoke();
+        }
+    }
+
+    internal void FocusTextEditor(int entityId)
+    {
+        if (!XenoUICacheMemory.TextEditors.TryGetValue(entityId, out var node)) return;
+        // Resolve the tap against the viewport the user actually touched.
+        // Revealing the previous caret first would scroll a newly focused
+        // long document before hit testing and select the wrong character.
+        int position = HitTestTextPosition(entityId, node,
+            InputSystem.LastTapX, InputSystem.LastTapY);
+        foreach (var editor in XenoUICacheMemory.TextEditors.Values)
+            editor.IsFocused = false;
+        node.IsFocused = true;
+        _activeTextController = node.Controller;
+        _revealFocusedEditor = true;
+        node.Controller.SetSelection(new TextSelection(position, position));
+        UpdateCaretBlinkCore(node.Controller.Value);
+        TextInputRequested?.Invoke(node.Controller, node.Configuration);
+        RedrawRequested?.Invoke();
+    }
+
+    /// <summary>
+    /// Dispatches an action emitted by the native keyboard. Done closes the
+    /// editor; Next moves focus in composition order after notifying the
+    /// field callback. Other actions remain focused for application handling.
+    /// </summary>
+    public void HandleTextInputAction(NativeInputAction action)
+    {
+        lock (_syncRoot)
+        {
+            ObjectDisposedException.ThrowIf(_disposed, this);
+            if (_activeTextController == null) return;
+
+            var activeController = _activeTextController;
+            var activeEntry = XenoUICacheMemory.TextEditors
+                .OrderBy(entry => entry.Key)
+                .FirstOrDefault(entry => ReferenceEquals(
+                    entry.Value.Controller, activeController));
+            if (activeEntry.Value == null) return;
+
+            activeEntry.Value.OnAction?.Invoke(action);
+            // A callback may navigate, rebuild or focus another editor.
+            if (!ReferenceEquals(_activeTextController, activeController)) return;
+
+            if (action == NativeInputAction.Done)
+            {
+                BlurTextEditor();
+                return;
+            }
+
+            if (action != NativeInputAction.Next) return;
+            var next = XenoUICacheMemory.TextEditors
+                .OrderBy(entry => entry.Key)
+                .FirstOrDefault(entry => entry.Key > activeEntry.Key);
+            if (next.Value == null)
+            {
+                BlurTextEditor();
+                return;
+            }
+
+            foreach (var editor in XenoUICacheMemory.TextEditors.Values)
+                editor.IsFocused = false;
+            next.Value.IsFocused = true;
+            _activeTextController = next.Value.Controller;
+            _revealFocusedEditor = true;
+            UpdateCaretBlinkCore(next.Value.Controller.Value);
+            TextInputRequested?.Invoke(next.Value.Controller, next.Value.Configuration);
+            RedrawRequested?.Invoke();
+        }
+    }
+
+    internal int GetTextPositionAt(int entityId, float x, float y)
+    {
+        if (!XenoUICacheMemory.TextEditors.TryGetValue(entityId, out var node))
+            return 0;
+        return HitTestTextPosition(entityId, node, x, y);
+    }
+
+    internal bool TryBeginSelectionHandleDrag(float x, float y,
+        out int entityId, out int fixedOffset)
+    {
+        const float touchRadius = 18f;
+        float bestDistance = touchRadius * touchRadius;
+        entityId = -1;
+        fixedOffset = 0;
+
+        foreach (var (candidateId, node) in XenoUICacheMemory.TextEditors.Reverse())
+        {
+            var selection = node.Controller.Value.Selection;
+            if (!node.IsFocused || selection.IsCollapsed ||
+                !TryGetSelectionHandleCenters(candidateId, out var start, out var end))
+                continue;
+
+            float startDistance = DistanceSquared(x, y, start.X, start.Y);
+            if (startDistance <= bestDistance)
+            {
+                bestDistance = startDistance;
+                entityId = candidateId;
+                fixedOffset = selection.End;
+            }
+
+            float endDistance = DistanceSquared(x, y, end.X, end.Y);
+            if (endDistance <= bestDistance)
+            {
+                bestDistance = endDistance;
+                entityId = candidateId;
+                fixedOffset = selection.Start;
+            }
+        }
+
+        return entityId >= 0;
+    }
+
+    internal bool TryHitTextSelectionToolbar(float x, float y,
+        out TextEditingCommand command)
+    {
+        command = default;
+        return TextSelectionToolbar.TryGet(XenoUICacheMemory, out var toolbar) &&
+            toolbar.TryHit(x, y, out command);
+    }
+
+    internal void ExecuteTextEditingCommand(TextEditingCommand command)
+    {
+        if (_activeTextController == null) return;
+        if (command == TextEditingCommand.SelectAll)
+        {
+            int length = _activeTextController.Value.Text.Length;
+            _activeTextController.SetSelection(new TextSelection(0, length));
+            return;
+        }
+        TextEditingCommandRequested?.Invoke(command, _activeTextController);
+    }
+
+    internal bool TryGetSelectionHandleCenters(int entityId,
+        out SKPoint start, out SKPoint end)
+    {
+        start = default;
+        end = default;
+        if (!XenoUICacheMemory.TextEditors.TryGetValue(entityId, out var node) ||
+            !node.IsFocused || node.Controller.Value.Selection.IsCollapsed)
+            return false;
+
+        InputSystem.GetPaintedBounds(entityId, XenoUICacheMemory,
+            out float left, out float top, out _, out _);
+        ref var transform = ref XenoUICacheMemory.Transforms.Get(entityId);
+        ref var style = ref XenoUICacheMemory.Styles.Get(entityId);
+        float width = Math.Max(1, transform.Width - style.PaddingLeft - style.PaddingRight);
+        float height = Math.Max(1, transform.Height - style.PaddingTop - style.PaddingBottom);
+        var layout = node.CaptureLayoutViewport(width, height);
+        var paragraph = layout.Paragraph;
+        float paragraphTop = top + style.PaddingTop + (node.Multiline ? 0 :
+            Math.Max(0, (height - paragraph.Height) / 2f));
+        var selection = layout.Value.Selection;
+        var startCaret = paragraph.GetCaretRect(selection.Start);
+        var endCaret = paragraph.GetCaretRect(selection.End);
+        start = new SKPoint(left + style.PaddingLeft + startCaret.Left - node.Viewport.ScrollX,
+            paragraphTop + Math.Max(startCaret.Top + 4f, startCaret.Bottom - 4f) -
+            node.Viewport.ScrollY);
+        end = new SKPoint(left + style.PaddingLeft + endCaret.Left - node.Viewport.ScrollX,
+            paragraphTop + Math.Max(endCaret.Top + 4f, endCaret.Bottom - 4f) -
+            node.Viewport.ScrollY);
+        return true;
+    }
+
+    private static float DistanceSquared(float x1, float y1, float x2, float y2)
+    {
+        float dx = x1 - x2;
+        float dy = y1 - y2;
+        return dx * dx + dy * dy;
+    }
+
+    internal void UpdateTextSelection(int entityId, int anchor,
+        float extentX, float extentY, bool autoScroll = true)
+    {
+        if (!XenoUICacheMemory.TextEditors.TryGetValue(entityId, out var node) ||
+            !node.IsFocused) return;
+        if (autoScroll)
+            AutoScrollTextSelection(entityId, node, extentX, extentY);
+        int extent = HitTestTextPosition(entityId, node, extentX, extentY);
+        node.Controller.SetSelection(new TextSelection(anchor, extent));
+    }
+
+    private void AutoScrollTextSelection(int entityId, EditableTextNode node,
+        float pointerX, float pointerY)
+    {
+        InputSystem.GetPaintedBounds(entityId, XenoUICacheMemory,
+            out float left, out float top, out _, out _);
+        ref var transform = ref XenoUICacheMemory.Transforms.Get(entityId);
+        ref var style = ref XenoUICacheMemory.Styles.Get(entityId);
+        float contentLeft = left + style.PaddingLeft;
+        float contentTop = top + style.PaddingTop;
+        float width = Math.Max(1, transform.Width - style.PaddingLeft - style.PaddingRight);
+        float height = Math.Max(1, transform.Height - style.PaddingTop - style.PaddingBottom);
+        const float edge = 20f;
+        const float maxStep = 18f;
+        float deltaX = 0;
+        float deltaY = 0;
+
+        if (!node.Multiline)
+        {
+            if (pointerX < contentLeft + edge)
+                deltaX = -Math.Min(maxStep, contentLeft + edge - pointerX);
+            else if (pointerX > contentLeft + width - edge)
+                deltaX = Math.Min(maxStep, pointerX - (contentLeft + width - edge));
+        }
+        else
+        {
+            if (pointerY < contentTop + edge)
+                deltaY = -Math.Min(maxStep, contentTop + edge - pointerY);
+            else if (pointerY > contentTop + height - edge)
+                deltaY = Math.Min(maxStep, pointerY - (contentTop + height - edge));
+        }
+
+        if ((deltaX != 0 || deltaY != 0) && node.Viewport.ScrollBy(deltaX, deltaY,
+                node.Paragraph(width), width, height))
+        {
+            MarkDirty(entityId, LayoutDirtyFlags.Visual);
+            RedrawRequested?.Invoke();
+        }
+    }
+
+    internal void SelectTextWordAt(int entityId, float x, float y)
+    {
+        if (!XenoUICacheMemory.TextEditors.TryGetValue(entityId, out var node) ||
+            !node.IsFocused) return;
+        int position = HitTestTextPosition(entityId, node, x, y);
+        ref var transform = ref XenoUICacheMemory.Transforms.Get(entityId);
+        ref var style = ref XenoUICacheMemory.Styles.Get(entityId);
+        float width = Math.Max(1, transform.Width - style.PaddingLeft - style.PaddingRight);
+        var word = node.Paragraph(width).GetWordRange(position);
+        node.Controller.SetSelection(new TextSelection(word.Start, word.End));
+    }
+
+    private int HitTestTextPosition(int entityId, EditableTextNode node, float x, float y)
+    {
+        InputSystem.GetPaintedBounds(entityId, XenoUICacheMemory,
+            out float left, out float top, out _, out _);
+        ref var style = ref XenoUICacheMemory.Styles.Get(entityId);
+        ref var transform = ref XenoUICacheMemory.Transforms.Get(entityId);
+        float width = Math.Max(1, transform.Width - style.PaddingLeft - style.PaddingRight);
+        float innerHeight = Math.Max(1, transform.Height - style.PaddingTop - style.PaddingBottom);
+        var paragraph = node.Paragraph(width);
+        float paragraphTop = top + style.PaddingTop + (node.Multiline ? 0 :
+            Math.Max(0, (innerHeight - paragraph.Height) / 2f));
+        return Math.Clamp(paragraph.HitTest(
+            x - left - style.PaddingLeft + node.Viewport.ScrollX,
+            y - paragraphTop + node.Viewport.ScrollY),
+            0, node.Controller.Value.Text.Length);
+    }
+
+    public NativeRect? GetActiveCaretRect()
+        => GetActiveTextInputGeometry()?.Caret;
+
+    public NativeTextInputGeometry? GetActiveTextInputGeometry()
+    {
+        lock (_syncRoot)
+        {
+            foreach (var (entityId, node) in XenoUICacheMemory.TextEditors)
+            {
+                if (!node.IsFocused) continue;
+                InputSystem.GetPaintedBounds(entityId, XenoUICacheMemory,
+                    out float left, out float top, out _, out _);
+                ref var style = ref XenoUICacheMemory.Styles.Get(entityId);
+                ref var transform = ref XenoUICacheMemory.Transforms.Get(entityId);
+                float width = Math.Max(1, transform.Width - style.PaddingLeft - style.PaddingRight);
+                float innerHeight = Math.Max(1, transform.Height - style.PaddingTop - style.PaddingBottom);
+                var layout = node.CaptureLayoutViewport(width, innerHeight);
+                var paragraph = layout.Paragraph;
+                var caret = paragraph.GetCaretRect(layout.Value.Selection.Extent);
+                float paragraphTop = top + style.PaddingTop + (node.Multiline ? 0 :
+                    Math.Max(0, (innerHeight - paragraph.Height) / 2f));
+                var editorRect = new NativeRect(left, top,
+                    transform.Width, transform.Height);
+                var caretRect = new NativeRect(
+                    left + style.PaddingLeft + caret.Left - node.Viewport.ScrollX,
+                    paragraphTop + caret.Top - node.Viewport.ScrollY, Math.Max(caret.Width, 1),
+                    caret.Height > 0 ? caret.Height : node.FontSize * 1.25f);
+                return new NativeTextInputGeometry(editorRect, caretRect);
+            }
+            return null;
+        }
+    }
+
+    public void BlurTextEditor()
+    {
+        lock (_syncRoot)
+        {
+            if (_activeTextController == null) return;
+            _activeTextController = null;
+            _revealFocusedEditor = false;
+            StopCaretBlinkCore();
+            foreach (var editor in XenoUICacheMemory.TextEditors.Values)
+                editor.IsFocused = false;
+            TextInputDismissed?.Invoke();
+            RedrawRequested?.Invoke();
+        }
+    }
+
     /// <summary>
     /// Platform calls this on touch-down. Coordinates in logical (dp) units.
     /// Hit-tests against entity bounds and marks the target as Pressed.
@@ -406,7 +796,7 @@ public class XenoEngine : IDisposable
     {
         float safeDensity = ScreenDensity <= 0f ? 1f : ScreenDensity;
         float logicalWidth = width / safeDensity;
-        float logicalHeight = height / safeDensity;
+        float logicalHeight = Math.Max(1, height / safeDensity - _viewportBottomInset);
 
         // Screen resize forces full relayout from root
         bool sizeChanged = Math.Abs(logicalWidth - _lastLogicalWidth) > 0.01f
@@ -416,6 +806,8 @@ public class XenoEngine : IDisposable
             MarkDirty(rootPageEntityId, LayoutDirtyFlags.Measure | LayoutDirtyFlags.Arrange);
             _lastLogicalWidth = logicalWidth;
             _lastLogicalHeight = logicalHeight;
+            if (_activeTextController != null)
+                _revealFocusedEditor = true;
         }
 
         ref var rootState = ref XenoUICacheMemory.EntityStates.Get(rootPageEntityId);
@@ -440,8 +832,91 @@ public class XenoEngine : IDisposable
         NeedsAnimationFrame = false;
         UpdateScrollPhysics();
 
+        if (_revealFocusedEditor)
+        {
+            EnsureFocusedEditorVisible(logicalHeight);
+            _revealFocusedEditor = false;
+        }
+
         // 3. Hand the final calculated transforms over to Skia to blit pixels to the screen
-        RenderSystem.Render(canvas, XenoUICacheMemory, rootPageEntityId, ScreenDensity, ShowDebugBounds);
+        RenderSystem.Render(canvas, XenoUICacheMemory, rootPageEntityId, ScreenDensity,
+            ShowDebugBounds, _caretVisible);
+    }
+
+    internal bool IsCaretVisible => _caretVisible;
+
+    private void UpdateCaretBlinkCore(TextEditingValue value)
+    {
+        if (_activeTextController == null || !value.Selection.IsCollapsed)
+        {
+            StopCaretBlinkCore();
+            return;
+        }
+
+        _caretVisible = true;
+        _caretBlinkTimer ??= new Timer(OnCaretBlink, null,
+            Timeout.InfiniteTimeSpan, Timeout.InfiniteTimeSpan);
+        _caretBlinkTimer.Change(CaretBlinkInterval, CaretBlinkInterval);
+    }
+
+    private void StopCaretBlinkCore()
+    {
+        _caretVisible = false;
+        _caretBlinkTimer?.Change(Timeout.InfiniteTimeSpan, Timeout.InfiniteTimeSpan);
+    }
+
+    private void OnCaretBlink(object? state)
+    {
+        Action? requestRedraw = null;
+        lock (_syncRoot)
+        {
+            if (_disposed || _activeTextController == null ||
+                !_activeTextController.Value.Selection.IsCollapsed)
+                return;
+
+            _caretVisible = !_caretVisible;
+            requestRedraw = RedrawRequested;
+        }
+        requestRedraw?.Invoke();
+    }
+
+    private void EnsureFocusedEditorVisible(float screenHeight)
+    {
+        if (_activeTextController == null) return;
+        foreach (var (entityId, node) in XenoUICacheMemory.TextEditors)
+        {
+            if (!ReferenceEquals(node.Controller, _activeTextController)) continue;
+            int ancestorId = XenoUICacheMemory.EntityStates.Get(entityId).ParentId;
+            while (ancestorId >= 0)
+            {
+                var scroll = XenoUICacheMemory.ScrollTable.Get(ancestorId);
+                if (scroll is { IsHorizontal: false, IsScrollable: true })
+                {
+                    InputSystem.GetPaintedBounds(entityId, XenoUICacheMemory,
+                        out _, out float fieldTop, out _, out float fieldBottom);
+                    InputSystem.GetPaintedBounds(ancestorId, XenoUICacheMemory,
+                        out _, out float viewportTop, out _, out float viewportBottom);
+                    viewportTop = Math.Max(0, viewportTop);
+                    viewportBottom = Math.Min(screenHeight, viewportBottom);
+                    if (viewportBottom > viewportTop)
+                    {
+                        const float inset = 12f;
+                        float delta = fieldBottom > viewportBottom - inset
+                            ? viewportBottom - inset - fieldBottom
+                            : fieldTop < viewportTop + inset
+                                ? viewportTop + inset - fieldTop : 0;
+                        float target = Math.Clamp(scroll.Offset + delta, scroll.MinOffset, 0);
+                        if (target != scroll.Offset)
+                        {
+                            scroll.Offset = target;
+                            scroll.StopMotion();
+                        }
+                    }
+                }
+                ancestorId = XenoUICacheMemory.EntityStates.Get(ancestorId).ParentId;
+            }
+            return;
+        }
     }
 
     /// <summary>
@@ -515,6 +990,9 @@ public class XenoEngine : IDisposable
             if (_disposed) return;
             InputSystem.OnPointerCancel(XenoUICacheMemory, this);
             _disposed = true;
+            _caretBlinkTimer?.Dispose();
+            _caretBlinkTimer = null;
+            _caretVisible = false;
             _rootEntityId = -1;
             ReleaseSubscriptions();
             Compose.Unmount(this);

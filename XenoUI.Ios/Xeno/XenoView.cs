@@ -1,7 +1,11 @@
 using SkiaSharp;
 using SkiaSharp.Views.iOS;
+using CoreGraphics;
+using Foundation;
 using XenoUI.Core.Compositor;
 using XenoUI.Core.Pillars;
+using XenoUI.Core.NativeTunnel;
+using XenoUI.Core.Text;
 
 namespace XenoUI.Ios.Xeno;
 
@@ -10,6 +14,9 @@ public class XenoView : UIViewController
     private SKGLView _skglView = null!;
     private XenoEngine _engine = null!;
     private XenoApp _app = null!;
+    private TextInputCoordinator _textInput = null!;
+    private NSObject? _keyboardFrameObserver;
+    private CGRect _keyboardFrameOnScreen;
 
     public override void LoadView()
     {
@@ -41,6 +48,18 @@ public class XenoView : UIViewController
         // Discover the developer's XenoApp subclass
         _app = XenoAppDiscovery.Find();
         _app.Engine = _engine;
+        _app.Native.Register<ITextInputCapability>(new IosTextInputCapability(_skglView));
+        _app.Native.Register<IClipboardCapability>(new IosClipboardCapability());
+        _textInput = new TextInputCoordinator(_app.Native.Require<ITextInputCapability>());
+        _engine.TextInputRequested += OnTextInputRequested;
+        _engine.TextInputDismissed += OnTextInputDismissed;
+        _engine.TextEditingCommandRequested += OnTextEditingCommandRequested;
+        _engine.RedrawRequested += OnRedrawRequested;
+        _keyboardFrameObserver = UIKeyboard.Notifications.ObserveDidChangeFrame((_, args) =>
+        {
+            _keyboardFrameOnScreen = args.FrameEnd;
+            UpdateKeyboardInset();
+        });
         _app.OnRebuildRequested = () => _skglView.SetNeedsDisplay();
 
         // Initialize asset pipeline — loads images + fonts from embedded resources
@@ -52,6 +71,56 @@ public class XenoView : UIViewController
 
         // _canvasView.PaintSurface += OnPaintSurface;
         _skglView.PaintSurface += OnPaintSkglSurface;
+    }
+
+    private void OnTextInputRequested(TextEditController controller,
+        TextInputConfiguration configuration) =>
+        _textInput.Focus(controller, configuration, _engine.HandleTextInputAction);
+
+    private void OnTextInputDismissed() => _textInput.Blur();
+
+    private void OnTextEditingCommandRequested(TextEditingCommand command,
+        TextEditController controller)
+    {
+        var clipboard = _app.Native.Require<IClipboardCapability>();
+        var value = controller.Value;
+        string selected = value.Text[value.Selection.Start..value.Selection.End];
+        switch (command)
+        {
+            case TextEditingCommand.Copy when selected.Length > 0:
+                clipboard.SetText(selected);
+                break;
+            case TextEditingCommand.Cut when selected.Length > 0:
+                clipboard.SetText(selected);
+                controller.ReplaceSelection("");
+                break;
+            case TextEditingCommand.Paste when clipboard.GetText() is { Length: > 0 } text:
+                controller.ReplaceSelection(text);
+                break;
+        }
+    }
+
+    private void OnRedrawRequested() => BeginInvokeOnMainThread(_skglView.SetNeedsDisplay);
+
+    public override void ViewDidLayoutSubviews()
+    {
+        base.ViewDidLayoutSubviews();
+        UpdateKeyboardInset();
+    }
+
+    private void UpdateKeyboardInset()
+    {
+        if (_engine == null || _skglView == null || _skglView.Window == null) return;
+        var keyboard = _skglView.ConvertRectFromCoordinateSpace(
+            _keyboardFrameOnScreen, UIScreen.MainScreen.CoordinateSpace);
+        var bounds = _skglView.Bounds;
+        // Only a docked keyboard reduces the whole canvas viewport. Floating
+        // keyboards need caret-specific avoidance rather than a bottom inset.
+        double overlap = keyboard.Left < bounds.Right && keyboard.Right > bounds.Left &&
+            keyboard.Bottom >= bounds.Bottom - 1
+            ? Math.Max(0, bounds.Bottom - Math.Max(bounds.Top, keyboard.Top)) : 0;
+        _engine.SetViewportBottomInset((float)overlap);
+        _skglView.SetNeedsDisplay();
     }
 
     // ─── Touch handling ────────────────────────────────────────────
@@ -105,6 +174,9 @@ public class XenoView : UIViewController
         canvas.Clear(SKColors.White);
 
         _engine.Refresh(canvas, physicalWidth, physicalHeight);
+
+        if (_engine.GetActiveTextInputGeometry() is { } geometry)
+            BeginInvokeOnMainThread(() => _textInput.UpdateGeometry(geometry));
     }
 
     private void OnPaintSkglSurface(object? sender, SKPaintGLSurfaceEventArgs e)
@@ -117,6 +189,9 @@ public class XenoView : UIViewController
 
         _engine.Refresh(canvas, physicalWidth, physicalHeight);
 
+        if (_engine.GetActiveTextInputGeometry() is { } geometry)
+            BeginInvokeOnMainThread(() => _textInput.UpdateGeometry(geometry));
+
         // Keep rendering if momentum scroll or bounce animation is active
         if (_engine.NeedsAnimationFrame)
             _skglView.SetNeedsDisplay();
@@ -126,6 +201,13 @@ public class XenoView : UIViewController
     {
         if (disposing)
         {
+            _engine.TextInputRequested -= OnTextInputRequested;
+            _engine.TextInputDismissed -= OnTextInputDismissed;
+            _engine.TextEditingCommandRequested -= OnTextEditingCommandRequested;
+            _engine.RedrawRequested -= OnRedrawRequested;
+            _keyboardFrameObserver?.Dispose();
+            _keyboardFrameObserver = null;
+            _textInput?.Dispose();
             if (_skglView is not null)
                 _skglView.PaintSurface -= OnPaintSkglSurface;
             _app?.Detach();

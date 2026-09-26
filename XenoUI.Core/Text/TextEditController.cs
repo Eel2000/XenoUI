@@ -15,6 +15,11 @@ public sealed class TextEditController
     private readonly int _historyLimit;
     private TextEditingValue _value;
     private TextEditingValue? _compositionBase;
+    private TextEditingValue? _deferredExternalValue;
+    private ExternalTextUpdatePolicy _externalUpdatePolicy;
+    private int _batchDepth;
+    private TextEditingValue? _batchStartValue;
+    private TextEditingChangedEventArgs? _batchLastChange;
     private long _version;
 
     public event EventHandler<TextEditingChangedEventArgs>? Changed;
@@ -37,6 +42,38 @@ public sealed class TextEditController
     }
     public bool CanRedo { get { lock (_sync) return _redo.Count > 0; } }
     public int UndoCount { get { lock (_sync) return _undo.Count; } }
+    public ExternalTextUpdatePolicy ExternalUpdatePolicy
+    {
+        get { lock (_sync) return _externalUpdatePolicy; }
+        set { lock (_sync) _externalUpdatePolicy = value; }
+    }
+    public bool HasDeferredExternalUpdate
+    {
+        get { lock (_sync) return _deferredExternalValue != null; }
+    }
+
+    /// <summary>
+    /// Coalesces synchronous edits into one Changed notification and one undo
+    /// transaction. Dispose the returned scope on the same thread.
+    /// </summary>
+    public IDisposable BeginBatchEdit()
+    {
+        Monitor.Enter(_sync);
+        try
+        {
+            if (_batchDepth++ == 0)
+            {
+                _batchStartValue = _value;
+                _batchLastChange = null;
+            }
+            return new BatchEditScope(this);
+        }
+        catch
+        {
+            Monitor.Exit(_sync);
+            throw;
+        }
+    }
 
     /// <summary>Replaces the value supplied by the application or a platform adapter.</summary>
     public void SetValue(TextEditingValue value, TextEditOrigin origin = TextEditOrigin.Programmatic)
@@ -46,18 +83,68 @@ public sealed class TextEditController
         lock (_sync)
         {
             if (_value == value) return;
+            if (origin == TextEditOrigin.Programmatic &&
+                (_value.Composing != null || _compositionBase != null) &&
+                _value.Text != value.Text)
+            {
+                switch (_externalUpdatePolicy)
+                {
+                    case ExternalTextUpdatePolicy.DeferUntilCompositionEnds:
+                        _deferredExternalValue = value;
+                        return;
+                    case ExternalTextUpdatePolicy.RejectDuringComposition:
+                        throw new InvalidOperationException(
+                            "A programmatic text update cannot replace active IME composition.");
+                }
+            }
             if (_value.Text != value.Text)
             {
                 PushHistory(_undo, _compositionBase ?? _value);
                 _redo.Clear();
             }
             _compositionBase = null;
+            _deferredExternalValue = null;
             change = Publish(value, origin);
         }
-        Changed?.Invoke(this, change);
+        RaiseChanged(change);
     }
 
-    public void SetSelection(TextSelection selection, TextEditOrigin origin = TextEditOrigin.InputMethod)
+    /// <summary>
+    /// Imports an OS-owned editor snapshot. Provisional composing updates share
+    /// one undo transaction, while the final committed snapshot closes it.
+    /// </summary>
+    public void ApplyNativeSnapshot(TextEditingValue value)
+    {
+        ArgumentNullException.ThrowIfNull(value);
+        TextEditingChangedEventArgs change;
+        lock (_sync)
+        {
+            if (_value == value) return;
+            if (value.Composing != null)
+            {
+                _compositionBase ??= _value;
+            }
+            else if (_compositionBase is { } before)
+            {
+                if (before.Text != value.Text)
+                {
+                    PushHistory(_undo, before);
+                    _redo.Clear();
+                }
+                _compositionBase = null;
+            }
+            else if (_value.Text != value.Text)
+            {
+                PushHistory(_undo, _value);
+                _redo.Clear();
+            }
+            change = Publish(value, TextEditOrigin.InputMethod);
+        }
+        RaiseChanged(change);
+        FlushDeferredExternalValue();
+    }
+
+    public void SetSelection(TextSelection selection, TextEditOrigin origin = TextEditOrigin.Programmatic)
     {
         TextEditingChangedEventArgs? change;
         lock (_sync)
@@ -65,7 +152,32 @@ public sealed class TextEditController
             if (selection == _value.Selection) return;
             change = Publish(new TextEditingValue(_value.Text, selection, _value.Composing), origin);
         }
-        Changed?.Invoke(this, change);
+        RaiseChanged(change);
+    }
+
+    /// <summary>Replaces the current selection as one undoable edit.</summary>
+    public void ReplaceSelection(string text,
+        TextEditOrigin origin = TextEditOrigin.Programmatic)
+    {
+        ArgumentNullException.ThrowIfNull(text);
+        TextEditingChangedEventArgs? change;
+        lock (_sync)
+        {
+            var target = new TextRange(_value.Selection.Start, _value.Selection.End);
+            string next = ReplaceRange(_value.Text, target, text);
+            int caret = target.Start + text.Length;
+            var result = new TextEditingValue(next, new TextSelection(caret, caret));
+            if (result == _value) return;
+            if (_value.Text != result.Text)
+            {
+                PushHistory(_undo, _compositionBase ?? _value);
+                _redo.Clear();
+            }
+            _compositionBase = null;
+            change = Publish(result, origin);
+        }
+        RaiseChanged(change);
+        FlushDeferredExternalValue();
     }
 
     /// <summary>Marks existing text as provisional without changing the selection.</summary>
@@ -84,7 +196,7 @@ public sealed class TextEditController
             _compositionBase ??= _value;
             change = Publish(next, TextEditOrigin.InputMethod);
         }
-        Changed?.Invoke(this, change);
+        RaiseChanged(change);
     }
 
     /// <summary>
@@ -104,7 +216,7 @@ public sealed class TextEditController
             _compositionBase ??= _value;
             change = Publish(result, TextEditOrigin.InputMethod);
         }
-        Changed?.Invoke(this, change);
+        RaiseChanged(change);
     }
 
     /// <summary>Commits text from an IME, replacing composition or selection.</summary>
@@ -126,7 +238,8 @@ public sealed class TextEditController
             _compositionBase = null;
             change = Publish(result, TextEditOrigin.InputMethod);
         }
-        Changed?.Invoke(this, change);
+        RaiseChanged(change);
+        FlushDeferredExternalValue();
     }
 
     public void FinishComposition()
@@ -144,7 +257,8 @@ public sealed class TextEditController
             change = Publish(new TextEditingValue(_value.Text, _value.Selection),
                 TextEditOrigin.InputMethod);
         }
-        Changed?.Invoke(this, change);
+        RaiseChanged(change);
+        FlushDeferredExternalValue();
     }
 
     /// <summary>Deletes a complete user-perceived character, not one UTF-16 code unit.</summary>
@@ -177,7 +291,8 @@ public sealed class TextEditController
             _compositionBase = null;
             change = Publish(result, TextEditOrigin.InputMethod);
         }
-        Changed?.Invoke(this, change);
+        RaiseChanged(change);
+        FlushDeferredExternalValue();
     }
 
     /// <summary>
@@ -207,7 +322,8 @@ public sealed class TextEditController
             change = Publish(new TextEditingValue(next, new TextSelection(start, end)),
                 TextEditOrigin.InputMethod);
         }
-        Changed?.Invoke(this, change);
+        RaiseChanged(change);
+        FlushDeferredExternalValue();
     }
 
     /// <summary>
@@ -248,7 +364,8 @@ public sealed class TextEditController
                 new TextSelection(from, from + selection.End - selection.Start)),
                 TextEditOrigin.InputMethod);
         }
-        Changed?.Invoke(this, change);
+        RaiseChanged(change);
+        FlushDeferredExternalValue();
     }
 
     /// <summary>
@@ -279,7 +396,8 @@ public sealed class TextEditController
             change = Publish(new TextEditingValue(next, new TextSelection(caret, caret)),
                 TextEditOrigin.InputMethod);
         }
-        Changed?.Invoke(this, change);
+        RaiseChanged(change);
+        FlushDeferredExternalValue();
     }
 
     public string GetTextBeforeSelection(int maxLength)
@@ -315,6 +433,8 @@ public sealed class TextEditController
         TextEditingChangedEventArgs? change = null;
         lock (_sync)
         {
+            if (_batchDepth > 0)
+                throw new InvalidOperationException("Undo is unavailable inside a batch edit.");
             if (_compositionBase is { } before && before.Text != _value.Text)
             {
                 PushHistory(_redo, new TextEditingValue(_value.Text, _value.Selection));
@@ -325,7 +445,8 @@ public sealed class TextEditController
         }
         if (change != null)
         {
-            Changed?.Invoke(this, change);
+            RaiseChanged(change);
+            FlushDeferredExternalValue();
             return true;
         }
         return Restore(_undo, _redo);
@@ -337,13 +458,16 @@ public sealed class TextEditController
         TextEditingChangedEventArgs change;
         lock (_sync)
         {
+            if (_batchDepth > 0)
+                throw new InvalidOperationException("Undo and redo are unavailable inside a batch edit.");
             if (source.Count == 0) return false;
             PushHistory(destination, new TextEditingValue(_value.Text, _value.Selection));
             var restored = source.Pop();
             _compositionBase = null;
             change = Publish(new TextEditingValue(restored.Text, restored.Selection), TextEditOrigin.UndoRedo);
         }
-        Changed?.Invoke(this, change);
+        RaiseChanged(change);
+        FlushDeferredExternalValue();
         return true;
     }
 
@@ -355,6 +479,7 @@ public sealed class TextEditController
 
     private void PushHistory(Stack<TextEditingValue> stack, TextEditingValue value)
     {
+        if (_batchDepth > 0 && ReferenceEquals(stack, _undo)) return;
         if (stack.Count == _historyLimit)
         {
             var newestFirst = stack.ToArray();
@@ -363,6 +488,69 @@ public sealed class TextEditController
                 stack.Push(newestFirst[i]);
         }
         stack.Push(value);
+    }
+
+    private void RaiseChanged(TextEditingChangedEventArgs change)
+    {
+        lock (_sync)
+        {
+            if (_batchDepth > 0)
+            {
+                _batchLastChange = change;
+                return;
+            }
+        }
+        Changed?.Invoke(this, change);
+    }
+
+    private void FlushDeferredExternalValue()
+    {
+        TextEditingValue? deferred;
+        lock (_sync)
+        {
+            if (_batchDepth > 0 || _value.Composing != null || _compositionBase != null)
+                return;
+            deferred = _deferredExternalValue;
+            _deferredExternalValue = null;
+        }
+        if (deferred != null)
+            SetValue(deferred, TextEditOrigin.Programmatic);
+    }
+
+    private void EndBatchEdit()
+    {
+        TextEditingChangedEventArgs? change = null;
+        try
+        {
+            if (_batchDepth <= 0)
+                throw new InvalidOperationException("No batch edit is active.");
+            if (--_batchDepth == 0)
+            {
+                if (_batchStartValue is { } start && start.Text != _value.Text &&
+                    _value.Composing == null)
+                {
+                    PushHistory(_undo, start);
+                    _redo.Clear();
+                }
+                change = _batchLastChange;
+                _batchStartValue = null;
+                _batchLastChange = null;
+            }
+        }
+        finally
+        {
+            Monitor.Exit(_sync);
+        }
+
+        if (change != null)
+            Changed?.Invoke(this, change);
+        FlushDeferredExternalValue();
+    }
+
+    private sealed class BatchEditScope(TextEditController owner) : IDisposable
+    {
+        private TextEditController? _owner = owner;
+        public void Dispose() => Interlocked.Exchange(ref _owner, null)?.EndBatchEdit();
     }
 
     private static string ReplaceRange(string source, TextRange range, string text) =>

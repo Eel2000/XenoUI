@@ -2,6 +2,7 @@ using SkiaSharp;
 using XenoUI.Core.Components.Enums;
 using XenoUI.Core.Components.Primary;
 using XenoUI.Core.Doddb;
+using XenoUI.Core.Text;
 
 namespace XenoUI.Core.Pillars;
 
@@ -70,21 +71,52 @@ public class RenderSystem : IDisposable
     /// <param name="rootEntityId">The root entity to start rendering from. Determines tree traversal order.</param>
     /// <param name="density">The screen density factor, used to convert layout units to physical pixels.</param>
     /// <param name="showDebugBounds">When true, draws cyan wireframe bounds and entity IDs for debugging.</param>
-    public void Render(SKCanvas canvas, XenoUICacheMemory cacheMemory, int rootEntityId, float density, bool showDebugBounds = false)
+    /// <param name="showTextCaret">When true, paints the caret of the focused collapsed selection.</param>
+    public void Render(SKCanvas canvas, XenoUICacheMemory cacheMemory, int rootEntityId, float density,
+        bool showDebugBounds = false, bool showTextCaret = true)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
         if (showDebugBounds)
             _debugTextFont.Size = 10f * Math.Max(density, 1f);
 
         // Depth-first tree traversal: parent drawn first, children drawn on top
-        RenderEntity(canvas, cacheMemory, rootEntityId, density, showDebugBounds);
+        RenderEntity(canvas, cacheMemory, rootEntityId, density, showDebugBounds, showTextCaret);
+        DrawTextSelectionToolbar(canvas, cacheMemory, density);
+    }
+
+    private void DrawTextSelectionToolbar(SKCanvas canvas,
+        XenoUICacheMemory cacheMemory, float density)
+    {
+        if (!TextSelectionToolbar.TryGet(cacheMemory, out var toolbar)) return;
+        var bounds = new SKRect(toolbar.Bounds.Left * density, toolbar.Bounds.Top * density,
+            toolbar.Bounds.Right * density, toolbar.Bounds.Bottom * density);
+        var background = GetPaintForColor(0xEE111827);
+        canvas.DrawRoundRect(bounds, 9f * density, 9f * density, background);
+        var font = GetOrCreateFontWithTypeface(12f * density, -1, cacheMemory);
+        var textPaint = GetPaintForColor(0xFFFFFFFF);
+        for (int i = 0; i < toolbar.ItemCount; i++)
+        {
+            var item = toolbar.ItemBounds(i);
+            string label = toolbar.CommandAt(i) switch
+            {
+                TextEditingCommand.Cut => "Cut",
+                TextEditingCommand.Copy => "Copy",
+                TextEditingCommand.Paste => "Paste",
+                _ => "All"
+            };
+            float x = (item.Left + item.Right) * 0.5f * density;
+            float y = (item.Top + item.Bottom) * 0.5f * density -
+                (font.Metrics.Ascent + font.Metrics.Descent) * 0.5f;
+            canvas.DrawText(label, x, y, SKTextAlign.Center, font, textPaint);
+        }
     }
 
     /// <summary>
     /// Recursively renders a single entity and then its children (depth-first).
     /// This ensures correct Z-order: parent background → child content.
     /// </summary>
-    private void RenderEntity(SKCanvas canvas, XenoUICacheMemory cacheMemory, int entityId, float density, bool showDebugBounds)
+    private void RenderEntity(SKCanvas canvas, XenoUICacheMemory cacheMemory, int entityId,
+        float density, bool showDebugBounds, bool showTextCaret)
     {
         // Skip dead (soft-deleted) entities
         ref var state = ref cacheMemory.EntityStates.Get(entityId);
@@ -205,6 +237,63 @@ public class RenderSystem : IDisposable
                 canvas.DrawText(text, textX, textY, skAlignment, font, textPaint);
             }
 
+            if (cacheMemory.TextEditors.TryGetValue(entityId, out var editor))
+            {
+                float contentX = transform.X + style.PaddingLeft;
+                float contentY = transform.Y + style.PaddingTop;
+                float contentWidth = Math.Max(1f,
+                    transform.Width - style.PaddingLeft - style.PaddingRight);
+                float contentHeight = Math.Max(1f,
+                    transform.Height - style.PaddingTop - style.PaddingBottom);
+                var layout = editor.CaptureLayoutViewport(contentWidth, contentHeight);
+                var paragraph = layout.Paragraph;
+                float paragraphY = editor.Multiline ? contentY :
+                    contentY + Math.Max(0, (contentHeight - paragraph.Height) / 2f);
+                var value = layout.Value;
+
+                canvas.Save();
+                canvas.ClipRect(new SKRect(contentX * density, contentY * density,
+                    (contentX + contentWidth) * density,
+                    (contentY + contentHeight) * density));
+                canvas.Translate((contentX - editor.Viewport.ScrollX) * density,
+                    (paragraphY - editor.Viewport.ScrollY) * density);
+                canvas.Scale(density);
+                paragraph.Paint(canvas, 0, 0, value.Selection);
+
+                if (editor.IsFocused && showTextCaret && value.Selection.IsCollapsed)
+                {
+                    var caret = paragraph.GetCaretRect(value.Selection.Extent);
+                    if (caret.Height <= 0)
+                        caret = new SKRect(0, 0, 1.5f, editor.FontSize * 1.25f);
+                    var caretPaint = GetPaintForColor(0xFF6D28D9);
+                    canvas.DrawRect(caret.Left, caret.Top, 1.5f, caret.Height, caretPaint);
+                }
+                else if (editor.IsFocused && !value.Selection.IsCollapsed)
+                {
+                    var handlePaint = GetPaintForColor(0xFF6D28D9);
+                    var startCaret = paragraph.GetCaretRect(value.Selection.Start);
+                    var endCaret = paragraph.GetCaretRect(value.Selection.End);
+                    const float handleRadius = 4f;
+                    canvas.DrawRect(startCaret.Left, startCaret.Top, 1.5f,
+                        startCaret.Height, handlePaint);
+                    canvas.DrawCircle(startCaret.Left + 0.75f,
+                        Math.Max(startCaret.Top + handleRadius,
+                            startCaret.Bottom - handleRadius), handleRadius, handlePaint);
+                    canvas.DrawRect(endCaret.Left, endCaret.Top, 1.5f,
+                        endCaret.Height, handlePaint);
+                    canvas.DrawCircle(endCaret.Left + 0.75f,
+                        Math.Max(endCaret.Top + handleRadius,
+                            endCaret.Bottom - handleRadius), handleRadius, handlePaint);
+                }
+                if (value.Composing is { } composing && composing.Length > 0)
+                {
+                    var underlinePaint = GetPaintForColor(0xFF6D28D9);
+                    foreach (var segment in paragraph.GetRangeUnderlines(composing))
+                        canvas.DrawRect(segment, underlinePaint);
+                }
+                canvas.Restore();
+            }
+
             // ── Restore clip ─────────────────────────────────────
             // Note: clip is restored AFTER children to clip them too
             if (showDebugBounds)
@@ -290,7 +379,7 @@ public class RenderSystem : IDisposable
                     if (childEnd < viewportStart || childStart > viewportEnd)
                         continue;
 
-                    RenderEntity(canvas, cacheMemory, childId, density, showDebugBounds);
+                    RenderEntity(canvas, cacheMemory, childId, density, showDebugBounds, showTextCaret);
                 }
 
                 canvas.Restore();
@@ -300,7 +389,7 @@ public class RenderSystem : IDisposable
                 // Normal (non-scrollable) children
                 foreach (int childId in children)
                 {
-                    RenderEntity(canvas, cacheMemory, childId, density, showDebugBounds);
+                    RenderEntity(canvas, cacheMemory, childId, density, showDebugBounds, showTextCaret);
                 }
             }
         }

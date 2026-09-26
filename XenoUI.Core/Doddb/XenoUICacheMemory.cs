@@ -1,6 +1,7 @@
 using XenoUI.Core.Components.Enums;
 using XenoUI.Core.Components.Primary;
 using XenoUI.Core.Memory;
+using XenoUI.Core.Text;
 
 namespace XenoUI.Core.Doddb;
 
@@ -87,6 +88,7 @@ public class XenoUICacheMemory : IDisposable
     /// Cleared during Reset() — the ScrollState objects themselves live in page fields.
     /// </summary>
     public readonly ScrollTable ScrollTable = new();
+    public readonly Dictionary<int, EditableTextNode> TextEditors = new();
 
     /// <summary>
     /// Gets the total number of entities currently managed within the <see cref="Styles"/> slab allocator.
@@ -198,6 +200,7 @@ public class XenoUICacheMemory : IDisposable
         // app-lifetime native assets (SKImage/SKTypeface) loaded once at startup.
         // Clearing them would destroy Skia handles needed by the next Body() call.
         ScrollTable.Clear();
+        TextEditors.Clear();
         ChildrenMap.Clear();
     }
 
@@ -218,6 +221,7 @@ public class XenoUICacheMemory : IDisposable
         Strings.Clear();
         Callbacks.Clear();
         ScrollTable.Clear();
+        TextEditors.Clear();
         ChildrenMap.Clear();
     }
 }
