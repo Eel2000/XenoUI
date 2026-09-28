@@ -1,5 +1,7 @@
 # XenoUI text input architecture
 
+> **Note de conception.** Ce document explique la recherche ayant inspiré l’implémentation ; il ne constitue pas le contrat public. Référence actuelle : [architecture texte et NativeTunnel](architecture/text-input-and-native.md).
+
 Status: first interactive implementation on `codex/native-text-input`.
 Android has been exercised on a Samsung SM-A155F; iOS compiles but has not
 been exercised on a device. This is not yet a release-ready text control.

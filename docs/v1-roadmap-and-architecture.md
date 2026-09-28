@@ -1,5 +1,7 @@
 # XenoUI v1 — feuille de route et décisions d’architecture
 
+> **Roadmap historique.** Certains points sont implémentés, modifiés ou abandonnés. La trajectoire auditée actuelle est [Décisions et trajectoire V1](architecture/decisions-v1.md).
+
 ## Résumé exécutif
 
 XenoUI possède déjà une direction technique distinctive : une API déclarative en C#, un arbre d’entités compact, un layout maison et un rendu SkiaSharp commun à Android et iOS. Le noyau est suffisamment avancé pour justifier une v1, mais la priorité doit être la fiabilité des contrats internes plutôt que l’augmentation rapide du nombre de widgets.

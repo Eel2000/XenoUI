@@ -1,0 +1,54 @@
+# Documentation XenoUI
+
+[Accueil du dépôt](../README.md) · [Guide développeur](developer-guide.md) · [Dépannage](troubleshooting.md) · [Architecture](architecture/README.md)
+
+Cet index est le point d’entrée officiel de la documentation du dépôt. Il distingue les documents de référence actuels des notes historiques afin d’éviter qu’un ancien plan soit pris pour le comportement du code.
+
+## Parcours recommandés
+
+### Développeur d’application
+
+1. [Guide développeur](developer-guide.md) : installation, création d’un projet, API, état, navigation, assets, texte, appareils et IDE.
+2. [Dépannage par symptôme](troubleshooting.md) : appareil absent, build, écran vide, scroll, clavier, assets et navigation.
+3. [`SampleApp`](../samples/SampleApp) : démonstration exécutable des capacités actuelles.
+
+### Contributeur framework
+
+1. [Vue d’ensemble de l’architecture](architecture/README.md).
+2. [Runtime, composition et rendu](architecture/runtime.md).
+3. [Texte, IME et NativeTunnel](architecture/text-input-and-native.md).
+4. [SDK, plateformes et outillage](architecture/tooling-and-platforms.md).
+5. [Décisions, dette et trajectoire V1](architecture/decisions-v1.md).
+
+## Statut des documents
+
+| Document | Statut | Rôle |
+|---|---|---|
+| [Guide développeur](developer-guide.md) | **Canonique** | Contrat d’usage public constaté dans le code actuel |
+| [Dépannage](troubleshooting.md) | **Canonique** | Diagnostic opérationnel |
+| [Module d’architecture](architecture/README.md) | **Canonique** | Référence interne et guide de contribution |
+| [SDK et setup projet](sdk-and-project-setup.md) | Référence ciblée | Détails historiques et notes du SDK ; le guide canonique prévaut |
+| [Flutter-style text input](flutter-style-text-input.md) | Note de conception | Recherche ayant guidé le tunnel IME ; pas un contrat public |
+| [Plan text input](text-input-implementation.md) | Historique | Proposition antérieure à l’implémentation actuelle |
+| [Architecture historique](architecture.md) | Remplacé | Conservé pour traçabilité ; utiliser le module d’architecture |
+| [Cycle de vie historique](app-lifecycle.md) | Historique | Peut contenir des détails obsolètes |
+| [Roadmap V1 historique](v1-roadmap-and-architecture.md) | Historique | Intentions initiales, pas état d’avancement officiel |
+
+## Source de vérité
+
+En cas de contradiction, appliquer cet ordre :
+
+1. code et tests de la branche courante ;
+2. documentation canonique ;
+3. notes de conception ;
+4. plans et roadmaps historiques.
+
+Le dépôt est pré-V1 : un comportement observé n’est stable que s’il est couvert par un test et explicitement présenté comme contrat. Les limitations connues sont centralisées dans [Décisions et trajectoire V1](architecture/decisions-v1.md#dette-technique-et-risques).
+
+## Conventions
+
+- Les dimensions publiques sont exprimées en unités logiques : dp Android, points iOS.
+- Les couleurs sont des entiers ARGB `0xAARRGGBB`.
+- Les positions de texte utilisent des offsets UTF-16, comme les API natives Android/iOS.
+- Les commandes sont montrées depuis la racine du dépôt.
+- Les blocs PowerShell et Bash signalent les différences de syntaxe quand elles comptent.

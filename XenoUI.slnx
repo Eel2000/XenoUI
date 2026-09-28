@@ -14,6 +14,9 @@
     <Project Path="XenoUI.Ios/XenoUI.Ios.csproj" />
   </Folder>
   <Folder Name="/src/XenoUI.Sdk/" />
+  <Folder Name="/src/XenoUI.Tooling/">
+    <Project Path="XenoUI.Tooling/XenoUI.Tooling.csproj" />
+  </Folder>
   <Folder Name="/src/XenoUI.Sdk/BuildTasks/">
     <Project Path="XenoUI.BuildTasks/XenoUI.BuildTasks.csproj" Id="1261eac6-a2df-442f-b8f4-3b2360c37b96" />
   </Folder>
@@ -23,5 +26,6 @@
   </Folder>
   <Folder Name="/tests/">
     <Project Path="tests/XenoUI.Core.RegressionTests/XenoUI.Core.RegressionTests.csproj" />
+    <Project Path="tests/XenoUI.Tooling.RegressionTests/XenoUI.Tooling.RegressionTests.csproj" />
   </Folder>
 </Solution>

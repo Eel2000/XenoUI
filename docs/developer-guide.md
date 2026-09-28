@@ -1,0 +1,573 @@
+# Guide développeur XenoUI
+
+[Accueil](../README.md) · [Index docs](README.md) · [Dépannage](troubleshooting.md) · [Architecture](architecture/README.md)
+
+Ce guide décrit l’usage du code présent dans ce dépôt. Il s’adresse aux développeurs d’applications et aux contributeurs du framework. XenoUI étant pré-V1, les exemples utilisent les imports locaux `Sdk.props`/`Sdk.targets` : il n’existe pas encore de SDK publié et versionné à installer depuis NuGet.
+
+## 1. Périmètre et maturité
+
+XenoUI fournit aujourd’hui :
+
+- un runtime déclaratif C# et un moteur de layout flex-like interne ;
+- un rendu SkiaSharp commun à Android et iOS ;
+- une navigation par pile, avec bouton Retour natif Android ;
+- du scrolling, des images, polices, icônes, boutons et effets ;
+- un éditeur de texte dessiné par XenoUI, connecté à l’IME natif ;
+- un CLI de découverte/lancement Android et une extension VS Code expérimentale.
+
+Android est le parcours de référence validé dans le dépôt. iOS nécessite macOS/Xcode et n’est pas validé par la CI ou la machine Windows actuelle. Les listes nommées `LazyColumn`/`LazyRow` ne recyclent pas encore leurs enfants.
+
+## 2. Prérequis
+
+### Commun
+
+- SDK .NET 10 (`dotnet --version`) ;
+- Git ;
+- workload correspondant à la cible ;
+- un IDE facultatif : Visual Studio ou VS Code avec C# Dev Kit.
+
+```powershell
+dotnet workload install android
+dotnet workload install ios
+dotnet workload list
+```
+
+N’installez `ios` que sur une machine capable de construire iOS. La compilation et l’exécution iOS exigent macOS, Xcode, les simulateurs/runtime compatibles et, pour un appareil physique, la configuration Apple de signature.
+
+### Android
+
+- Android SDK, platform-tools et au moins une plateforme Android ;
+- `adb` accessible par `ANDROID_SDK_ROOT`, `ANDROID_HOME`, l’emplacement SDK utilisateur standard ou le `PATH` ;
+- un émulateur démarré ou un téléphone avec Options développeur et Débogage USB.
+
+Vérification :
+
+```powershell
+adb devices -l
+dotnet run --project XenoUI.Tooling/XenoUI.Tooling.csproj -- devices
+```
+
+Un téléphone `unauthorized` doit être déverrouillé ; acceptez ensuite l’empreinte RSA « Autoriser le débogage USB ».
+
+## 3. Cloner, restaurer et valider le dépôt
+
+Depuis la racine :
+
+```powershell
+dotnet restore XenoUI.Core/XenoUI.Core.csproj
+dotnet restore XenoUI.BuildTasks/XenoUI.BuildTasks.csproj
+dotnet restore samples/SampleApp/SampleApp.csproj -p:TargetFramework=net10.0-android
+dotnet run --project tests/XenoUI.Core.RegressionTests/XenoUI.Core.RegressionTests.csproj
+dotnet run --project tests/XenoUI.Tooling.RegressionTests/XenoUI.Tooling.RegressionTests.csproj
+dotnet build samples/SampleApp/SampleApp.csproj -f net10.0-android
+```
+
+Les suites de régression sont des exécutables console : utilisez `dotnet run`, pas `dotnet test`.
+
+## 4. Créer une application dans le dépôt
+
+Le projet consommateur importe les deux fichiers SDK locaux. L’import de `Sdk.props` précède les propriétés et celui de `Sdk.targets` ferme le projet.
+
+```xml
+<Project Sdk="Microsoft.NET.Sdk">
+  <Import Project="../../Sdk.props" />
+
+  <PropertyGroup>
+    <TargetFrameworks>net10.0-android;net10.0-ios</TargetFrameworks>
+    <OutputType>Exe</OutputType>
+    <XenoAppId>com.example.myapp</XenoAppId>
+    <XenoAppName>My Xeno App</XenoAppName>
+    <ApplicationVersion>1</ApplicationVersion>
+    <ApplicationDisplayVersion>1.0</ApplicationDisplayVersion>
+  </PropertyGroup>
+
+  <Import Project="../../Sdk.targets" />
+</Project>
+```
+
+Adaptez les chemins relatifs à l’emplacement de votre projet. Valeurs par défaut surchargeables :
+
+| Propriété | Défaut | Rôle |
+|---|---:|---|
+| `XenoAppId` | `com.xenoui.unnamed` | Identifiant d’application, utilisé comme `ApplicationId` |
+| `XenoAppName` | nom du projet | Nom affiché |
+| `XenoMinAndroidVersion` | `24` | Version Android minimale |
+| `XenoMinIosVersion` | `13.0` | Version iOS minimale |
+
+Le SDK injecte les références XenoUI, les `using` globaux, les points d’entrée natifs, les assets et les propriétés de plateforme. Il n’est normalement pas nécessaire de créer `MainActivity.cs` ou `Main.cs`.
+
+### Structure conseillée
+
+```text
+MyApp/
+├── MyApp.csproj
+├── App.cs
+├── Pages/
+│   └── HomePage.cs
+└── Assets/
+    ├── Images/
+    └── Fonts/
+```
+
+### Application et première page
+
+```csharp
+public sealed class App : XenoApp
+{
+    public override void OnStart()
+    {
+        Page<HomePage>();
+        Page<DetailsPage>();
+        Navigate<HomePage>();
+    }
+}
+
+public sealed class HomePage : XenoPage
+{
+    public override XenoComponent Body() =>
+        Column(
+            Text("Bonjour XenoUI", 28),
+            Button("Ouvrir", () => Navigate<DetailsPage>())
+        ).Padding(24).Gap(16);
+}
+```
+
+`OnStart()` doit naviguer vers une page initiale. Une page non enregistrée dans `OnStart()` provoque une `InvalidOperationException` lors de `Navigate<TPage>()`.
+
+## 5. Construire et lancer
+
+### Android
+
+Lister les cibles :
+
+```powershell
+dotnet run --project XenoUI.Tooling/XenoUI.Tooling.csproj -- devices
+dotnet run --project XenoUI.Tooling/XenoUI.Tooling.csproj -- devices --json
+dotnet run --project XenoUI.Tooling/XenoUI.Tooling.csproj -- devices --watch
+```
+
+Construire puis installer/lancer :
+
+```powershell
+dotnet run --project XenoUI.Tooling/XenoUI.Tooling.csproj -- run `
+  --project samples/SampleApp/SampleApp.csproj `
+  --device R58X70F8NPN `
+  --framework net10.0-android `
+  --configuration Debug
+```
+
+Le CLI choisit le RID depuis l’ABI de la cible (`android-arm64`, `android-x64`, etc.), construit l’APK signé de debug, exécute `adb install -r -t`, puis lance l’activité. `--no-build` réutilise un APK déjà produit pour le même RID.
+
+Si l’outil est ultérieurement packagé et installé comme .NET tool, les mêmes commandes deviennent `xeno devices` et `xeno run ...`. Cette distribution n’est pas encore publiée dans l’état actuel du dépôt.
+
+### iOS
+
+Sur macOS :
+
+```bash
+dotnet restore samples/SampleApp/SampleApp.csproj -p:TargetFramework=net10.0-ios
+dotnet build samples/SampleApp/SampleApp.csproj -f net10.0-ios
+```
+
+Le CLI `xeno` n’a pas encore de provider iOS. Utilisez les outils .NET/iOS et Xcode pour sélectionner, signer et lancer la cible. Ne considérez pas une compilation iOS depuis Windows comme une validation runtime.
+
+## 6. Modèle de composition
+
+Une page retourne un `XenoComponent`. Les factories créent des entités dans le moteur ; les modificateurs ajustent leurs composants de style, rendu ou interaction.
+
+### Primitives
+
+| Factory | Usage |
+|---|---|
+| `Column(children)` | Empilement vertical |
+| `Row(children)` | Empilement horizontal |
+| `Box(width, height)` | Rectangle ou conteneur |
+| `ZStack(children)` | Superposition selon l’ordre des enfants |
+| `Text(value, size)` | Texte statique ou réactif |
+| `Spacer()` | Espace flexible (`FlexGrow(1)`) |
+| `Image(asset)` | Image embarquée |
+| `Icon(icon, size)` | Glyphe de police |
+| `LazyColumn(...)` | Liste verticale scrollable, sans recyclage actuel |
+| `LazyRow(...)` | Liste horizontale scrollable, sans recyclage actuel |
+| `TextField(...)` | Champ mono-ligne custom-painted |
+| `TextArea(...)` | Champ multi-ligne custom-painted |
+
+### Layout et centrage
+
+```csharp
+Row(
+    Box(48, 48).Background(0xFF6D28D9).CornerRadius(12),
+    Column(
+        Text("Titre", 18),
+        Text("Sous-titre", 13).TextColor(0xFF6B7280)
+    ),
+    Spacer(),
+    Text("42")
+)
+.Gap(12)
+.Padding(16)
+.CrossAxis(CrossAxisAlignment.Center)
+.Background(0xFFFFFFFF);
+```
+
+Modificateurs principaux :
+
+- taille/espace : `Width`, `Height`, `Size`, `Padding`, `Margin`, `Gap`, `FlexGrow` ;
+- alignement : `MainAxis`, `CrossAxis`, `AlignSelf`, `CenterContent` ;
+- visuel : `Background`, `CornerRadius`, `Elevation`, `Shadow` ;
+- texte : `TextColor`, `FontSize`, `FontFamily`, `TextAlign` ;
+- interaction : `Clickable`, `Scrollable` ;
+- image : `ScaleMode`.
+
+Les couleurs sont ARGB : `0xFF6D28D9` est opaque ; `0x336D28D9` est translucide. Les dimensions sont logiques, pas des pixels physiques.
+
+### Boutons et effets
+
+```csharp
+Button("Enregistrer", Save, fontSize: 16, textColor: 0xFFFFFFFF)
+    .Background(0xFF2563EB)
+    .CornerRadius(16)
+    .Padding(20, 14)
+    .Elevation(4)
+    .FlexGrow(1);
+```
+
+Le bouton standard fournit un feedback pressé par assombrissement. Il retourne un composant normal : tous les modificateurs restent disponibles.
+
+## 7. État, mises à jour et reconstruction
+
+### Mise à jour fine du texte
+
+```csharp
+private readonly XenoUI.Core.Hooks.State<int> _count = UseState(0);
+
+public override XenoComponent Body() =>
+    Column(
+        Text($"Total : {_count}"),
+        Text(_count, 28),
+        Button("+1", () => _count.Value++)
+    );
+```
+
+`Text(State<T>)` et les chaînes interpolées réactives s’abonnent à l’état. Une nouvelle valeur marque seulement le texte concerné pour mesure/rendu ; le framework ne reconstruit pas automatiquement tout l’arbre.
+
+### Changement structurel
+
+Pour ajouter/retirer des composants ou modifier une branche conditionnelle, conservez l’état dans un champ de page et appelez `Rebuild()` :
+
+```csharp
+private bool _expanded;
+
+public override XenoComponent Body() =>
+    Column(
+        Button(_expanded ? "Réduire" : "Développer", () =>
+        {
+            _expanded = !_expanded;
+            Rebuild();
+        }),
+        _expanded ? Text("Détails") : XenoComponent.None
+    );
+```
+
+Une reconstruction remet à zéro l’arbre ECS transitoire et rappelle `Body()` sous verrou. Elle ne diff pas l’ancien et le nouvel arbre. Les objets persistants (`State`, `ScrollState`, `TextEditController`) doivent être des champs de page, jamais des variables recréées dans `Body()`.
+
+> Dans le `SampleApp`, un `UseState` local est utilisé à des fins de démonstration. Pour une identité et une durée de vie non ambiguës à travers les reconstructions, préférez un champ.
+
+## 8. Navigation et Retour natif
+
+Les pages sont instanciées une seule fois lors de `Page<T>()`, puis réutilisées. Leurs champs conservent donc leur valeur entre les navigations.
+
+```csharp
+public override void OnStart()
+{
+    Page<HomePage>();
+    Page<SettingsPage>();
+    Navigate<HomePage>();
+}
+```
+
+Dans une page :
+
+```csharp
+Button("Réglages", () => Navigate<SettingsPage>());
+Button("Retour", GoBack);
+```
+
+Sur Android 7–12, l’hôte intercepte `OnBackPressed`. À partir d’Android 13, il enregistre un callback `OnBackInvokedDispatcher` seulement lorsque `CanGoBack` est vrai. `TryGoBack()` dépile une page ; à la racine, l’OS reprend son comportement normal.
+
+Sur iOS, utilisez pour l’instant une action visible `GoBack()`. L’intégration du geste interactif natif n’est pas encore équivalente.
+
+## 9. Scrolling et listes
+
+### Conteneur scrollable
+
+```csharp
+private readonly ScrollState _scroll = new();
+
+public override XenoComponent Body() =>
+    Column(
+        Text("Section 1"),
+        Text("Section 2"),
+        Text("Section 3")
+    )
+    .CrossAxis(CrossAxisAlignment.Stretch)
+    .Scrollable(_scroll);
+```
+
+Le moteur borne l’offset au contenu, arrête le mouvement lorsque le contenu tient dans le viewport, applique inertie/rebond et clippe rendu et hit-testing. Si le contenu rétrécit, l’offset est re-clampé.
+
+### Liste
+
+```csharp
+private readonly ScrollState _peopleScroll = new();
+
+public override XenoComponent Body() =>
+    LazyColumn(_peopleScroll, _people.Count, 64f, index =>
+        Row(
+            Text(_people[index].Name),
+            Spacer(),
+            Text(_people[index].Status)
+        ).Height(64).Padding(16)
+    ).FlexGrow(1);
+```
+
+`estimatedItemHeight`/`estimatedItemWidth` participe au calcul de l’étendue. Toutefois, l’implémentation actuelle appelle le builder pour tous les éléments afin d’éviter un viewport vide : ne l’utilisez pas encore pour des collections massives. Le recyclage keyed est une priorité V1.
+
+## 10. Assets, images, icônes et polices
+
+Tout fichier sous `Assets/**/*` devient une ressource embarquée avec le préfixe logique `XenoAsset/`.
+
+```text
+Assets/
+├── Images/avatar.png
+└── Fonts/Inter-Regular.ttf
+```
+
+```csharp
+Image("avatar")
+    .Size(96, 96)
+    .ScaleMode(ImageScaleMode.Cover)
+    .CornerRadius(48);
+
+Text("Bonjour", 24).FontFamily("Inter-Regular");
+```
+
+Modes image : `Cover`, `Fit`, `Fill`, `None`. L’image utilise sa taille naturelle si aucune taille n’est imposée. Les fichiers `.ttf` et `.otf` sont chargés et mis en cache par le runtime.
+
+Le nom court sans extension est pratique, mais deux assets de même nom peuvent entrer en collision ; le premier trouvé gagne. Utilisez un chemin relatif explicite si nécessaire.
+
+`Icon(IconDef)` utilise les définitions de la bibliothèque standard. `Icon(glyph, fontName, size)` accepte aussi une police d’icônes embarquée.
+
+## 11. Saisie de texte et IME
+
+XenoUI suit une architecture hybride proche de Flutter : le système d’exploitation reste propriétaire de la session d’entrée (IME, langue, composition, dictée, autocorrection, emoji), tandis que XenoUI dessine le texte, le curseur, la sélection et le fond. Le contrôle natif est caché et synchronise un snapshot complet.
+
+### Champ mono-ligne
+
+```csharp
+private readonly TextEditController _email = new();
+
+TextField(
+    _email,
+    "nom@example.com",
+    new TextInputConfiguration(
+        NativeKeyboardType.Email,
+        NativeInputAction.Next,
+        AutoCorrect: false,
+        AutofillHint: NativeAutofillHint.Email,
+        AccessibilityLabel: "Adresse e-mail"),
+    onAction: action => HandleAction(action)
+).Height(54);
+```
+
+### Champ multi-ligne
+
+```csharp
+private readonly TextEditController _note = new("Texte initial");
+
+TextArea(
+    _note,
+    "Écrire une note…",
+    new TextInputConfiguration(
+        NativeKeyboardType.Multiline,
+        NativeInputAction.None,
+        AccessibilityLabel: "Note")
+).Height(160);
+```
+
+### Mot de passe personnalisable
+
+```csharp
+private readonly TextEditController _password = new();
+private bool _reveal;
+
+Column(
+    TextField(
+        _password,
+        "Mot de passe",
+        new TextInputConfiguration(
+            NativeKeyboardType.Password,
+            Secure: true,
+            AutofillHint: NativeAutofillHint.Password),
+        obscureText: !_reveal),
+    Button(_reveal ? "Masquer" : "Afficher", () =>
+    {
+        _reveal = !_reveal;
+        Rebuild();
+    })
+);
+```
+
+`Secure` configure la sémantique native ; `obscureText` décide séparément du rendu masqué. Cette séparation permet un bouton afficher/masquer sans abandonner l’IME natif.
+
+### Contrôleur et édition
+
+`TextEditController.Value` contient texte, sélection et plage de composition. Les index sont des offsets UTF-16. API utiles :
+
+- `SetValue`, `SetSelection`, `ReplaceSelection` ;
+- `CommitText`, `SetComposingText`, `FinishComposition` ;
+- `DeleteBackward`, `DeleteSurroundingText`, `DeleteSurroundingCodePoints` ;
+- `GetTextBeforeSelection`, `GetTextAfterSelection`, `GetSelectedText` ;
+- `Undo`, `Redo`, `CanUndo`, `CanRedo`, `BeginBatchEdit` ;
+- événement `Changed` avec origine et version.
+
+```csharp
+_note.Changed += (_, change) =>
+    Console.WriteLine($"v{change.Version}: {change.Value.Text}");
+
+_note.Undo();
+_note.Redo();
+_note.SetSelection(new TextSelection(0, _note.Value.Text.Length));
+```
+
+Le moteur gère la composition, les paires de substitution, la suppression par points de code, les emoji/grappes, la sélection de mot, les poignées, la barre contextuelle et le scrolling interne multi-ligne. Les champs sécurisés n’exposent pas Copier/Couper.
+
+### Limites texte
+
+- style interne encore peu paramétrable : taille, padding et couleurs de base sont partiellement fixés ;
+- arbre d’accessibilité global incomplet malgré l’éditeur natif caché ;
+- matériel clavier, dictée et toutes les langues doivent encore être couverts par une matrice de tests appareils ;
+- la validité de la géométrie curseur/sélection dépend du snapshot atomique layout-paragraphe ; ne contournez pas le contrôleur.
+
+## 12. NativeTunnel
+
+`XenoApp.Native` expose un registre typé de capacités fournies par l’hôte (`Get<T>()` pour une capacité optionnelle, `Require<T>()` pour un besoin obligatoire).
+
+Le registre actuel contient principalement `ITextInputCapability` et `IClipboardCapability`, consommés par le runtime. Attention : `XenoPage.App` est encore interne ; une page applicative ne possède donc pas aujourd’hui d’accès public propre au tunnel. L’exposition/injection de capacités aux pages fait partie du contrat public à finaliser avant V1. Ne contournez pas cette limite par un singleton plateforme.
+
+Pour une fonctionnalité future (batterie, notification, audio, appel, réseau spécialisé), définissez un contrat `INativeCapability` dans le cœur, implémentez-le dans chaque hôte, puis enregistrez-le avant le premier build. N’introduisez pas de types Android/UIKit dans `XenoUI.Core`.
+
+## 13. Visual Studio
+
+1. Ouvrez `XenoUI.slnx`.
+2. Laissez la restauration des workloads/projets se terminer.
+3. Définissez `SampleApp` comme projet de démarrage.
+4. Sélectionnez le TFM Android et une cible Android standard de Visual Studio.
+5. Construisez/déployez.
+
+Le SDK expose les capacités `XenoUI`, `Android` et `AndroidApplication` nécessaires à l’évaluation de projet. L’entrée `<Deploy />` de la solution autorise le déploiement de `SampleApp`.
+
+En cas d’absence de cible, validez d’abord `adb devices -l`, puis `xeno devices`. Si le CLI voit le téléphone mais pas Visual Studio, rechargez la solution après avoir choisi le TFM Android et vérifiez l’installation du workload Android de Visual Studio.
+
+## 14. VS Code
+
+L’extension expérimentale se trouve dans `tools/vscode-xenoui`. Elle détecte un workspace dont un `.csproj` cible Android et importe XenoUI. Elle fournit :
+
+- `XenoUI: Refresh Devices` ;
+- `XenoUI: Select Device` ;
+- `XenoUI: Run on Selected Device` ;
+- un indicateur de cible dans la barre de statut.
+
+Elle rafraîchit les appareils périodiquement et appelle le CLI. Dans ce dépôt, elle utilise le projet `XenoUI.Tooling`; chez un consommateur, elle attend `xeno` sur le `PATH` ou une configuration `xenoui.cliPath`.
+
+Pour installer ses dépendances et produire le VSIX :
+
+```powershell
+Set-Location tools/vscode-xenoui
+npm install
+npm run package
+```
+
+Le `package.json` ne déclare actuellement ni compilation ni suite de tests dédiée : c’est une lacune à combler avant publication Marketplace.
+
+## 15. Debugging
+
+### Build détaillé
+
+```powershell
+dotnet build samples/SampleApp/SampleApp.csproj `
+  -f net10.0-android -v:diagnostic
+```
+
+### Logs Android
+
+```powershell
+adb logcat
+adb shell pidof com.xenoui.sample
+adb logcat --pid=<pid>
+```
+
+### Inspection MSBuild
+
+```powershell
+dotnet msbuild samples/SampleApp/SampleApp.csproj `
+  -p:TargetFramework=net10.0-android `
+  -getProperty:ApplicationId
+```
+
+Un écran vide ou un crash de navigation doit être recherché dans l’ordre suivant : exception de `Body()`, page non enregistrée, objet persistant créé dans `Body()`, accès à une entité d’un arbre précédent, puis erreur layout/render. Voir le [dépannage](troubleshooting.md).
+
+## 16. Tests et stratégie de validation
+
+Avant toute contribution runtime :
+
+```powershell
+dotnet run --project tests/XenoUI.Core.RegressionTests/XenoUI.Core.RegressionTests.csproj
+dotnet run --project tests/XenoUI.Tooling.RegressionTests/XenoUI.Tooling.RegressionTests.csproj
+dotnet build samples/SampleApp/SampleApp.csproj -f net10.0-android
+```
+
+Puis validez sur appareil ou émulateur les parcours affectés :
+
+- démarrage et retour racine ;
+- navigation répétée avant/arrière ;
+- scrolling jusqu’aux deux bornes, contenu court et contenu qui rétrécit ;
+- rotation/redimensionnement si concerné ;
+- saisie accents/emoji/CJK/RTL, composition, sélection, undo/redo ;
+- clavier affiché/caché et changement de champ ;
+- reconstruction pendant une session texte.
+
+Un changement Android doit conserver la compilation iOS au minimum ; un changement de contrat natif doit recevoir deux implémentations ou déclarer explicitement la cible non supportée.
+
+## 17. Contribuer au framework
+
+1. Lisez le [module d’architecture](architecture/README.md).
+2. Identifiez la frontière correcte : Core, StandardLibrary, hôte plateforme, BuildTasks, Tooling ou IDE.
+3. Ajoutez d’abord une régression reproductible.
+4. Gardez les types natifs hors de `XenoUI.Core`.
+5. Ne stockez jamais une référence vers une entrée de slab au-delà d’une mutation/reset.
+6. Assurez l’atomicité snapshot/layout/render et ignorez les callbacks d’une ancienne version d’arbre.
+7. Mettez à jour la documentation canonique et la section de dette si le contrat évolue.
+
+Les changements à risque élevé sont : allocation/libération native, reconstruction, texte/IME, calcul des offsets UTF-16, scrolling animé, cycle de vie hôte et génération MSBuild.
+
+## 18. Versionnage, release et compatibilité
+
+Le dépôt ne contient actuellement ni tag de release stable, ni package SDK consommable, ni matrice CI multiplateforme formalisée. Jusqu’à V1 :
+
+- considérez le commit Git comme seule version reproductible ;
+- ne promettez pas de compatibilité source ou binaire entre commits ;
+- verrouillez les versions de SkiaSharp/RichTextKit via les projets ;
+- documentez chaque rupture dans la pull request et dans `decisions-v1.md` ;
+- validez Android sur au moins une cible arm64 et un émulateur x64 quand le changement touche le packaging ;
+- validez iOS sur macOS avant toute annonce de compatibilité iOS.
+
+Une release V1 crédible exige au minimum : packages versionnés, SDK installable, templates, changelog, API publique relue, tests CI Android/iOS, politique de support OS/.NET et procédure reproductible de publication.
+
+## 19. Références suivantes
+
+- [Dépannage par symptôme](troubleshooting.md)
+- [Architecture du runtime](architecture/runtime.md)
+- [Architecture texte et NativeTunnel](architecture/text-input-and-native.md)
+- [Architecture SDK, plateformes et tooling](architecture/tooling-and-platforms.md)
+- [Décisions et trajectoire V1](architecture/decisions-v1.md)

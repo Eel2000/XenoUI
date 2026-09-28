@@ -31,12 +31,10 @@
 
 	<PropertyGroup Condition="$([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)')) == 'android'">
 		<SupportedOSPlatformVersion>$(XenoMinAndroidVersion)</SupportedOSPlatformVersion>
-		<EmbedAssembliesIntoApk Condition="'$(EmbedAssembliesIntoApk)' == ''">true</EmbedAssembliesIntoApk>
 		<!-- Wire XenoAppName → Android app label so @string/app_name isn't needed -->
 		<ApplicationTitle Condition="'$(ApplicationTitle)' == ''">$(XenoAppName)</ApplicationTitle>
 		<!-- Rider/VS needs these to detect the Android facet and compute the APK path -->
 		<AndroidApplication>true</AndroidApplication>
-		<AndroidManifest Condition="Exists('$(MSBuildProjectDirectory)/AndroidManifest.xml')">AndroidManifest.xml</AndroidManifest>
 	</PropertyGroup>
 
 	<!-- Inject platform entry points into the consumer app -->
@@ -58,15 +56,6 @@
 		<Compile Include="$(MSBuildThisFileDirectory)platforms/android/MainActivity.cs"
 				 Link="Platforms/android/MainActivity.cs" />
 	</ItemGroup>
-
-	<!-- Copy default AndroidManifest.xml if the consumer doesn't have one.
-	     Mirrors the iOS Info.plist pattern — consumer can override with their own. -->
-	<Target Name="_XenoCopyDefaultAndroidManifest"
-			BeforeTargets="BeforeBuild"
-			Condition="$([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)')) == 'android' and !Exists('$(MSBuildProjectDirectory)/AndroidManifest.xml')">
-		<Copy SourceFiles="$(MSBuildThisFileDirectory)platforms/android/AndroidManifest.xml"
-			  DestinationFiles="$(MSBuildProjectDirectory)/AndroidManifest.xml" />
-	</Target>
 
 	<!-- ═══ Embed XenoAsset files as resources with XenoAsset/ prefix ═══ -->
 	<Target Name="_XenoEmbedAssets" BeforeTargets="PrepareForBuild"

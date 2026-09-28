@@ -3,8 +3,23 @@
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
     <LangVersion>latest</LangVersion>
-    
+
     <XenoUIProject>true</XenoUIProject>
+    <!-- XenoUI consumer projects are applications unless explicitly overridden. -->
+    <OutputType Condition="'$(OutputType)' == ''">Exe</OutputType>
+  </PropertyGroup>
+
+  <!-- Expose a stable capability for IDE integrations without impersonating MAUI. -->
+  <ItemGroup>
+    <ProjectCapability Include="XenoUI" />
+  </ItemGroup>
+
+  <!-- Keep the default manifest visible during design-time evaluation. The consumer
+       can override it by adding AndroidManifest.xml at the project root or setting
+       AndroidManifest explicitly. -->
+  <PropertyGroup Condition="$([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)')) == 'android'">
+    <AndroidManifest Condition="'$(AndroidManifest)' == '' and Exists('$(MSBuildProjectDirectory)/AndroidManifest.xml')">AndroidManifest.xml</AndroidManifest>
+    <AndroidManifest Condition="'$(AndroidManifest)' == ''">$([MSBuild]::MakeRelative($(MSBuildProjectDirectory), $(MSBuildThisFileDirectory)platforms/android/AndroidManifest.xml))</AndroidManifest>
   </PropertyGroup>
 
   <PropertyGroup>

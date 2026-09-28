@@ -1,5 +1,7 @@
 # Saisie de texte XenoUI — Fiche technique d'implémentation
 
+> **Plan historique.** L’implémentation a évolué depuis cette proposition. Consultez [Paragraphes, TextInput, IME et NativeTunnel](architecture/text-input-and-native.md) pour l’architecture actuelle et [le guide développeur](developer-guide.md#11-saisie-de-texte-et-ime) pour l’API.
+
 > État au démarrage de ce document : le modèle d'édition (`TextFieldState`, `Graphemes`,
 > `WordBoundary`, `TextEditHistory`) est écrit et testé (30 tests de régression), non compilé
 > faute de SDK .NET disponible côté outillage. Rien côté rendu ni plateforme n'existe encore.

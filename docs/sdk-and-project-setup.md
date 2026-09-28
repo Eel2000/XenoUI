@@ -1,5 +1,7 @@
 # SDK System & Project Setup
 
+> **Référence ciblée en cours de transition.** Pour le parcours officiel et les commandes validées, commencez par le [guide développeur](developer-guide.md). Pour les responsabilités et dettes du SDK, voir [SDK, plateformes, appareils et IDE](architecture/tooling-and-platforms.md).
+
 This document explains how XenoUI's SDK system works — the build pipeline that allows consumer apps to build cross-platform with zero boilerplate.
 
 ---
@@ -142,7 +144,7 @@ That's it. No `MainActivity`, no `Main.cs`, no `Info.plist`, no `using` statemen
 
 | What | How |
 |---|---|
-| **Manifest Generation** | MSBuild task generates AndroidManifest.xml and Info.plist in `obj/` |
+| **Android manifest** | Uses the consumer manifest or the SDK default directly during design-time evaluation |
 | **Entry Points** | Injects `MainActivity.cs` (Android) and `Main.cs` (iOS) as linked files |
 | **Info.plist** | Copies default plist template if consumer doesn't provide one |
 | **Late Properties** | Sets `ApplicationId` from `XenoAppId`, `SupportedOSPlatformVersion` per-platform |
@@ -174,6 +176,33 @@ Both entry points create a `XenoView` which handles:
 2. Setting screen density
 3. Discovering the `XenoApp` subclass via assembly reflection
 4. Calling `InitialBuild()` to render the first frame
+
+---
+
+## Device discovery and IDE integration
+
+XenoUI keeps device discovery in development tooling rather than in the app
+runtime or `NativeTunnel`:
+
+```text
+xeno devices
+xeno devices --json
+xeno devices --watch
+xeno run --project MyApp.csproj --device <device-id>
+```
+
+On Android, the tooling discovers physical devices and emulators through ADB and
+preserves the device identifier used by the official .NET Android `Device`
+property. Visual Studio continues to use its standard Android project capability
+and device selector. The XenoUI VS Code extension consumes the JSON form of the
+same command and exposes a status-bar picker.
+
+`Sdk.props` supplies `OutputType=Exe` when the consumer did not specify an output
+type and exposes the `XenoUI` project capability. The Android workload then adds
+its official `Mobile`, `Android`, and `AndroidApplication` capabilities.
+
+The SDK default Android manifest is referenced directly during project
+evaluation. It is not copied into the consumer source tree during a build.
 
 ---
 
