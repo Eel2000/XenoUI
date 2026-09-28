@@ -8,7 +8,7 @@ XenoUI possède déjà une direction technique distinctive : une API déclarativ
 
 La v1 doit permettre de construire et publier une application mobile de taille modeste comprenant navigation, état, listes, formulaires simples, images et thèmes. Elle doit être reproductible depuis un clone propre, fonctionner en Release avec trimming, exposer une accessibilité minimale exploitable et conserver une consommation mémoire stable lors des reconstructions et navigations répétées.
 
-Le plan retient six jalons : build reproductible, sécurité mémoire, état et invalidation, cohérence layout/rendu/input, scroll et virtualisation, puis contrôles/accessibilité/publication. Chaque jalon possède des critères de sortie observables. Les fonctionnalités qui ne peuvent pas être correctement garanties, en particulier la virtualisation à hauteurs variables et un système complet de hooks positionnels, sont reportées après la v1.
+Le plan retient six jalons : build reproductible, sécurité mémoire, état et invalidation, cohérence layout/rendu/input, scroll et virtualisation, puis contrôles/accessibilité/publication. Chaque jalon possède des critères de sortie observables. La virtualisation à tailles variables possède désormais une première implémentation ; sa stabilisation et ses benchmarks restent dans le gate V1. Un système complet de hooks positionnels reste reporté.
 
 ## 1. État du framework
 
@@ -39,7 +39,7 @@ La bibliothèque standard doit fournir au minimum un bouton, une saisie texte si
 
 La navigation inclut `push`, `back` et le remplacement de la page active. L’état de page survit à une navigation aller-retour. Les changements asynchrones demandent une frame sans interaction supplémentaire. La v1 définit un thread propriétaire du moteur : les mutations venant d’autres threads sont publiées vers celui-ci avant la construction ou le rendu suivant.
 
-Le scroll simple s’applique à tout conteneur de flux. Les listes virtualisées de v1 utilisent une taille d’item fixe ou explicitement estimée avec un contrat documenté. Elles acceptent une source typée et une clé stable. La virtualisation générale à hauteurs variables, qui impose index de mesures, corrections d’offset et maintien de l’ancrage, est reportée.
+Le scroll simple s’applique à tout conteneur de flux. Les listes virtualisées acceptent une source typée, un builder optionnel et une clé stable optionnelle. Leur index de mesures apprend les tailles variables sans demander de hauteur ou largeur par défaut à l’application. Le maintien exact de l’ancre pendant toutes les mutations de source reste à stabiliser.
 
 La compatibilité v1 signifie qu’une API publique non marquée expérimentale reste compatible dans toute la série `1.x`. Les types ECS, les slabs et les références directes vers leurs éléments restent internes. Les extensions futures passent par des abstractions documentées plutôt que par l’exposition des pointeurs ou des collections internes.
 
@@ -139,7 +139,7 @@ Le hit-test réutilise l’ordre de peinture ou un index produit par la même tr
 
 ### Jalon 5 — Scroll et listes virtualisées
 
-Le trait `Scrollable` décrit le comportement de viewport ; il ne dépend pas de la valeur de `LayoutDirection`. Les conteneurs non virtualisés scrollent tout leur contenu. `LazyColumn<T>` et `LazyRow<T>` prennent une source, une clé stable, une taille fixe et un builder typé.
+Le trait `Scrollable` décrit le comportement de viewport ; il ne dépend pas de la valeur de `LayoutDirection`. Les conteneurs non virtualisés scrollent tout leur contenu. `LazyColumn<T>` et `LazyRow<T>` prennent une source, un builder typé optionnel, une clé stable optionnelle et un état optionnel. Aucune taille d’item n’est requise.
 
 Le viewport calcule les indices visibles à partir de l’offset et de la taille d’item. Les enfants sont positionnés à leur coordonnée globale, y compris lorsque le premier enfant créé ne porte pas l’index zéro. Le franchissement de l’overscan déclenche le re-fenêtrage à la frontière de frame. Les éléments retirés libèrent leurs scopes.
 
@@ -178,7 +178,7 @@ Une application de référence vérifie navigation, liste, recherche, formulaire
 | Reconstruction | page complète pour les changements structurels | conserve la simplicité actuelle |
 | Mise à jour fine | réservée aux valeurs ayant un scope vivant | évite les callbacks vers des slots recyclés |
 | Dimensions | type ou sentinel `Auto`, zéro reste une dimension valide | supprime l’ambiguïté actuelle |
-| Liste v1 | taille fixe, source typée, clé stable | virtualisation vérifiable et performante |
+| Liste v1 | taille mesurée automatiquement, source typée, clé stable recommandée | virtualisation vérifiable et performante |
 | Saisie | pont natif | IME et accessibilité réalistes |
 | Extensibilité | internals fermés, factories et modifiers publics | permet d’évoluer sans figer les slabs |
 | Performance | budgets mesurés par scénario | engagements vérifiables |
@@ -208,7 +208,7 @@ Une release n’est pas promue sur la seule base d’une compilation réussie. T
 
 ## 8. Hors périmètre v1
 
-La v1 ne promet pas le desktop, le web, le multi-fenêtre avancé, un moteur d’animations général, la virtualisation variable complète, un éditeur riche, une compatibilité CSS, un designer visuel ou un hot reload spécifique au framework. Ces travaux peuvent commencer de manière expérimentale, mais ils ne conditionnent pas la sortie et ne doivent pas élargir les contrats publics avant que les fondations soient stabilisées.
+La v1 ne promet pas le desktop, le web, le multi-fenêtre avancé, un moteur d’animations général, la conservation keyed complète des sous-arbres virtualisés, un éditeur riche, une compatibilité CSS, un designer visuel ou un hot reload spécifique au framework. Ces travaux peuvent commencer de manière expérimentale, mais ils ne conditionnent pas la sortie et ne doivent pas élargir les contrats publics avant que les fondations soient stabilisées.
 
 ## 9. Sources
 

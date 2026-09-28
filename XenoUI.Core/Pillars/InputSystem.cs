@@ -24,6 +24,7 @@ public class InputSystem
 
     // ── Scroll tracking ────────────────────────────────────────
     private int _scrollingEntityId = -1;
+    private readonly List<int> _scrollCandidates = new();
     private int _selectionEntityId = -1;
     private int _textScrollingEntityId = -1;
     private bool _selectingText;
@@ -40,6 +41,20 @@ public class InputSystem
     private long _pointerDownTimestamp;
     private bool _dragStarted; // true once finger has moved past slop threshold
     private const float SlopThreshold = 8f; // dp — finger must move this far to count as drag
+
+    internal void PrepareForLazyMutation(ScrollState listScroll)
+    {
+        // Entity-bound interactions may point at an item that is about to be
+        // recycled. The scroll gesture itself belongs to the persistent state
+        // and remains valid because the viewport entity is not replaced.
+        _pressedEntityId = -1;
+        _selectionEntityId = -1;
+        _textScrollingEntityId = -1;
+        _selectingText = false;
+        _pendingTextCommand = null;
+        _scrollCandidates.Clear();
+        _ = listScroll;
+    }
 
     /// <summary>
     /// Hit-tests in reverse entity order (top-most-first Z-order).
@@ -88,7 +103,8 @@ public class InputSystem
         }
 
         // 1. Find the deepest scrollable container under the touch point
-        _scrollingEntityId = FindScrollableAt(logicalX, logicalY, cache);
+        CollectScrollablesAt(logicalX, logicalY, cache, _scrollCandidates);
+        _scrollingEntityId = SelectDeepestScrollable(cache, preferredHorizontal: null);
         if (_scrollingEntityId >= 0)
         {
             var scrollState = cache.ScrollTable.Get(_scrollingEntityId);
@@ -208,6 +224,28 @@ public class InputSystem
 
             // Drag started — cancel any pending tap
             _dragStarted = true;
+
+            // Nested viewports arbitrate once the gesture direction is known.
+            // A horizontal LazyRow inside a vertical page receives horizontal
+            // drags, while vertical drags continue to scroll the page.
+            bool prefersHorizontal = MathF.Abs(dx) > MathF.Abs(dy);
+            int directionalTarget = SelectDeepestScrollable(cache, prefersHorizontal);
+            if (directionalTarget >= 0 && directionalTarget != _scrollingEntityId)
+            {
+                if (_scrollingEntityId >= 0 && cache.ScrollTable.Get(_scrollingEntityId) is { } previous)
+                {
+                    previous.IsDragging = false;
+                    previous.StopMotion();
+                }
+
+                _scrollingEntityId = directionalTarget;
+                var selected = cache.ScrollTable.Get(directionalTarget)!;
+                selected.IsDragging = true;
+                selected.Velocity = 0;
+                selected.OverscrollAmount = 0;
+                selected.ResetVelocityTracker();
+            }
+
             if (_pressedEntityId >= 0)
             {
                 ref var interaction = ref cache.Interactions.Get(_pressedEntityId);
@@ -421,6 +459,7 @@ public class InputSystem
         _textScrollingEntityId = -1;
         _selectingText = false;
         _pendingTextCommand = null;
+        _scrollCandidates.Clear();
     }
 
     /// <summary>
@@ -454,6 +493,7 @@ public class InputSystem
         _textScrollingEntityId = -1;
         _selectingText = false;
         _pendingTextCommand = null;
+        _scrollCandidates.Clear();
     }
 
     // ═══════════════════════════════════════════════════════════════
@@ -461,14 +501,14 @@ public class InputSystem
     // ═══════════════════════════════════════════════════════════════
 
     /// <summary>
-    /// Finds the deepest registered scrollable container whose painted bounds
-    /// contain the given point.
-    /// Searches reverse entity order for top-most-first hit.
+    /// Collects registered scrollable containers whose painted bounds contain
+    /// the point. Gesture direction later selects the deepest matching axis.
     /// </summary>
-    private static int FindScrollableAt(float logicalX, float logicalY,
-        XenoUICacheMemory cache)
+    private static void CollectScrollablesAt(float logicalX, float logicalY,
+        XenoUICacheMemory cache, List<int> destination)
     {
-        for (int i = cache.EntityCount - 1; i >= 0; i--)
+        destination.Clear();
+        for (int i = 0; i < cache.EntityCount; i++)
         {
             ref var state = ref cache.EntityStates.Get(i);
             if (!state.IsAlive) continue;
@@ -478,9 +518,36 @@ public class InputSystem
             if (cache.ScrollTable.Get(i) == null) continue;
 
             if (HitTestEntity(logicalX, logicalY, i, cache))
-                return i;
+                destination.Add(i);
         }
-        return -1;
+    }
+
+    private int SelectDeepestScrollable(XenoUICacheMemory cache, bool? preferredHorizontal)
+    {
+        int selected = -1;
+        int selectedDepth = -1;
+        foreach (int entityId in _scrollCandidates)
+        {
+            var scroll = cache.ScrollTable.Get(entityId);
+            if (scroll == null ||
+                (preferredHorizontal.HasValue && scroll.IsHorizontal != preferredHorizontal.Value))
+                continue;
+
+            int depth = 0;
+            int ancestor = cache.EntityStates.Get(entityId).ParentId;
+            while (ancestor >= 0)
+            {
+                depth++;
+                ancestor = cache.EntityStates.Get(ancestor).ParentId;
+            }
+
+            if (depth > selectedDepth)
+            {
+                selected = entityId;
+                selectedDepth = depth;
+            }
+        }
+        return selected;
     }
 
 

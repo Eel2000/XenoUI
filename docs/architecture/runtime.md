@@ -194,7 +194,11 @@ Invariants de correction :
 - `NeedsAnimationFrame` devient faux lorsque le mouvement est terminé ;
 - rendu et input partagent exactement la même translation.
 
-`LazyColumn`/`LazyRow` stockent total et estimation, mais le builder matérialise actuellement `[0, itemCount)`. Les commentaires de « phase 2 virtualization » et champs de fenêtre sont des restes d’une tentative partielle retirée pour corriger le blanc après les vingt premiers items. La documentation et les tests doivent considérer le comportement correctness-first actuel comme vérité.
+`LazyColumn<T>`/`LazyRow<T>` matérialisent seulement le viewport et un overscan d’environ un viewport. `LazyListState` maintient un index de préfixes (arbres de Fenwick) : les tailles inconnues utilisent la moyenne apprise, puis chaque layout remplace l’estimation par la mesure réelle. La correction d’offset conserve l’item visible comme ancre pendant cet apprentissage. Le premier enfant vivant est toujours placé à sa coordonnée globale estimée, même si son index n’est pas zéro.
+
+Lorsqu’une fenêtre sort de l’overscan, l’engine construit la prochaine fenêtre détachée, puis l’échange sous le verrou de l’arbre. Les entités, chaînes, callbacks et abonnements de l’ancienne fenêtre sont libérés et leurs slots réutilisés. Le `ScrollState` du viewport reste intact pendant l’échange. Une clé stable mémorise la taille par identité logique lors d’un remplacement ou réordonnancement de la source. Les anciennes surcharges indexées avec estimation restent un chemin de compatibilité non virtualisé.
+
+Sans état explicite, l’engine associe le `LazyListState` au point d’appel (`fichier`, membre et ligne, avec un ordinal local). Cette identité survit aux reconstructions du même écran sans confondre les listes de pages différentes. Un changement d’orientation sur un état explicite remet l’offset à zéro.
 
 ## 9. État et durée de vie
 

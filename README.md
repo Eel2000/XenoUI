@@ -77,6 +77,7 @@ Le projet d’exemple complet se trouve dans [`samples/SampleApp`](samples/Sampl
 - état réactif lié au texte et reconstruction explicite pour les changements structurels ;
 - navigation par pile et capture du bouton Retour natif Android ;
 - scrolling borné avec inertie, rebond élastique, clipping et état persistant ;
+- `LazyColumn<T>` et `LazyRow<T>` virtualisées, avec mesure automatique des items et fenêtre bornée ;
 - `TextField` et `TextArea` dessinés par XenoUI, alimentés par l’IME natif Android/iOS ;
 - sélection, composition, emoji, Unicode, presse-papiers, undo/redo et masquage personnalisable ;
 - découverte et lancement sur appareils Android avec `xeno` ;
@@ -84,7 +85,7 @@ Le projet d’exemple complet se trouve dans [`samples/SampleApp`](samples/Sampl
 
 ## Limites à connaître
 
-- `LazyColumn` et `LazyRow` matérialisent encore tous leurs éléments : le recyclage/virtualisation reste une priorité V1 ;
+- la virtualisation reconstruit actuellement la fenêtre d’overscan entière à son déplacement ; les clés conservent les mesures, mais pas encore les sous-arbres d’items ;
 - la reconstruction structurelle remplace l’arbre complet, sans diff keyed ;
 - le moteur de layout actuel est interne, pas Yoga ;
 - le SDK est importé depuis ce dépôt et n’est pas encore distribué comme SDK/NuGet stable ;

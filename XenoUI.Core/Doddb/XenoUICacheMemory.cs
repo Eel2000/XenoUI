@@ -13,6 +13,7 @@ namespace XenoUI.Core.Doddb;
 public class XenoUICacheMemory : IDisposable
 {
     private bool _disposed;
+    private readonly Stack<int> _freeEntityIds = new();
 
     /// <summary>
     /// Represents a memory-efficient slab allocator that manages a collection
@@ -88,6 +89,7 @@ public class XenoUICacheMemory : IDisposable
     /// Cleared during Reset() — the ScrollState objects themselves live in page fields.
     /// </summary>
     public readonly ScrollTable ScrollTable = new();
+    internal readonly LazyListTable LazyLists = new();
     public readonly Dictionary<int, EditableTextNode> TextEditors = new();
 
     /// <summary>
@@ -124,36 +126,30 @@ public class XenoUICacheMemory : IDisposable
     public int CreateEntity(StyleComponent style)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
-        int id = Styles.Push(style);
-
-        //keep the slabs aligned
-        Transforms.Push(default);
-        LayoutCache.Push(default);
-
-        VisualComponent defaultVisual = new VisualComponent
-        {
-           Color = style.BackgroundColor,
-        };
-
-        Visuals.Push(defaultVisual);
-
-        EntityStates.Push(new EntityState
-        {
-            Dirty = LayoutDirtyFlags.All,
-            ParentId = -1,
-            IsAlive = true
-        });
-
-        Texts.Push(new TextComponent { StringId = -1, TypefaceId = -1 });
-        Interactions.Push(new InteractionComponent { TapCallbackId = -1 });
-        Images.Push(new ImageComponent { ImageId = -1 });
-
-        return id;
+        return CreateEntity(style, new VisualComponent { Color = style.BackgroundColor });
     }
 
     public int CreateEntity(StyleComponent style, VisualComponent visual)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
+        if (_freeEntityIds.TryPop(out int recycledId))
+        {
+            Styles.Get(recycledId) = style;
+            Transforms.Get(recycledId) = default;
+            LayoutCache.Get(recycledId) = default;
+            Visuals.Get(recycledId) = visual;
+            EntityStates.Get(recycledId) = new EntityState
+            {
+                Dirty = LayoutDirtyFlags.All,
+                ParentId = -1,
+                IsAlive = true
+            };
+            Texts.Get(recycledId) = new TextComponent { StringId = -1, TypefaceId = -1 };
+            Interactions.Get(recycledId) = new InteractionComponent { TapCallbackId = -1 };
+            Images.Get(recycledId) = new ImageComponent { ImageId = -1 };
+            return recycledId;
+        }
+
         //Create a new entity in the UI cache memory by adding a style component to the
         int id = Styles.Push(style);
 
@@ -178,6 +174,16 @@ public class XenoUICacheMemory : IDisposable
         return id;
     }
 
+    internal void ReleaseEntitySlot(int id)
+    {
+        ref var state = ref EntityStates.Get(id);
+        if (!state.IsAlive) return;
+        state.IsAlive = false;
+        state.ParentId = -1;
+        state.Dirty = LayoutDirtyFlags.None;
+        _freeEntityIds.Push(id);
+    }
+
     /// <summary>
     /// Clears all slabs and managed tables in-place without freeing native memory.
     /// Slab buffers are reused on the next Body() call — zero reallocation.
@@ -196,10 +202,12 @@ public class XenoUICacheMemory : IDisposable
         Images.Clear();
         Strings.Clear();
         Callbacks.Clear();
+        _freeEntityIds.Clear();
         // NOTE: ImageTable and FontTable are NOT cleared here — they hold
         // app-lifetime native assets (SKImage/SKTypeface) loaded once at startup.
         // Clearing them would destroy Skia handles needed by the next Body() call.
         ScrollTable.Clear();
+        LazyLists.Clear();
         TextEditors.Clear();
         ChildrenMap.Clear();
     }
@@ -220,7 +228,9 @@ public class XenoUICacheMemory : IDisposable
         FontTable.Dispose();
         Strings.Clear();
         Callbacks.Clear();
+        _freeEntityIds.Clear();
         ScrollTable.Clear();
+        LazyLists.Clear();
         TextEditors.Clear();
         ChildrenMap.Clear();
     }

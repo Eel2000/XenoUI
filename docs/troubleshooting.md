@@ -131,7 +131,9 @@ Si le problème persiste, loggez offset, étendue du contenu, viewport, vitesse 
 
 ## Une `LazyColumn` consomme trop de mémoire ou construit tout
 
-C’est le comportement actuel : tous les items sont matérialisés. Réduisez temporairement la taille de la collection, paginez les données ou utilisez un nombre borné d’éléments. Le recyclage/rewindowing est une priorité V1, pas une capacité actuelle.
+Vérifiez que vous utilisez la surcharge typée `LazyColumn(items, item => ...)`. L’ancienne surcharge `LazyColumn(scrollState, count, estimatedHeight, builder)` est conservée pour compatibilité et matérialise encore tous les items.
+
+Avec la surcharge typée, le nombre d’entités doit rester proportionnel au viewport et à son overscan, pas à la collection. Ajoutez `key: item => item.Id` pour une source réordonnée ou remplacée. Un builder appelé à nouveau lors du déplacement de fenêtre est normal ; il ne doit pas déclencher d’I/O ni d’effet externe. Chargez les données en amont et gardez le builder pur.
 
 ## Une image ou une police n’apparaît pas
 

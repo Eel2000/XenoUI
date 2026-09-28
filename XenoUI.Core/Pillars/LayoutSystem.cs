@@ -544,6 +544,7 @@ public class LayoutSystem
         XenoUICacheMemory cacheMemory)
     {
         var scrollState = cacheMemory.ScrollTable.Get(parentId)!;
+        var lazyNode = cacheMemory.LazyLists.Get(parentId);
         bool isHorizontal = scrollState.IsHorizontal;
         float innerMainSize = isHorizontal ? innerW : innerH;
         float innerCrossSize = isHorizontal ? innerH : innerW;
@@ -552,8 +553,9 @@ public class LayoutSystem
         float contentMain = 0;
         int aliveCount = 0;
 
-        foreach (int childId in children)
+        for (int childPosition = 0; childPosition < children.Count; childPosition++)
         {
+            int childId = children[childPosition];
             ref var childEntityState = ref cacheMemory.EntityStates.Get(childId);
             if (!childEntityState.IsAlive) continue;
 
@@ -566,6 +568,11 @@ public class LayoutSystem
 
             contentMain += childOuterMain;
             aliveCount++;
+
+            if (lazyNode != null && childPosition < lazyNode.Items.Count)
+                lazyNode.State.RecordMeasurement(
+                    lazyNode.Items[childPosition].Index, childOuterMain,
+                    lazyNode.Items[childPosition].Key, parentStyle.Gap);
         }
 
         // Add gaps
@@ -576,18 +583,17 @@ public class LayoutSystem
         // ─── Step B: Update ScrollState with content/viewport metrics ──
         // For virtualized containers, the content extent may represent more
         // items than are currently materialized.
-        float totalContentMain = contentMain;
-        if (scrollState.TotalItemCount > 0 && aliveCount > 0
-            && scrollState.TotalItemCount > aliveCount)
-        {
-            float avgItemSize = contentMain / aliveCount;
-            totalContentMain = avgItemSize * scrollState.TotalItemCount;
-        }
+        float totalContentMain = lazyNode != null
+            ? lazyNode.State.EstimateContentExtent(baseGap)
+            : contentMain;
         scrollState.UpdateMetrics(totalContentMain, isHorizontal ? innerW : innerH);
 
         // ─── Step C: Place each child at its natural position ──────
         // RenderSystem will clip to viewport and translate by scroll offset.
         float mainCursor = isHorizontal ? innerX : innerY;
+        if (lazyNode != null && lazyNode.Items.Count > 0)
+            mainCursor += lazyNode.State.EstimateItemStart(
+                lazyNode.Items[0].Index, baseGap);
 
         foreach (int childId in children)
         {

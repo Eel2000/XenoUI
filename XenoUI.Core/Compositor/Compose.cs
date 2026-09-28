@@ -2,6 +2,7 @@ using XenoUI.Core.Components.Enums;
 using XenoUI.Core.Components.Primary;
 using XenoUI.Core.Compositor.Widgets;
 using XenoUI.Core.Pillars;
+using System.Runtime.CompilerServices;
 
 namespace XenoUI.Core.Compositor;
 
@@ -137,7 +138,7 @@ public static partial class Compose
         int entityId = component.Id;
 
         var engine = Engine;
-        engine.Subscribe(cb => textState.OnChanged += cb, cb => textState.OnChanged -= cb, () =>
+        engine.Subscribe(entityId, cb => textState.OnChanged += cb, cb => textState.OnChanged -= cb, () =>
         {
             if (engine.XenoUICacheMemory.EntityStates.Get(entityId).IsAlive)
             {
@@ -161,7 +162,7 @@ public static partial class Compose
         int entityId = component.Id;
 
         var engine = Engine;
-        engine.Subscribe(cb => state.OnChanged += cb, cb => state.OnChanged -= cb, () =>
+        engine.Subscribe(entityId, cb => state.OnChanged += cb, cb => state.OnChanged -= cb, () =>
         {
             if (engine.XenoUICacheMemory.EntityStates.Get(entityId).IsAlive)
             {
@@ -185,7 +186,7 @@ public static partial class Compose
         int entityId = component.Id;
 
         var engine = Engine;
-        engine.Subscribe(textHandler.Subscribe, textHandler.Unsubscribe, () =>
+        engine.Subscribe(entityId, textHandler.Subscribe, textHandler.Unsubscribe, () =>
         {
             if (engine.XenoUICacheMemory.EntityStates.Get(entityId).IsAlive)
             {
@@ -516,6 +517,52 @@ public static partial class Compose
     // ═══════════════════════════════════════════════════════════════
 
     /// <summary>
+    /// Creates a virtualized vertical list from a data source. Item dimensions are
+    /// measured by the framework; callers do not need to provide a count or height.
+    /// </summary>
+    public static XenoComponent LazyColumn<T>(
+        IReadOnlyList<T> items,
+        Func<T, XenoComponent>? itemContent = null,
+        Func<T, object>? key = null,
+        LazyListState? state = null,
+        [CallerFilePath] string callerFile = "",
+        [CallerLineNumber] int callerLine = 0,
+        [CallerMemberName] string callerMember = "")
+    {
+        ArgumentNullException.ThrowIfNull(items);
+        itemContent ??= item => Text(item?.ToString() ?? string.Empty);
+        var resolvedState = Engine.ResolveLazyListState(
+            state, callerFile, callerLine, callerMember);
+        return CreateVirtualizedLazyContainer(resolvedState, items, items.Count,
+            index => itemContent(items[index]),
+            key == null ? null : index => key(items[index]),
+            LayoutDirection.LazyVertical, isHorizontal: false);
+    }
+
+    /// <summary>
+    /// Creates a virtualized horizontal list from a data source. Item dimensions are
+    /// measured by the framework; callers do not need to provide a count or width.
+    /// </summary>
+    public static XenoComponent LazyRow<T>(
+        IReadOnlyList<T> items,
+        Func<T, XenoComponent>? itemContent = null,
+        Func<T, object>? key = null,
+        LazyListState? state = null,
+        [CallerFilePath] string callerFile = "",
+        [CallerLineNumber] int callerLine = 0,
+        [CallerMemberName] string callerMember = "")
+    {
+        ArgumentNullException.ThrowIfNull(items);
+        itemContent ??= item => Text(item?.ToString() ?? string.Empty);
+        var resolvedState = Engine.ResolveLazyListState(
+            state, callerFile, callerLine, callerMember);
+        return CreateVirtualizedLazyContainer(resolvedState, items, items.Count,
+            index => itemContent(items[index]),
+            key == null ? null : index => key(items[index]),
+            LayoutDirection.LazyHorizontal, isHorizontal: true);
+    }
+
+    /// <summary>
     /// Creates a scrollable vertical list. Until subtree recycling is available,
     /// all items are materialized so the list never scrolls into an empty window.
     /// Scroll offset persists across Rebuild() because ScrollState lives in page fields.
@@ -616,6 +663,51 @@ public static partial class Compose
             var child = itemBuilder(i);
             if (!child.IsNone)
                 Engine.AddChild(id, child.Id);
+        }
+
+        return new XenoComponent(id);
+    }
+
+    private static XenoComponent CreateVirtualizedLazyContainer(
+        LazyListState state,
+        object sourceIdentity,
+        int itemCount,
+        Func<int, XenoComponent> itemBuilder,
+        Func<int, object>? keyBuilder,
+        LayoutDirection direction,
+        bool isHorizontal)
+    {
+        ArgumentNullException.ThrowIfNull(state);
+        ArgumentNullException.ThrowIfNull(itemBuilder);
+        ArgumentOutOfRangeException.ThrowIfNegative(itemCount);
+
+        state.Configure(itemCount, isHorizontal, sourceIdentity, keyBuilder != null);
+
+        var style = new StyleComponent { LayoutDirection = direction };
+        var visual = new VisualComponent { Color = 0x00000000 };
+        int id = Engine.CreateEntity(style, visual);
+
+        state.Scroll.EntityId = id;
+        state.Scroll.IsHorizontal = isHorizontal;
+        Engine.XenoUICacheMemory.ScrollTable.Register(id, state.Scroll);
+
+        var node = new XenoUI.Core.Memory.LazyListNode(state, itemBuilder, keyBuilder);
+        Engine.XenoUICacheMemory.LazyLists.Register(id, node);
+
+        int first = state.DesiredFirst;
+        int last = state.DesiredLast;
+        state.MaterializedFirst = first;
+        state.MaterializedLast = last;
+
+        for (int index = first; index < last; index++)
+        {
+            var child = itemBuilder(index);
+            if (child.IsNone) continue;
+            object? key = keyBuilder?.Invoke(index);
+            state.PrepareItem(index, key);
+            Engine.AddChild(id, child.Id);
+            node.Items.Add(new XenoUI.Core.Memory.LazyItemEntry(
+                index, child.Id, key));
         }
 
         return new XenoComponent(id);

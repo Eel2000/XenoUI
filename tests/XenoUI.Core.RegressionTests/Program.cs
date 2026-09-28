@@ -864,7 +864,7 @@ var tests = new (string Name, Action Run)[]
         engine.HandlePointerUp(10, 10);
         Equal(true, scroll.CurrentOffset < 0);
     }),
-    ("Lazy list materializes every item until recycling exists", () =>
+    ("Legacy indexed lazy overload materializes every item", () =>
     {
         using var engine = new XenoEngine();
         Compose.Mount(engine);
@@ -876,6 +876,224 @@ var tests = new (string Name, Action Run)[]
             return Compose.Box(100, 20);
         });
         Equal(50, built);
+    }),
+    ("Data lazy column measures items and keeps a bounded materialized window", () =>
+    {
+        using var engine = new XenoEngine();
+        var state = new LazyListState();
+        var items = Enumerable.Range(0, 10_000).ToArray();
+        int built = 0;
+        using var bitmap = new SkiaSharp.SKBitmap(120, 220);
+        using var canvas = new SkiaSharp.SKCanvas(bitmap);
+
+        engine.ReplaceTree(() => Compose.LazyColumn(items, item =>
+        {
+            built++;
+            return Compose.Box(100, item % 2 == 0 ? 20 : 30);
+        }, state: state).Size(100, 200));
+        engine.Refresh(canvas, 120, 220);
+
+        Equal(true, built < 100);
+        Equal(true, engine.XenoUICacheMemory.EntityCount < 100);
+        Equal(true, state.IsScrollable);
+
+        state.Scroll.Offset = -50_000;
+        engine.Refresh(canvas, 120, 220);
+
+        Equal(true, state.FirstVisibleItemIndex > 1_000);
+        Equal(true, engine.XenoUICacheMemory.EntityCount < 100);
+        Equal(true, built < 200);
+    }),
+    ("Data lazy row provides a default presenter without an extent", () =>
+    {
+        using var engine = new XenoEngine();
+        var state = new LazyListState();
+        string[] items = ["one", "a wider item", "three", "four", "five", "six"];
+        using var bitmap = new SkiaSharp.SKBitmap(180, 80);
+        using var canvas = new SkiaSharp.SKCanvas(bitmap);
+
+        engine.ReplaceTree(() => Compose.LazyRow(items, state: state).Size(160, 60));
+        engine.Refresh(canvas, 180, 80);
+
+        Equal(6, state.MaterializedLast - state.MaterializedFirst);
+        Equal(true, state.Scroll.ContentHeight > 0);
+    }),
+    ("Data lazy list recycles entities strings and callbacks across long jumps", () =>
+    {
+        using var engine = new XenoEngine();
+        var state = new LazyListState();
+        var items = Enumerable.Range(0, 20_000).ToArray();
+        int selected = -1;
+        using var bitmap = new SkiaSharp.SKBitmap(140, 240);
+        using var canvas = new SkiaSharp.SKCanvas(bitmap);
+
+        engine.ReplaceTree(() => Compose.LazyColumn(items, item =>
+            Compose.Text($"Item {item}", 14)
+                .Height(item % 3 == 0 ? 22 : 31)
+                .Clickable(() => selected = item),
+            key: item => item, state: state).Size(120, 220));
+        engine.Refresh(canvas, 140, 240);
+
+        foreach (float offset in new[] { -2_000f, -20_000f, -80_000f, -200_000f, -10_000f })
+        {
+            state.Scroll.Offset = offset;
+            engine.Refresh(canvas, 140, 240);
+        }
+
+        Equal(-1, selected);
+        Equal(true, engine.XenoUICacheMemory.EntityCount < 200);
+        Equal(true, engine.XenoUICacheMemory.Strings.Count < 100);
+        Equal(true, engine.XenoUICacheMemory.Callbacks.Count < 100);
+    }),
+    ("Data lazy list clamps retained scroll when its source shrinks", () =>
+    {
+        using var engine = new XenoEngine();
+        var state = new LazyListState();
+        IReadOnlyList<int> items = Enumerable.Range(0, 10_000).ToArray();
+        using var bitmap = new SkiaSharp.SKBitmap(120, 220);
+        using var canvas = new SkiaSharp.SKCanvas(bitmap);
+
+        engine.ReplaceTree(() => Compose.LazyColumn(items,
+            item => Compose.Box(100, 20), state: state).Size(100, 200));
+        engine.Refresh(canvas, 120, 220);
+        state.Scroll.Offset = -100_000;
+        engine.Refresh(canvas, 120, 220);
+        Equal(true, state.FirstVisibleItemIndex > 1_000);
+
+        items = Enumerable.Range(0, 5).ToArray();
+        engine.ReplaceTree(() => Compose.LazyColumn(items,
+            item => Compose.Box(100, 20), state: state).Size(100, 200));
+        engine.Refresh(canvas, 120, 220);
+
+        Equal(0f, state.CurrentOffset);
+        Equal(true, state.FirstVisibleItemIndex < 5);
+        Equal(false, state.IsScrollable);
+    }),
+    ("Implicit data lazy state survives a full tree rebuild", () =>
+    {
+        using var engine = new XenoEngine();
+        var items = Enumerable.Range(0, 1_000).ToArray();
+        using var bitmap = new SkiaSharp.SKBitmap(120, 220);
+        using var canvas = new SkiaSharp.SKCanvas(bitmap);
+        int lazyId = -1;
+
+        int Build()
+        {
+            var list = Compose.LazyColumn(items, item => Compose.Box(100, 20))
+                .Size(100, 200);
+            lazyId = list.Id;
+            return list;
+        }
+
+        engine.ReplaceTree(Build);
+        engine.Refresh(canvas, 120, 220);
+        var firstState = engine.XenoUICacheMemory.ScrollTable.Get(lazyId)!;
+        firstState.Offset = -600;
+        engine.Refresh(canvas, 120, 220);
+
+        engine.ReplaceTree(Build);
+        var rebuiltState = engine.XenoUICacheMemory.ScrollTable.Get(lazyId)!;
+        engine.Refresh(canvas, 120, 220);
+
+        Equal(true, ReferenceEquals(firstState, rebuiltState));
+        Equal(true, rebuiltState.CurrentOffset < -500);
+    }),
+    ("Implicit lazy state does not leak between different call sites", () =>
+    {
+        using var engine = new XenoEngine();
+        var items = Enumerable.Range(0, 1_000).ToArray();
+        using var bitmap = new SkiaSharp.SKBitmap(220, 220);
+        using var canvas = new SkiaSharp.SKCanvas(bitmap);
+        int lazyId = -1;
+
+        int BuildRow()
+        {
+            var list = Compose.LazyRow(items, item => Compose.Box(40, 60)).Size(200, 80);
+            lazyId = list.Id;
+            return list;
+        }
+
+        int BuildColumn()
+        {
+            var list = Compose.LazyColumn(items, item => Compose.Box(100, 20)).Size(100, 200);
+            lazyId = list.Id;
+            return list;
+        }
+
+        engine.ReplaceTree(BuildRow);
+        engine.Refresh(canvas, 220, 220);
+        engine.XenoUICacheMemory.ScrollTable.Get(lazyId)!.Offset = -500;
+        engine.Refresh(canvas, 220, 220);
+
+        engine.ReplaceTree(BuildColumn);
+        var columnState = engine.XenoUICacheMemory.ScrollTable.Get(lazyId)!;
+        engine.Refresh(canvas, 220, 220);
+
+        Equal(0f, columnState.CurrentOffset);
+    }),
+    ("Keyed lazy measurements follow items after a source reorder", () =>
+    {
+        var state = new LazyListState();
+        string[] first = ["short", "tall"];
+        state.Configure(2, false, first, true);
+        state.PrepareItem(0, "short");
+        state.RecordMeasurement(0, 20, "short");
+        state.PrepareItem(1, "tall");
+        state.RecordMeasurement(1, 80, "tall");
+
+        string[] reordered = ["tall", "short"];
+        state.Configure(2, false, reordered, true);
+        state.PrepareItem(0, "tall");
+        state.PrepareItem(1, "short");
+
+        Equal(80f, state.EstimateItemExtent(0));
+        Equal(20f, state.EstimateItemExtent(1));
+    }),
+    ("Variable lazy measurements preserve the visible anchor", () =>
+    {
+        var state = new LazyListState();
+        int[] items = Enumerable.Range(0, 100).ToArray();
+        state.Configure(items.Length, false, items, false);
+        state.FirstVisibleItemIndex = 50;
+        state.Scroll.Offset = -state.EstimateItemStart(50, 0);
+        float before = state.EstimateItemStart(50, 0) + state.Scroll.Offset;
+
+        state.RecordMeasurement(0, 96, null);
+
+        float after = state.EstimateItemStart(50, 0) + state.Scroll.Offset;
+        Equal(before, after);
+    }),
+    ("Nested lazy row and vertical page arbitrate scroll by gesture axis", () =>
+    {
+        using var engine = new XenoEngine();
+        var pageState = new ScrollState();
+        var rowState = new LazyListState();
+        var items = Enumerable.Range(0, 20).ToArray();
+        using var bitmap = new SkiaSharp.SKBitmap(220, 320);
+        using var canvas = new SkiaSharp.SKCanvas(bitmap);
+
+        engine.ReplaceTree(() => Compose.Column(
+            Compose.Box(200, 80),
+            Compose.LazyRow(items, item => Compose.Box(100, 80), state: rowState)
+                .Size(200, 80),
+            Compose.Box(200, 500)
+        ).Size(200, 300).Scrollable(pageState));
+        engine.Refresh(canvas, 220, 320);
+
+        engine.HandlePointerDown(170, 120);
+        engine.HandlePointerMove(100, 120);
+        engine.HandlePointerMove(30, 120);
+        engine.HandlePointerUp(30, 120);
+        Equal(true, rowState.CurrentOffset < 0);
+        Equal(0f, pageState.CurrentOffset);
+
+        float rowOffset = rowState.CurrentOffset;
+        engine.HandlePointerDown(100, 140);
+        engine.HandlePointerMove(100, 90);
+        engine.HandlePointerMove(100, 30);
+        engine.HandlePointerUp(100, 30);
+        Equal(rowOffset, rowState.CurrentOffset);
+        Equal(true, pageState.CurrentOffset < 0);
     }),
     ("Flex lazy list uses the remaining viewport height", () =>
     {

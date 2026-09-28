@@ -23,6 +23,11 @@ public class HomePage : XenoPage
     private const uint OrangeSoft = 0xFFFFE7D6;
     private const uint White = 0xFFFFFFFF;
     private const string FA = "Font Awesome 5 Free-Solid-900";
+    private static readonly string[] Highlights =
+    [
+        "Measured on demand", "10k-item lists", "Native IME", "Skia effects",
+        "Stateful navigation", "Android + iOS"
+    ];
 
     public override XenoComponent Body()
     {
@@ -41,6 +46,10 @@ public class HomePage : XenoPage
                 )
                 .Gap(10)
                 .CrossAxis(CrossAxisAlignment.Stretch),
+
+                LazyRow(Highlights, HighlightCard, key: text => text)
+                    .Height(88)
+                    .Gap(10),
 
                 InteractionCard(count),
 
@@ -169,6 +178,18 @@ public class HomePage : XenoPage
             Text(title, 21).TextColor(Ink),
             Text(subtitle, 13).TextColor(Muted).Margin(Spacing.Only(top: 3))
         );
+
+    private static XenoComponent HighlightCard(string label) =>
+        Column(
+            Text("LAZY", 10).TextColor(Purple),
+            Text(label, 13).TextColor(Ink)
+        )
+        .Gap(6)
+        .Size(label.Length > 17 ? 168 : 142, 76)
+        .Padding(12)
+        .Background(Surface)
+        .CornerRadius(16)
+        .Elevation(2);
 
     private static XenoComponent Capability(
         string glyph,

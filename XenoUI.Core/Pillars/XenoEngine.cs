@@ -14,7 +14,10 @@ public class XenoEngine : IDisposable
     private bool _disposed;
     private readonly object _syncRoot = new();
     private int _rootEntityId = -1;
-    private readonly List<Action> _unsubscribe = new();
+    private readonly HashSet<Action> _unsubscribe = new();
+    private readonly Dictionary<int, List<Action>> _entityUnsubscribe = new();
+    private readonly Dictionary<string, LazyListState> _implicitLazyStates = new();
+    private readonly Dictionary<string, int> _implicitLazyOccurrences = new();
     private int _treeVersion;
     private TextEditController? _activeTextController;
     private bool _revealFocusedEditor;
@@ -29,7 +32,8 @@ public class XenoEngine : IDisposable
     public event Action? RedrawRequested;
     public event Action<TextEditingCommand, TextEditController>? TextEditingCommandRequested;
 
-    internal void Subscribe(Action<Action> subscribe, Action<Action> unsubscribe, Action update)
+    internal void Subscribe(int entityId, Action<Action> subscribe,
+        Action<Action> unsubscribe, Action update)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
         int version = _treeVersion;
@@ -41,14 +45,43 @@ public class XenoEngine : IDisposable
             }
         }
         subscribe(OnUpdate);
-        _unsubscribe.Add(() => unsubscribe(OnUpdate));
+        RegisterEntitySubscription(entityId, () => unsubscribe(OnUpdate));
+    }
+
+    private void RegisterEntitySubscription(int entityId, Action unsubscribe)
+    {
+        bool released = false;
+        Action? release = null;
+        void Release()
+        {
+            if (released) return;
+            released = true;
+            unsubscribe();
+            if (release != null) _unsubscribe.Remove(release);
+        }
+        release = Release;
+
+        _unsubscribe.Add(release);
+        if (!_entityUnsubscribe.TryGetValue(entityId, out var subscriptions))
+        {
+            subscriptions = new List<Action>();
+            _entityUnsubscribe[entityId] = subscriptions;
+        }
+        subscriptions.Add(release);
+    }
+
+    private void ReleaseEntitySubscriptions(int entityId)
+    {
+        if (!_entityUnsubscribe.Remove(entityId, out var subscriptions)) return;
+        foreach (var unsubscribe in subscriptions) unsubscribe();
     }
 
     private void ReleaseSubscriptions()
     {
         _treeVersion++;
-        foreach (var unsubscribe in _unsubscribe) unsubscribe();
+        foreach (var unsubscribe in _unsubscribe.ToArray()) unsubscribe();
         _unsubscribe.Clear();
+        _entityUnsubscribe.Clear();
     }
 
     public readonly XenoUICacheMemory XenoUICacheMemory;
@@ -113,26 +146,49 @@ public class XenoEngine : IDisposable
         lock (_syncRoot)
         {
             ObjectDisposedException.ThrowIf(_disposed, this);
-            ResetCore();
-            Compose.Mount(this);
-
-            int nextRoot = build();
-            if ((uint)nextRoot >= (uint)XenoUICacheMemory.EntityCount)
-                throw new InvalidOperationException("The composition did not produce a valid root entity.");
-
-            _rootEntityId = nextRoot;
-            if (_activeTextController != null &&
-                !XenoUICacheMemory.TextEditors.Values.Any(node =>
-                    ReferenceEquals(node.Controller, _activeTextController)))
-            {
-                _activeTextController = null;
-                StopCaretBlinkCore();
-                TextInputDismissed?.Invoke();
-            }
-            else if (_activeTextController != null)
-                _revealFocusedEditor = true;
-            return nextRoot;
+            return ReplaceTreeCore(build);
         }
+    }
+
+    internal LazyListState ResolveLazyListState(LazyListState? explicitState,
+        string callerFile, int callerLine, string callerMember)
+    {
+        if (explicitState != null) return explicitState;
+
+        string callSite = $"{callerFile}:{callerLine}:{callerMember}";
+        _implicitLazyOccurrences.TryGetValue(callSite, out int occurrence);
+        _implicitLazyOccurrences[callSite] = occurrence + 1;
+        string identity = $"{callSite}:{occurrence}";
+        if (!_implicitLazyStates.TryGetValue(identity, out var state))
+        {
+            state = new LazyListState();
+            _implicitLazyStates.Add(identity, state);
+        }
+        return state;
+    }
+
+    private int ReplaceTreeCore(Func<int> build)
+    {
+        ResetCore();
+        Compose.Mount(this);
+        _implicitLazyOccurrences.Clear();
+
+        int nextRoot = build();
+        if ((uint)nextRoot >= (uint)XenoUICacheMemory.EntityCount)
+            throw new InvalidOperationException("The composition did not produce a valid root entity.");
+
+        _rootEntityId = nextRoot;
+        if (_activeTextController != null &&
+            !XenoUICacheMemory.TextEditors.Values.Any(node =>
+                ReferenceEquals(node.Controller, _activeTextController)))
+        {
+            _activeTextController = null;
+            StopCaretBlinkCore();
+            TextInputDismissed?.Invoke();
+        }
+        else if (_activeTextController != null)
+            _revealFocusedEditor = true;
+        return nextRoot;
     }
 
     /// <summary>
@@ -346,8 +402,28 @@ public class XenoEngine : IDisposable
                 DestroyEntitySubtree(childId);
         }
 
-        state.IsAlive = false;
+        ReleaseEntitySubscriptions(id);
+
+        ref var text = ref XenoUICacheMemory.Texts.Get(id);
+        if (text.StringId >= 0)
+            XenoUICacheMemory.Strings.Remove(text.StringId);
+
+        ref var interaction = ref XenoUICacheMemory.Interactions.Get(id);
+        if (interaction.TapCallbackId >= 0)
+            XenoUICacheMemory.Callbacks.Remove(interaction.TapCallbackId);
+
+        if (XenoUICacheMemory.TextEditors.Remove(id, out var editor) &&
+            ReferenceEquals(editor.Controller, _activeTextController))
+        {
+            _activeTextController = null;
+            StopCaretBlinkCore();
+            TextInputDismissed?.Invoke();
+        }
+
+        XenoUICacheMemory.ScrollTable.Remove(id);
+        XenoUICacheMemory.LazyLists.Remove(id);
         XenoUICacheMemory.ChildrenMap.Remove(id);
+        XenoUICacheMemory.ReleaseEntitySlot(id);
     }
 
     // ─── Input Handling ────────────────────────────────────────────
@@ -374,7 +450,7 @@ public class XenoEngine : IDisposable
             }
         }
         node.Controller.Changed += OnChanged;
-        _unsubscribe.Add(() => node.Controller.Changed -= OnChanged);
+        RegisterEntitySubscription(entityId, () => node.Controller.Changed -= OnChanged);
     }
 
     internal TextViewportState GetTextViewport(TextEditController controller) =>
@@ -832,6 +908,21 @@ public class XenoEngine : IDisposable
         NeedsAnimationFrame = false;
         UpdateScrollPhysics();
 
+        // Lazy lists learn their viewport and item dimensions during layout. If
+        // scrolling moved outside the materialized cache, mutate only that
+        // list's child window before painting so a frame never exposes a hole.
+        if (rootPageEntityId == _rootEntityId)
+        {
+            int lazyPasses = 0;
+            while (RewindowLazyLists() && lazyPasses++ < 4)
+            {
+                LayoutSystem.Measure(rootPageEntityId, logicalWidth, logicalHeight, XenoUICacheMemory);
+                LayoutSystem.ArrangeEntity(rootPageEntityId, 0f, 0f,
+                    logicalWidth, logicalHeight, XenoUICacheMemory);
+                ClearDirtyFlags(rootPageEntityId);
+            }
+        }
+
         if (_revealFocusedEditor)
         {
             EnsureFocusedEditorVisible(logicalHeight);
@@ -948,6 +1039,65 @@ public class XenoEngine : IDisposable
             ObjectDisposedException.ThrowIf(_disposed, this);
             ResetCore();
         }
+    }
+
+    private bool RewindowLazyLists()
+    {
+        var pending = new List<(int EntityId, XenoUI.Core.Memory.LazyListNode Node)>();
+        using var enumerator = XenoUICacheMemory.LazyLists.GetEnumerator();
+        while (enumerator.MoveNext())
+        {
+            int entityId = enumerator.Current.Key;
+            var node = enumerator.Current.Value;
+            float gap = XenoUICacheMemory.Styles.Get(entityId).Gap;
+            if (node.State.UpdateDesiredWindow(gap))
+                pending.Add((entityId, node));
+        }
+
+        foreach (var (entityId, node) in pending)
+        {
+            int first = node.State.DesiredFirst;
+            int last = node.State.DesiredLast;
+            var nextItems = new List<XenoUI.Core.Memory.LazyItemEntry>(last - first);
+            var keys = node.KeyBuilder == null ? null : new HashSet<object>();
+            try
+            {
+                // Build detached first. If a builder fails, the previously
+                // published window stays valid instead of becoming half-built.
+                for (int index = first; index < last; index++)
+                {
+                    object? key = node.KeyBuilder?.Invoke(index);
+                    if (key != null && keys != null && !keys.Add(key))
+                        throw new InvalidOperationException(
+                            $"Lazy list key '{key}' is duplicated in the materialized window.");
+                    var child = node.ItemBuilder(index);
+                    if (child.IsNone) continue;
+                    nextItems.Add(new XenoUI.Core.Memory.LazyItemEntry(index, child.Id, key));
+                }
+            }
+            catch
+            {
+                foreach (var item in nextItems)
+                    DestroyEntitySubtree(item.EntityId);
+                throw;
+            }
+
+            InputSystem.PrepareForLazyMutation(node.State.Scroll);
+            foreach (var item in node.Items)
+                DestroyEntity(item.EntityId);
+            node.Items.Clear();
+
+            foreach (var item in nextItems)
+            {
+                AddChild(entityId, item.EntityId);
+                node.Items.Add(item);
+            }
+            node.State.MaterializedFirst = first;
+            node.State.MaterializedLast = last;
+            MarkDirty(entityId, LayoutDirtyFlags.All);
+        }
+
+        return pending.Count > 0;
     }
 
     private void ResetCore()

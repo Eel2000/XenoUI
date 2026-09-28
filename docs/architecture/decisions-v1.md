@@ -66,7 +66,7 @@ Ce document transforme l’audit du dépôt en décisions explicites. Il ne remp
 
 - compatibilité source/binaire entre commits ;
 - absence totale d’allocation/GC par frame ;
-- virtualisation/recyclage réel des listes ;
+- conservation keyed des sous-arbres d’items entre deux fenêtres (la virtualisation et la réutilisation des slots sont présentes) ;
 - accessibilité complète ;
 - multi-window/multi-engine simultané ;
 - support CLI iOS ;
@@ -82,7 +82,7 @@ Ce document transforme l’audit du dépôt en décisions explicites. Il ne remp
 | P0 | absence CI/runtime iOS validé | promesse multiplateforme fragile | build + tests + smoke iOS macOS |
 | P0 | accessibilité sémantique absente | application non inclusive/non publiable | arbre sémantique TalkBack/VoiceOver testé |
 | P0 | APIs/ressources natives et callbacks tardifs | crash/UAF navigation ou teardown | tests génération, dispose et stress back |
-| P1 | listes sans virtualisation | mémoire/temps O(n) | fenêtre keyed + recyclage + tests variable-size |
+| P1 | fenêtre lazy reconstruite en bloc | churn au franchissement de l’overscan | diff keyed incrémental + benchmarks |
 | P1 | composition statique globale | multi-engine non sûr | contexte explicite ou contrainte enforceable |
 | P1 | reconstruction totale | coût et churn grands écrans | métriques + stratégie keyed/subtree sûre |
 | P1 | style TextInput limité | API peu flexible | objet de style/thème documenté |

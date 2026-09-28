@@ -15,7 +15,7 @@ XenoUI fournit aujourd’hui :
 - un éditeur de texte dessiné par XenoUI, connecté à l’IME natif ;
 - un CLI de découverte/lancement Android et une extension VS Code expérimentale.
 
-Android est le parcours de référence validé dans le dépôt. iOS nécessite macOS/Xcode et n’est pas validé par la CI ou la machine Windows actuelle. Les listes nommées `LazyColumn`/`LazyRow` ne recyclent pas encore leurs enfants.
+Android est le parcours de référence validé dans le dépôt. iOS nécessite macOS/Xcode et n’est pas validé par la CI ou la machine Windows actuelle. `LazyColumn<T>` et `LazyRow<T>` ne construisent que le viewport et son overscan.
 
 ## 2. Prérequis
 
@@ -187,8 +187,8 @@ Une page retourne un `XenoComponent`. Les factories créent des entités dans le
 | `Spacer()` | Espace flexible (`FlexGrow(1)`) |
 | `Image(asset)` | Image embarquée |
 | `Icon(icon, size)` | Glyphe de police |
-| `LazyColumn(...)` | Liste verticale scrollable, sans recyclage actuel |
-| `LazyRow(...)` | Liste horizontale scrollable, sans recyclage actuel |
+| `LazyColumn(items, item => ...)` | Liste verticale virtualisée et mesurée automatiquement |
+| `LazyRow(items, item => ...)` | Liste horizontale virtualisée et mesurée automatiquement |
 | `TextField(...)` | Champ mono-ligne custom-painted |
 | `TextArea(...)` | Champ multi-ligne custom-painted |
 
@@ -319,19 +319,23 @@ Le moteur borne l’offset au contenu, arrête le mouvement lorsque le contenu t
 ### Liste
 
 ```csharp
-private readonly ScrollState _peopleScroll = new();
+private readonly LazyListState _peopleState = new(); // optionnel
 
 public override XenoComponent Body() =>
-    LazyColumn(_peopleScroll, _people.Count, 64f, index =>
+    LazyColumn(_people, person =>
         Row(
-            Text(_people[index].Name),
+            Text(person.Name),
             Spacer(),
-            Text(_people[index].Status)
-        ).Height(64).Padding(16)
+            Text(person.Status)
+        ).Padding(16),
+        key: person => person.Id,
+        state: _peopleState
     ).FlexGrow(1);
 ```
 
-`estimatedItemHeight`/`estimatedItemWidth` participe au calcul de l’étendue. Toutefois, l’implémentation actuelle appelle le builder pour tous les éléments afin d’éviter un viewport vide : ne l’utilisez pas encore pour des collections massives. Le recyclage keyed est une priorité V1.
+Il suffit de fournir les items. Le builder est optionnel (`ToString()` est alors affiché), tout comme `key` et `state`. Le moteur construit une petite fenêtre autour du viewport, mesure chaque item rencontré et affine son index d’étendue. Les items peuvent donc avoir des hauteurs ou largeurs différentes sans valeur par défaut imposée par l’API.
+
+Utilisez une clé stable lorsque la collection peut être réordonnée ou remplacée : les mesures connues suivent alors l’identité logique de l’item. Conservez explicitement un `LazyListState` seulement pour observer le scroll ou partager son identité hors de la composition ; sinon XenoUI en retient un automatiquement par point d’appel, sans fuite d’offset entre deux pages ou deux listes. Les anciennes surcharges `LazyColumn(ScrollState, count, estimatedHeight, builder)` et `LazyRow(...)` restent compatibles, mais matérialisent tous les items et sont réservées à la migration.
 
 ## 10. Assets, images, icônes et polices
 

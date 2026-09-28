@@ -18,6 +18,8 @@ public class ScrollTable
     public ScrollState? Get(int entityId) =>
         _map.TryGetValue(entityId, out var s) ? s : null;
 
+    internal void Remove(int entityId) => _map.Remove(entityId);
+
     /// <summary>Iterates all registered scroll states. Used by Engine for momentum decay.</summary>
     public Dictionary<int, ScrollState>.Enumerator GetEnumerator() => _map.GetEnumerator();
 

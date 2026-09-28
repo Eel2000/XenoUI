@@ -6,7 +6,7 @@ namespace SampleApp.Pages;
 /// </summary>
 public class ContactsPage : XenoPage
 {
-    private readonly ScrollState _scroll = new();
+    private static readonly int[] ContactIndices = Enumerable.Range(0, 10_000).ToArray();
 
     private const uint Navy = 0xFF111827;
     private const uint Canvas = 0xFFF6F7FB;
@@ -52,7 +52,7 @@ public class ContactsPage : XenoPage
                 Row(
                     Column(
                         Text("People", 21).TextColor(Ink),
-                        Text("50 collaborators", 12).TextColor(Muted)
+                        Text("10,000 collaborators", 12).TextColor(Muted)
                     ),
                     Spacer(),
                     Row(
@@ -70,7 +70,7 @@ public class ContactsPage : XenoPage
             )
             .Padding(Spacing.Only(left: 16, top: 16, right: 16)),
 
-            LazyColumn(_scroll, 50, 86, ContactCard)
+            LazyColumn(ContactIndices, ContactCard, key: index => index)
                 .Background(Canvas)
                 .FlexGrow(1)
                 .CrossAxis(CrossAxisAlignment.Stretch)
