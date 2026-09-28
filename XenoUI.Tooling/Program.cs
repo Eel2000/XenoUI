@@ -99,7 +99,11 @@ internal static class XenoCli
             var buildExitCode = await RunProcessAsync("dotnet",
             [
                 "build", projectPath, "-f", framework, "-c", configuration,
-                $"-p:RuntimeIdentifier={runtimeIdentifier}"
+                $"-p:RuntimeIdentifier={runtimeIdentifier}",
+                // xeno installs the APK directly rather than using the IDE's
+                // Fast Deployment channel, so managed assemblies must travel
+                // inside the package.
+                "-p:EmbedAssembliesIntoApk=true"
             ]);
             if (buildExitCode != 0)
                 return buildExitCode;
