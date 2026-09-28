@@ -53,7 +53,7 @@ La formulation historique « zero-GC » doit être comprise comme un objectif de
 
 ## 3. Reconstruction atomique
 
-Une navigation ou `XenoPage.Rebuild()` appelle `XenoEngine.ReplaceTree`.
+Le premier build appelle `XenoEngine.ReplaceTree`. Une reconstruction remplace ensuite uniquement la scène active avec `ReplaceActiveTree`. Une navigation animée publie une scène entrante tout en retenant temporairement la scène sortante.
 
 ```mermaid
 sequenceDiagram
@@ -65,11 +65,11 @@ sequenceDiagram
 
     Caller->>Engine: ReplaceTree(factory)
     Engine->>Engine: lock(syncRoot)
-    Engine->>Old: invalider version + désabonner
-    Engine->>Engine: ResetCore()
+    Engine->>Old: conserver jusqu'à publication
     Engine->>Compose: factory()
     Compose->>New: créer arbre complet
     Engine->>Engine: valider/publier root
+    Engine->>Old: détruire la scène remplacée
     Engine->>Engine: unlock
 ```
 
@@ -220,11 +220,11 @@ Le setter compare les valeurs puis déclenche `OnChanged`. L’engine enregistre
 flowchart TD
     Start[OnStart]
     Register[Page<T>]
-    Root[Navigate page racine]
+    Root[Navigate racine ou Scaffold]
     Push[Navigate<T>]
     Stack[Pile de pages]
     Back{TryGoBack}
-    Pop[Dépiler + Rebuild]
+    Pop[Dépiler + transition]
     OS[Déléguer à l'OS]
 
     Start --> Register --> Root --> Stack
@@ -235,6 +235,8 @@ flowchart TD
 ```
 
 Android raccorde ce contrat au mécanisme natif correspondant à la version OS. iOS n’a pas encore de navigation controller/interactive pop intégré : la pile logique fonctionne, mais le geste natif complet reste une dette.
+
+`NavigationScaffold` conserve une pile par destination. Le changement BottomBar/Rail/Drawer ne recrée pas ces piles. Les détails techniques multi-scènes et la frontière cold/hot path sont dans [Navigation, scènes ECS et chemin de frame](navigation-and-scenes.md).
 
 ## 11. Threading, snapshots et concurrence
 

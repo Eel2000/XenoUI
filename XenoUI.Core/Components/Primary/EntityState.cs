@@ -8,6 +8,12 @@ namespace XenoUI.Core.Components.Primary;
 /// </summary>
 public struct EntityState
 {
+    /// <summary>Incremented whenever this slab slot is recycled.</summary>
+    public uint Generation;
+
+    /// <summary>Scene that owns this entity. Zero is the legacy/default scene.</summary>
+    public int SceneId;
+
     /// <summary>
     /// Bitfield of stale layout/render passes.
     /// </summary>

@@ -7,6 +7,7 @@ Ce module est la référence d’architecture du framework. Il décrit les front
 ## Carte du module
 
 - [Runtime, composition, layout et rendu](runtime.md)
+- [Navigation, scènes ECS et chemin de frame](navigation-and-scenes.md)
 - [Paragraphes, TextInput, IME et NativeTunnel](text-input-and-native.md)
 - [SDK, Android/iOS, CLI, Visual Studio et VS Code](tooling-and-platforms.md)
 - [Décisions, stabilité, dette et trajectoire V1](decisions-v1.md)

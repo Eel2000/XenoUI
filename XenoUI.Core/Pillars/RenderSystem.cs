@@ -2,6 +2,7 @@ using SkiaSharp;
 using XenoUI.Core.Components.Enums;
 using XenoUI.Core.Components.Primary;
 using XenoUI.Core.Doddb;
+using XenoUI.Core.Compositor;
 using XenoUI.Core.Text;
 
 namespace XenoUI.Core.Pillars;
@@ -61,6 +62,7 @@ public class RenderSystem : IDisposable
     /// Zero allocation per frame.
     /// </summary>
     private readonly SKRoundRect _clipRoundRect = new();
+    private readonly SKPaint _sceneOpacityPaint = new() { IsAntialias = true };
 
     /// <summary>
     /// Renders UI elements onto the provided canvas using depth-first tree traversal.
@@ -82,6 +84,54 @@ public class RenderSystem : IDisposable
         // Depth-first tree traversal: parent drawn first, children drawn on top
         RenderEntity(canvas, cacheMemory, rootEntityId, density, showDebugBounds, showTextCaret);
         DrawTextSelectionToolbar(canvas, cacheMemory, density);
+    }
+
+    /// <summary>Renders one navigation scene using post-layout visual transforms.</summary>
+    public void RenderScene(SKCanvas canvas, XenoUICacheMemory cacheMemory, int rootEntityId,
+        float density, float logicalWidth, float logicalHeight, in SceneVisualState visual,
+        bool showDebugBounds = false, bool showTextCaret = true)
+    {
+        int saveCount = canvas.Save();
+        float physicalWidth = logicalWidth * density;
+        float physicalHeight = logicalHeight * density;
+        float pivotX = physicalWidth * visual.PivotX;
+        float pivotY = physicalHeight * visual.PivotY;
+
+        if (visual.Opacity < 0.999f)
+        {
+            byte alpha = (byte)Math.Clamp((int)(visual.Opacity * 255f), 0, 255);
+            _sceneOpacityPaint.Color = new SKColor(255, 255, 255, alpha);
+            canvas.SaveLayer(_sceneOpacityPaint);
+        }
+
+        if (visual.ClipLeft > 0 || visual.ClipTop > 0 || visual.ClipRight < 1 ||
+            visual.ClipBottom < 1)
+        {
+            canvas.ClipRect(new SKRect(
+                physicalWidth * visual.ClipLeft,
+                physicalHeight * visual.ClipTop,
+                physicalWidth * visual.ClipRight,
+                physicalHeight * visual.ClipBottom));
+        }
+        if (visual.CornerRadius > 0)
+        {
+            var sceneRect = new SKRect(0, 0, physicalWidth, physicalHeight);
+            float radius = visual.CornerRadius * density;
+            _clipRoundRect.SetRect(sceneRect, radius, radius);
+            canvas.ClipRoundRect(_clipRoundRect, antialias: true);
+        }
+
+        canvas.Translate(visual.TranslationX * physicalWidth,
+            visual.TranslationY * physicalHeight);
+        if (visual.Rotation != 0)
+            canvas.RotateDegrees(visual.Rotation, pivotX, pivotY);
+        if (visual.ScaleX != 1 || visual.ScaleY != 1)
+            canvas.Scale(visual.ScaleX, visual.ScaleY, pivotX, pivotY);
+
+        RenderEntity(canvas, cacheMemory, rootEntityId, density,
+            showDebugBounds, showTextCaret);
+        if (showTextCaret) DrawTextSelectionToolbar(canvas, cacheMemory, density);
+        canvas.RestoreToCount(saveCount);
     }
 
     private void DrawTextSelectionToolbar(SKCanvas canvas,
@@ -598,5 +648,6 @@ public class RenderSystem : IDisposable
         _debugBoundsPaint.Dispose();
         _debugTextPaint.Dispose();
         _debugTextFont.Dispose();
+        _sceneOpacityPaint.Dispose();
     }
 }

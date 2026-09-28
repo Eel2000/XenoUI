@@ -15,17 +15,36 @@ public static partial class Compose
     /// The active engine. Set once by platform code via <see cref="Mount"/>.
     /// All factory methods and <see cref="XenoComponent"/> modifiers use this.
     /// </summary>
-    internal static XenoEngine Engine = null!;
+    [ThreadStatic]
+    private static XenoEngine? _engine;
+
+    internal static XenoEngine Engine => _engine ?? throw new InvalidOperationException(
+        "Compose can only be used while a XenoEngine composition scope is active.");
 
     /// <summary>
     /// Binds the engine for all subsequent Compose calls.
     /// Call once in platform setup (XenoView constructor / ViewDidLoad).
     /// </summary>
-    public static void Mount(XenoEngine engine) => Engine = engine;
+    public static void Mount(XenoEngine engine) => _engine = engine;
+
+    internal static CompositionScope Enter(XenoEngine engine) => new(engine);
+
+    internal readonly ref struct CompositionScope
+    {
+        private readonly XenoEngine? _previous;
+
+        internal CompositionScope(XenoEngine engine)
+        {
+            _previous = _engine;
+            _engine = engine;
+        }
+
+        public void Dispose() => _engine = _previous;
+    }
 
     internal static void Unmount(XenoEngine engine)
     {
-        if (ReferenceEquals(Engine, engine)) Engine = null!;
+        if (ReferenceEquals(_engine, engine)) _engine = null;
     }
 
     // ═══════════════════════════════════════════════════════════════

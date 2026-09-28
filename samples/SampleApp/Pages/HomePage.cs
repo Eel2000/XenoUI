@@ -85,7 +85,11 @@ public class HomePage : XenoPage
                     .Padding(20, 16)
                     .Margin(Spacing.Only(top: 4)),
 
-                Button("Try text input", () => Navigate<TextInputPage>(), 16)
+                Button("Try text input", () => Navigate<TextInputPage>(new NavigationOptions
+                {
+                    Transition = NavTransitions.SlideVertical(320),
+                    PopTransition = NavTransitions.Fade(220)
+                }), 16)
                     .Background(0xFF2563EB)
                     .CornerRadius(16)
                     .Elevation(4)

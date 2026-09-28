@@ -80,3 +80,27 @@ public interface IClipboardCapability : INativeCapability
     string? GetText();
     void SetText(string text);
 }
+
+/// <summary>Cross-platform logical viewport metrics supplied by the native host.</summary>
+public readonly record struct NativeWindowMetrics(float Width, float Height, float Density);
+
+public interface IWindowMetricsCapability : INativeCapability
+{
+    NativeWindowMetrics Current { get; }
+    event Action<NativeWindowMetrics>? Changed;
+}
+
+/// <summary>Host-owned mutable endpoint; applications consume its read-only interface.</summary>
+public sealed class WindowMetricsCapability : IWindowMetricsCapability
+{
+    public NativeWindowMetrics Current { get; private set; }
+    public event Action<NativeWindowMetrics>? Changed;
+
+    public void Update(float width, float height, float density)
+    {
+        var next = new NativeWindowMetrics(width, height, density);
+        if (next == Current) return;
+        Current = next;
+        Changed?.Invoke(next);
+    }
+}

@@ -15,6 +15,7 @@ public class XenoView : UIViewController
     private XenoEngine _engine = null!;
     private XenoApp _app = null!;
     private TextInputCoordinator _textInput = null!;
+    private WindowMetricsCapability _windowMetrics = null!;
     private NSObject? _keyboardFrameObserver;
     private CGRect _keyboardFrameOnScreen;
 
@@ -50,6 +51,8 @@ public class XenoView : UIViewController
         _app.Engine = _engine;
         _app.Native.Register<ITextInputCapability>(new IosTextInputCapability(_skglView));
         _app.Native.Register<IClipboardCapability>(new IosClipboardCapability());
+        _windowMetrics = new WindowMetricsCapability();
+        _app.Native.Register<IWindowMetricsCapability>(_windowMetrics);
         _textInput = new TextInputCoordinator(_app.Native.Require<ITextInputCapability>());
         _engine.TextInputRequested += OnTextInputRequested;
         _engine.TextInputDismissed += OnTextInputDismissed;
@@ -105,7 +108,18 @@ public class XenoView : UIViewController
     public override void ViewDidLayoutSubviews()
     {
         base.ViewDidLayoutSubviews();
+        _windowMetrics?.Update((float)_skglView.Bounds.Width,
+            (float)_skglView.Bounds.Height, _engine.ScreenDensity);
         UpdateKeyboardInset();
+    }
+
+    public void HandleForeground() => _app?.HandleForeground();
+    public void HandleBackground() => _app?.HandleBackground();
+
+    public override void DidReceiveMemoryWarning()
+    {
+        _app?.HandleLowMemory();
+        base.DidReceiveMemoryWarning();
     }
 
     private void UpdateKeyboardInset()

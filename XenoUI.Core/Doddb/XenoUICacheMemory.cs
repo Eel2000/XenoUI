@@ -134,12 +134,14 @@ public class XenoUICacheMemory : IDisposable
         ObjectDisposedException.ThrowIf(_disposed, this);
         if (_freeEntityIds.TryPop(out int recycledId))
         {
+            uint generation = EntityStates.Get(recycledId).Generation;
             Styles.Get(recycledId) = style;
             Transforms.Get(recycledId) = default;
             LayoutCache.Get(recycledId) = default;
             Visuals.Get(recycledId) = visual;
             EntityStates.Get(recycledId) = new EntityState
             {
+                Generation = generation == 0 ? 1u : generation,
                 Dirty = LayoutDirtyFlags.All,
                 ParentId = -1,
                 IsAlive = true
@@ -162,6 +164,7 @@ public class XenoUICacheMemory : IDisposable
 
         EntityStates.Push(new EntityState
         {
+            Generation = 1,
             Dirty = LayoutDirtyFlags.All,
             ParentId = -1,
             IsAlive = true
@@ -179,6 +182,7 @@ public class XenoUICacheMemory : IDisposable
         ref var state = ref EntityStates.Get(id);
         if (!state.IsAlive) return;
         state.IsAlive = false;
+        state.Generation = state.Generation == uint.MaxValue ? 1u : state.Generation + 1u;
         state.ParentId = -1;
         state.Dirty = LayoutDirtyFlags.None;
         _freeEntityIds.Push(id);

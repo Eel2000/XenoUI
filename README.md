@@ -63,6 +63,7 @@ Le projet d’exemple complet se trouve dans [`samples/SampleApp`](samples/Sampl
 |---|---|
 | Choisir le bon document et connaître son statut | [Index de la documentation](docs/README.md) |
 | Installer, créer, coder, lancer et diagnostiquer une application | [Guide développeur](docs/developer-guide.md) |
+| Configurer piles, transitions, navigation adaptative et FAB | [Navigation et NavigationScaffold](docs/navigation-scaffold.md) |
 | Résoudre un problème par symptôme | [Dépannage](docs/troubleshooting.md) |
 | Comprendre le runtime et contribuer au framework | [Module d’architecture](docs/architecture/README.md) |
 | Comprendre le pont natif et la saisie de texte | [Architecture NativeTunnel et texte](docs/architecture/text-input-and-native.md) |
@@ -76,6 +77,8 @@ Le projet d’exemple complet se trouve dans [`samples/SampleApp`](samples/Sampl
 - couleurs ARGB, coins arrondis, élévation, ombres et modes d’échelle d’image ;
 - état réactif lié au texte et reconstruction explicite pour les changements structurels ;
 - navigation par pile et capture du bouton Retour natif Android ;
+- `NavigationScaffold` adaptatif avec BottomBar, Rail, Drawer permanent, FAB et une pile persistante par destination ;
+- transitions de navigation compilées et personnalisables par opération, page ou paire de pages ;
 - scrolling borné avec inertie, rebond élastique, clipping et état persistant ;
 - `LazyColumn<T>` et `LazyRow<T>` virtualisées, avec mesure automatique des items et fenêtre bornée ;
 - `TextField` et `TextArea` dessinés par XenoUI, alimentés par l’IME natif Android/iOS ;
@@ -86,7 +89,7 @@ Le projet d’exemple complet se trouve dans [`samples/SampleApp`](samples/Sampl
 ## Limites à connaître
 
 - la virtualisation reconstruit actuellement la fenêtre d’overscan entière à son déplacement ; les clés conservent les mesures, mais pas encore les sous-arbres d’items ;
-- la reconstruction structurelle remplace l’arbre complet, sans diff keyed ;
+- une reconstruction structurelle remplace la scène active, sans diff keyed ; les transitions conservent temporairement deux scènes ECS ;
 - le moteur de layout actuel est interne, pas Yoga ;
 - le SDK est importé depuis ce dépôt et n’est pas encore distribué comme SDK/NuGet stable ;
 - l’outillage `xeno` ne découvre et ne lance actuellement que les cibles Android ;

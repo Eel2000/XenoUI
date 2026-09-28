@@ -14,6 +14,7 @@ namespace XenoUI.Android.Xeno
         private readonly XenoEngine _engine;
         private readonly XenoApp _app;
         private readonly TextInputCoordinator _textInput;
+        private readonly WindowMetricsCapability _windowMetrics;
 
         /// <summary>
         /// Raised when navigation changes whether XenoUI can consume a native
@@ -37,6 +38,8 @@ namespace XenoUI.Android.Xeno
             _app.Engine = _engine;
             _app.Native.Register<ITextInputCapability>(new AndroidTextInputCapability(this));
             _app.Native.Register<IClipboardCapability>(new AndroidClipboardCapability(context));
+            _windowMetrics = new WindowMetricsCapability();
+            _app.Native.Register<IWindowMetricsCapability>(_windowMetrics);
             _textInput = new TextInputCoordinator(_app.Native.Require<ITextInputCapability>());
             _engine.TextInputRequested += OnTextInputRequested;
             _engine.TextInputDismissed += OnTextInputDismissed;
@@ -94,7 +97,9 @@ namespace XenoUI.Android.Xeno
             {
                 float density = _engine.ScreenDensity;
                 int imeBottom = insets.GetInsets(WindowInsets.Type.Ime()).Bottom;
-                _engine.SetViewportBottomInset(imeBottom / Math.Max(density, 1f));
+                int systemBottom = insets.GetInsets(WindowInsets.Type.SystemBars()).Bottom;
+                _engine.SetViewportBottomInset(Math.Max(imeBottom, systemBottom) /
+                    Math.Max(density, 1f));
                 Invalidate();
             }
             return applied;
@@ -135,6 +140,17 @@ namespace XenoUI.Android.Xeno
         /// Android's normal back behavior (normally closing the root screen).
         /// </summary>
         public bool HandleBackPressed() => _app.TryGoBack();
+
+        public void HandleForeground() => _app.HandleForeground();
+        public void HandleBackground() => _app.HandleBackground();
+        public void HandleLowMemory() => _app.HandleLowMemory();
+
+        protected override void OnSizeChanged(int w, int h, int oldw, int oldh)
+        {
+            base.OnSizeChanged(w, h, oldw, oldh);
+            float density = Math.Max(_engine.ScreenDensity, 1f);
+            _windowMetrics.Update(w / density, h / density, density);
+        }
 
         protected override void OnPaintSurface(SKPaintGLSurfaceEventArgs e)
         {

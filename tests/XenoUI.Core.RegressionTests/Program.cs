@@ -1142,6 +1142,122 @@ var tests = new (string Name, Action Run)[]
         Equal(false, app.TryGoBack());
         Equal(2, rebuilds);
     }),
+    ("Navigation keeps two scenes alive and never rebuilds during frames", () =>
+    {
+        using var engine = new XenoEngine();
+        int builds = 0;
+        engine.ReplaceTree(() => { builds++; return Compose.Text("first"); });
+        bool completed = false;
+        engine.TransitionTo(() => { builds++; return Compose.Text("second"); },
+            NavTransitions.Fade(10_000), () => completed = true);
+        Equal(2, Enumerable.Range(0, engine.XenoUICacheMemory.EntityCount)
+            .Where(i => engine.XenoUICacheMemory.EntityStates.Get(i).IsAlive)
+            .Select(i => engine.XenoUICacheMemory.EntityStates.Get(i).SceneId)
+            .Distinct().Count());
+        using var bitmap = new SkiaSharp.SKBitmap(240, 160);
+        using var canvas = new SkiaSharp.SKCanvas(bitmap);
+        for (int i = 0; i < 10; i++) engine.Refresh(canvas, 240, 160);
+        Equal(2, builds);
+        Equal(false, completed);
+        engine.ReplaceActiveTree(() => Compose.Text("third"));
+        Equal(true, completed);
+    }),
+    ("Compiled transition tracks allocate zero bytes and never recall custom easing", () =>
+    {
+        int easingCalls = 0;
+        var transition = NavTransition.Create()
+            .Enter(scene => scene.Animate(NavAnimatedProperty.TranslationX, 1, 0, value =>
+            {
+                easingCalls++;
+                return value * value;
+            }, samples: 33))
+            .Exit(scene => scene.Opacity(1, 0))
+            .Build();
+        Equal(33, easingCalls);
+        var outgoing = SceneVisualState.Identity;
+        var incoming = SceneVisualState.Identity;
+        transition.Evaluate(0.5f, ref outgoing, ref incoming);
+        long before = GC.GetAllocatedBytesForCurrentThread();
+        for (int i = 0; i < 10_000; i++)
+            transition.Evaluate((i % 1000) / 999f, ref outgoing, ref incoming);
+        Equal(0L, GC.GetAllocatedBytesForCurrentThread() - before);
+        Equal(33, easingCalls);
+        var reversed = transition.Reversed();
+        reversed.Evaluate(0, ref outgoing, ref incoming);
+        Equal(0f, outgoing.TranslationX);
+        reversed.Evaluate(1, ref outgoing, ref incoming);
+        Equal(1f, outgoing.TranslationX);
+        Equal(33, easingCalls);
+    }),
+    ("A warmed navigation frame allocates zero managed bytes", () =>
+    {
+        using var engine = new XenoEngine();
+        using var bitmap = new SkiaSharp.SKBitmap(320, 240);
+        using var canvas = new SkiaSharp.SKCanvas(bitmap);
+        engine.ReplaceTree(() => Compose.Box(320, 240).Background(0xFF111827));
+        engine.Refresh(canvas, 320, 240);
+        engine.TransitionTo(() => Compose.Box(320, 240).Background(0xFF6D28D9),
+            NavTransitions.SlideHorizontal(30_000), () => { });
+        for (int i = 0; i < 4; i++) engine.Refresh(canvas, 320, 240);
+        long before = GC.GetAllocatedBytesForCurrentThread();
+        for (int i = 0; i < 100; i++) engine.Refresh(canvas, 320, 240);
+        Equal(0L, GC.GetAllocatedBytesForCurrentThread() - before);
+    }),
+    ("Entity generations reject a callback handle after slot reuse", () =>
+    {
+        using var engine = new XenoEngine();
+        int root = engine.ReplaceTree(() => Compose.Box(10, 10));
+        EntityHandle stale = engine.GetEntityHandle(root);
+        engine.ReplaceActiveTree(() => Compose.Box(20, 20));
+        Equal(false, engine.IsAlive(stale));
+    }),
+    ("Page lifecycle commits exactly once with operation transitions", () =>
+    {
+        using var engine = new XenoEngine();
+        var app = new LifecycleNavigationApp { Engine = engine };
+        app.InitialBuild();
+        Equal((1, 1, 0), (app.Root.Created, app.Root.Activated, app.Root.Deactivated));
+        app.OpenAnimatedDetails();
+        Equal(true, app.TryGoBack());
+        app.CommitPendingForTest();
+        Equal((1, 0, 0), (app.Root.Activated, app.Details.Activated,
+            app.Details.Deactivated));
+        app.OpenDetails();
+        Equal((1, 1), (app.Root.Deactivated, app.Details.Activated));
+        Equal(true, app.TryGoBack());
+        Equal((2, 1), (app.Root.Activated, app.Details.Deactivated));
+        app.Detach();
+        Equal((1, 1), (app.Root.Destroyed, app.Details.Destroyed));
+    }),
+    ("NavigationScaffold preserves an independent stack per destination", () =>
+    {
+        using var engine = new XenoEngine();
+        var app = new ScaffoldTestApp { Engine = engine };
+        app.InitialBuild();
+        using var bitmap = new SkiaSharp.SKBitmap(1080, 2400);
+        using var canvas = new SkiaSharp.SKCanvas(bitmap);
+        engine.Refresh(canvas, 1080, 2400);
+        var destinationTaps = Enumerable.Range(0, engine.XenoUICacheMemory.EntityCount)
+            .Where(i => engine.XenoUICacheMemory.Interactions.Get(i).TapCallbackId >= 0)
+            .ToArray();
+        Equal(2, destinationTaps.Length);
+        ref var peopleBounds = ref engine.XenoUICacheMemory.Transforms.Get(destinationTaps[1]);
+        engine.HandlePointerDown(peopleBounds.X + peopleBounds.Width / 2,
+            peopleBounds.Y + peopleBounds.Height / 2);
+        engine.HandlePointerUp(peopleBounds.X + peopleBounds.Width / 2,
+            peopleBounds.Y + peopleBounds.Height / 2);
+        Equal(typeof(ScaffoldSecondPage), app.ActivePage?.GetType());
+        app.Navigation.SelectDestination(0);
+        app.OpenDetails();
+        Equal(typeof(ScaffoldDetailsPage), app.ActivePage?.GetType());
+        app.Navigation.SelectDestination(1);
+        Equal(typeof(ScaffoldSecondPage), app.ActivePage?.GetType());
+        app.SetWindowWidth(700);
+        Equal(NavigationMode.Rail, app.Navigation.EffectiveMode);
+        app.Navigation.SelectDestination(0);
+        Equal(typeof(ScaffoldDetailsPage), app.ActivePage?.GetType());
+        Equal(true, app.CanGoBack);
+    }),
     ("CenterContent centers a child on both axes", () =>
     {
         using var engine = new XenoEngine();
@@ -1443,6 +1559,91 @@ sealed class NavigationRootPage : XenoPage
 }
 
 sealed class NavigationDetailsPage : XenoPage
+{
+    public override XenoUI.Core.Compositor.Widgets.XenoComponent Body() => Compose.Text("Details");
+}
+
+sealed class LifecycleNavigationApp : XenoApp
+{
+    public LifecyclePage Root { get; private set; } = null!;
+    public LifecycleDetailsPage Details { get; private set; } = null!;
+
+    public override void OnStart()
+    {
+        Page<LifecyclePage>();
+        Page<LifecycleDetailsPage>();
+        Navigate<LifecyclePage>();
+        Root = (LifecyclePage)ActivePage!;
+        Navigate<LifecycleDetailsPage>(new NavigationOptions
+        {
+            Transition = NavTransitions.None,
+            PopTransition = NavTransitions.None
+        });
+        Details = (LifecycleDetailsPage)ActivePage!;
+        GoBack();
+    }
+
+    public void OpenDetails() => Navigate<LifecycleDetailsPage>(new NavigationOptions
+    {
+        Transition = NavTransitions.None,
+        PopTransition = NavTransitions.None
+    });
+
+    public void OpenAnimatedDetails() => Navigate<LifecycleDetailsPage>(
+        NavTransitions.Fade(30_000));
+
+    public void CommitPendingForTest() => Rebuild();
+}
+
+abstract class LifecyclePageBase : XenoPage
+{
+    public int Created, Activated, Deactivated, Destroyed;
+    public override void OnCreate() => Created++;
+    public override void OnActivated() => Activated++;
+    public override void OnDeactivated() => Deactivated++;
+    public override void OnDestroy() => Destroyed++;
+}
+
+sealed class LifecyclePage : LifecyclePageBase
+{
+    public override XenoUI.Core.Compositor.Widgets.XenoComponent Body() => Compose.Text("Lifecycle root");
+}
+
+sealed class LifecycleDetailsPage : LifecyclePageBase
+{
+    public override XenoUI.Core.Compositor.Widgets.XenoComponent Body() => Compose.Text("Lifecycle details");
+}
+
+sealed class ScaffoldTestApp : XenoApp
+{
+    private const string Font = "test";
+    public NavigationScaffoldState Navigation { get; } = new(
+        NavigationDestination.For<ScaffoldRootPage>("Root", new IconDef("R", Font)),
+        NavigationDestination.For<ScaffoldSecondPage>("Second", new IconDef("S", Font)))
+    { Transition = NavTransitions.None };
+
+    public override void OnStart()
+    {
+        Page<ScaffoldRootPage>();
+        Page<ScaffoldSecondPage>();
+        Page<ScaffoldDetailsPage>();
+        UseNavigationScaffold(Navigation);
+    }
+
+    public void OpenDetails() => Navigate<ScaffoldDetailsPage>(NavTransitions.None);
+}
+
+sealed class ScaffoldRootPage : XenoPage
+{
+    public override XenoUI.Core.Compositor.Widgets.XenoComponent Body() => Compose.Text("Root");
+}
+
+sealed class ScaffoldSecondPage : XenoPage
+{
+    public override XenoUI.Core.Compositor.Widgets.XenoComponent Body() => Compose.Text("Second");
+}
+
+sealed class ScaffoldDetailsPage : XenoPage
 {
     public override XenoUI.Core.Compositor.Widgets.XenoComponent Body() => Compose.Text("Details");
 }

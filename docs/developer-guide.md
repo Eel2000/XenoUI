@@ -297,6 +297,8 @@ Sur Android 7–12, l’hôte intercepte `OnBackPressed`. À partir d’Android 
 
 Sur iOS, utilisez pour l’instant une action visible `GoBack()`. L’intégration du geste interactif natif n’est pas encore équivalente.
 
+`Navigate<TPage>()` accepte aussi un `NavTransition` ou des `NavigationOptions` pour définir séparément l’aller et le retour. Pour une navigation principale adaptative avec une pile par destination, BottomBar, Rail, Drawer permanent et FAB, consultez [Navigation et NavigationScaffold](navigation-scaffold.md).
+
 ## 9. Scrolling et listes
 
 ### Conteneur scrollable

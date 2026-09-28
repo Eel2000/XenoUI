@@ -5,6 +5,7 @@ namespace XenoUI.Ios
     [Register("SceneDelegate")]
     public class SceneDelegate : UIResponder, IUIWindowSceneDelegate
     {
+        private XenoView? _xenoView;
 
         [Export("window")]
         public UIWindow? Window { get; set; }
@@ -21,6 +22,7 @@ namespace XenoUI.Ios
                 
                 // Create our XenoView
                 var xv = new XenoView();
+                _xenoView = xv;
                 // xv.View.Frame = Window.Frame;
                 // xv.View.AutoresizingMask = UIViewAutoresizing.All;
                 
@@ -42,15 +44,13 @@ namespace XenoUI.Ios
         [Export("sceneDidBecomeActive:")]
         public void DidBecomeActive(UIScene scene)
         {
-            // Called when the scene has moved from an inactive state to an active state.
-            // Use this method to restart any tasks that were paused (or not yet started) when the scene was inactive.
+            _xenoView?.HandleForeground();
         }
 
         [Export("sceneWillResignActive:")]
         public void WillResignActive(UIScene scene)
         {
-            // Called when the scene will move from an active state to an inactive state.
-            // This may occur due to temporary interruptions (ex. an incoming phone call).
+            _xenoView?.HandleBackground();
         }
 
         [Export("sceneWillEnterForeground:")]

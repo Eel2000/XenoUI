@@ -60,6 +60,24 @@ namespace XenoUI.Android
             base.OnDestroy();
         }
 
+        protected override void OnResume()
+        {
+            base.OnResume();
+            _xenoView?.HandleForeground();
+        }
+
+        protected override void OnPause()
+        {
+            _xenoView?.HandleBackground();
+            base.OnPause();
+        }
+
+        public override void OnLowMemory()
+        {
+            _xenoView?.HandleLowMemory();
+            base.OnLowMemory();
+        }
+
         private bool HandleXenoBack() => _xenoView?.HandleBackPressed() == true;
 
         private void OnCanGoBackChanged(bool canGoBack)

@@ -94,6 +94,7 @@ public class InputSystem
 
         for (int i = cache.EntityCount - 1; i >= 0; i--)
         {
+            if (!engine.IsEntityInteractive(i)) continue;
             if (cache.TextEditors.TryGetValue(i, out var editor) && editor.IsFocused &&
                 HitTestEntity(logicalX, logicalY, i, cache))
             {
@@ -103,7 +104,7 @@ public class InputSystem
         }
 
         // 1. Find the deepest scrollable container under the touch point
-        CollectScrollablesAt(logicalX, logicalY, cache, _scrollCandidates);
+        CollectScrollablesAt(logicalX, logicalY, cache, engine, _scrollCandidates);
         _scrollingEntityId = SelectDeepestScrollable(cache, preferredHorizontal: null);
         if (_scrollingEntityId >= 0)
         {
@@ -121,6 +122,7 @@ public class InputSystem
         // 2. Also check for clickable entities (tap will fire on up if no scroll drag)
         for (int i = cache.EntityCount - 1; i >= 0; i--)
         {
+            if (!engine.IsEntityInteractive(i)) continue;
             ref var state = ref cache.EntityStates.Get(i);
             if (!state.IsAlive) continue;
 
@@ -505,11 +507,12 @@ public class InputSystem
     /// the point. Gesture direction later selects the deepest matching axis.
     /// </summary>
     private static void CollectScrollablesAt(float logicalX, float logicalY,
-        XenoUICacheMemory cache, List<int> destination)
+        XenoUICacheMemory cache, XenoEngine engine, List<int> destination)
     {
         destination.Clear();
         for (int i = 0; i < cache.EntityCount; i++)
         {
+            if (!engine.IsEntityInteractive(i)) continue;
             ref var state = ref cache.EntityStates.Get(i);
             if (!state.IsAlive) continue;
 

@@ -10,21 +10,24 @@ Cet index est le point d’entrée officiel de la documentation du dépôt. Il d
 
 1. [Guide développeur](developer-guide.md) : installation, création d’un projet, API, état, navigation, assets, texte, appareils et IDE.
 2. [Dépannage par symptôme](troubleshooting.md) : appareil absent, build, écran vide, scroll, clavier, assets et navigation.
-3. [`SampleApp`](../samples/SampleApp) : démonstration exécutable des capacités actuelles.
+3. [Navigation et NavigationScaffold](navigation-scaffold.md) : piles, transitions, navigation adaptative et FAB.
+4. [`SampleApp`](../samples/SampleApp) : démonstration exécutable des capacités actuelles.
 
 ### Contributeur framework
 
 1. [Vue d’ensemble de l’architecture](architecture/README.md).
 2. [Runtime, composition et rendu](architecture/runtime.md).
-3. [Texte, IME et NativeTunnel](architecture/text-input-and-native.md).
-4. [SDK, plateformes et outillage](architecture/tooling-and-platforms.md).
-5. [Décisions, dette et trajectoire V1](architecture/decisions-v1.md).
+3. [Navigation et scènes ECS](architecture/navigation-and-scenes.md).
+4. [Texte, IME et NativeTunnel](architecture/text-input-and-native.md).
+5. [SDK, plateformes et outillage](architecture/tooling-and-platforms.md).
+6. [Décisions, dette et trajectoire V1](architecture/decisions-v1.md).
 
 ## Statut des documents
 
 | Document | Statut | Rôle |
 |---|---|---|
 | [Guide développeur](developer-guide.md) | **Canonique** | Contrat d’usage public constaté dans le code actuel |
+| [Navigation et NavigationScaffold](navigation-scaffold.md) | **Canonique** | API de navigation, transitions, Scaffold et lifecycle |
 | [Dépannage](troubleshooting.md) | **Canonique** | Diagnostic opérationnel |
 | [Module d’architecture](architecture/README.md) | **Canonique** | Référence interne et guide de contribution |
 | [SDK et setup projet](sdk-and-project-setup.md) | Référence ciblée | Détails historiques et notes du SDK ; le guide canonique prévaut |

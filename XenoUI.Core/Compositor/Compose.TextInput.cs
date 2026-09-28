@@ -40,7 +40,8 @@ public static partial class Compose
                     ? (multiline ? "Multiline text input" : "Text input")
                     : placeholder
             };
-        int id = Engine.CreateEntity(new StyleComponent
+        var engine = Engine;
+        int id = engine.CreateEntity(new StyleComponent
         {
             PaddingLeft = 14,
             PaddingRight = 14,
@@ -51,9 +52,9 @@ public static partial class Compose
             Color = 0xFFFFFFFF,
             CornerRadius = 12
         });
-        Engine.RegisterTextEditor(id, new EditableTextNode(controller, configuration,
+        engine.RegisterTextEditor(id, new EditableTextNode(controller, configuration,
             placeholder, 16, 0xFF111827, multiline, maskText,
-            Engine.ParagraphEngine, Engine.GetTextViewport(controller), onAction));
-        return new XenoComponent(id).Clickable(() => Engine.FocusTextEditor(id));
+            engine.ParagraphEngine, engine.GetTextViewport(controller), onAction));
+        return new XenoComponent(id).Clickable(() => engine.FocusTextEditor(id));
     }
 }
