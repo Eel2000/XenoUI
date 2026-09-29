@@ -1320,6 +1320,41 @@ var tests = new (string Name, Action Run)[]
         Equal(1, ScaffoldRootPage.Activated);
         Equal(0, ScaffoldSecondPage.Activated);
     }),
+    ("Custom scaffold chrome stays mounted and redirects selection in place", () =>
+    {
+        using var engine = new XenoEngine();
+        var app = new PersistentChromeTestApp { Engine = engine };
+        app.InitialBuild();
+        using var bitmap = new SkiaSharp.SKBitmap(480, 800);
+        using var canvas = new SkiaSharp.SKCanvas(bitmap);
+        engine.Refresh(canvas, 480, 800);
+
+        EntityHandle chromeRoot = engine.ScaffoldChromeRoot;
+        Equal(1, app.BottomBarCalls);
+        ref readonly var initialBounds = ref engine.XenoUICacheMemory.Transforms
+            .Get(app.SurfaceIds[1]);
+        var stableBounds = (initialBounds.X, initialBounds.Y,
+            initialBounds.Width, initialBounds.Height);
+
+        app.Navigation.SelectDestination(1);
+        Equal(chromeRoot, engine.ScaffoldChromeRoot);
+        Equal(1, app.BottomBarCalls);
+        Equal(true, engine.IsNavigationSelectionTransitionActive);
+        Equal(false, engine.XenoUICacheMemory.Interactions.Get(app.FabId).IsEnabled);
+        engine.Refresh(canvas, 480, 800);
+        ref readonly var animatedBounds = ref engine.XenoUICacheMemory.Transforms
+            .Get(app.SurfaceIds[1]);
+        Equal(stableBounds, (animatedBounds.X, animatedBounds.Y,
+            animatedBounds.Width, animatedBounds.Height));
+        Equal(true, engine.XenoUICacheMemory.Visuals
+            .Get(app.IndicatorId).TranslationX > 0);
+
+        app.Navigation.SelectDestination(0);
+        Equal(chromeRoot, engine.ScaffoldChromeRoot);
+        Equal(1, app.BottomBarCalls);
+        Equal(true, engine.IsNavigationSelectionTransitionActive);
+        Equal(true, engine.XenoUICacheMemory.Interactions.Get(app.FabId).IsEnabled);
+    }),
     ("Retained destination frames allocate zero managed bytes after warm-up", () =>
     {
         ScaffoldRootPage.Reset();
@@ -1716,6 +1751,79 @@ sealed class ScaffoldTestApp : XenoApp
 
     public void OpenDetails() => Navigate<ScaffoldDetailsPage>(NavTransitions.None);
     public EntityHandle SceneRoot(int index) => Navigation.SceneAt(index).Scene.Root;
+}
+
+sealed class PersistentChromeTestApp : XenoApp
+{
+    private const string Font = "test";
+    public int BottomBarCalls;
+    public readonly int[] SurfaceIds = new int[2];
+    public int FabId = -1;
+    public int IndicatorId = -1;
+    public NavigationScaffoldState Navigation { get; }
+
+    public PersistentChromeTestApp()
+    {
+        Navigation = new NavigationScaffoldState(
+            NavigationDestination.For<ScaffoldRootPage>("Root", new IconDef("R", Font)),
+            NavigationDestination.For<ScaffoldSecondPage>("Second", new IconDef("S", Font)))
+        {
+            Mode = NavigationMode.BottomBar,
+            DestinationTransition = NavTransitions.None,
+            BottomBarSelectionTransition = NavigationSelectionTransition.Create()
+                .SharedIndicator(x => x.MatchSelectedBounds().CornerRadius(12, 18))
+                .Surface(x => x.BackgroundColor(0x00000000, 0xFF6D28D9)
+                    .Scale(0.9f, 1).CornerRadius(10, 18))
+                .Icon(x => x.ForegroundColor(0xFF777777, 0xFFFFFFFF)
+                    .Scale(0.85f, 1))
+                .Fab(x => x.Opacity(0, 1).Scale(0.8f, 1))
+                .Duration(30_000).Build(),
+            BottomBar = BuildBottomBar,
+            FloatingActionButton = BuildFab
+        };
+    }
+
+    public override void OnStart()
+    {
+        Page<ScaffoldRootPage>();
+        Page<ScaffoldSecondPage>();
+        UseNavigationScaffold(Navigation);
+    }
+
+    private XenoUI.Core.Compositor.Widgets.XenoComponent BuildBottomBar(
+        NavigationPresentationContext context)
+    {
+        BottomBarCalls++;
+        var items = new XenoUI.Core.Compositor.Widgets.XenoComponent[2];
+        for (int i = 0; i < items.Length; i++)
+        {
+            int index = i;
+            bool selected = context.SelectedIndex == index;
+            var icon = Compose.Icon(context.Destinations[index].Icon, 16)
+                .TextColor(selected ? 0xFFFFFFFF : 0xFF777777);
+            var surface = Compose.Box(120, 56, icon)
+                .Background(selected ? 0xFF6D28D9 : 0x00000000)
+                .CornerRadius(selected ? 18 : 10).CenterContent()
+                .Clickable(() => context.Select(index));
+            SurfaceIds[index] = surface;
+            items[index] = context.RegisterItem(index, surface, icon);
+        }
+        var indicator = Compose.Box(120, 56).Background(0x336D28D9).CornerRadius(18);
+        IndicatorId = indicator;
+        context.RegisterSharedIndicator(indicator);
+        return Compose.ZStack(indicator,
+                Compose.Row(items).Height(72).Gap(8).Padding(8))
+            .Height(72);
+    }
+
+    private XenoUI.Core.Compositor.Widgets.XenoComponent BuildFab(
+        NavigationPresentationContext context)
+    {
+        var fab = Compose.Box(48, 48).Background(0xFF6D28D9)
+            .CornerRadius(18).Clickable(() => context.Select(1));
+        FabId = fab;
+        return context.RegisterFab(fab, 0);
+    }
 }
 
 sealed class ScaffoldRootPage : XenoPage

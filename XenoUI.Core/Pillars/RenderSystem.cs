@@ -25,10 +25,12 @@ public class RenderSystem : IDisposable
     private bool _disposed;
 
     /// <summary>
-    /// A paint cache organized by color hex key. This eliminates allocations inside the render loop
-    /// while ensuring distinct UI elements don't corrupt each other's styling states.
+    /// One renderer-owned fill paint. Draw calls consume its state immediately,
+    /// so changing the color between entities is safe and avoids an unbounded
+    /// cache when animation interpolates a new ARGB value every frame.
     /// </summary>
-    private readonly Dictionary<uint, SKPaint> _paintCache = new();
+    private readonly SKPaint _colorPaint = new()
+        { IsAntialias = true, Style = SKPaintStyle.Fill };
     private readonly SKPaint _debugBoundsPaint = new()
     {
         IsAntialias = true,
@@ -179,6 +181,23 @@ public class RenderSystem : IDisposable
         ref var visual = ref cacheMemory.Visuals.Get(entityId);
         ref var interaction = ref cacheMemory.Interactions.Get(entityId);
 
+        int presentationSave = canvas.Save();
+        if (visual.TranslationX != 0 || visual.TranslationY != 0)
+            canvas.Translate(visual.TranslationX * density, visual.TranslationY * density);
+        if (visual.ScaleX != 1 || visual.ScaleY != 1)
+        {
+            ref readonly var presentationTransform = ref cacheMemory.Transforms.Get(entityId);
+            float pivotX = (presentationTransform.X + presentationTransform.Width * 0.5f) * density;
+            float pivotY = (presentationTransform.Y + presentationTransform.Height * 0.5f) * density;
+            canvas.Scale(visual.ScaleX, visual.ScaleY, pivotX, pivotY);
+        }
+        if (visual.Opacity < 0.999f)
+        {
+            byte alpha = (byte)Math.Clamp((int)(visual.Opacity * 255f), 0, 255);
+            _sceneOpacityPaint.Color = new SKColor(255, 255, 255, alpha);
+            canvas.SaveLayer(_sceneOpacityPaint);
+        }
+
         // MULTIPLY BY DENSITY TO CONVERT DP BACK TO PHYSICAL PIXELS FOR THE CANVAS
         var rect = new SKRect(
             transform.X * density,
@@ -210,7 +229,8 @@ public class RenderSystem : IDisposable
             // ── Background fill ──────────────────────────────────
             // Pressed tint (Visual dirty → zero layout cost)
             uint drawColor = visual.Color;
-            if (interaction.TapCallbackId >= 0 && interaction.State == InteractionState.Pressed)
+            if (interaction.IsEnabled && interaction.TapCallbackId >= 0 &&
+                interaction.State == InteractionState.Pressed)
                 drawColor = DarkenColor(drawColor, 0.15f);
 
             if ((drawColor >> 24) != 0)
@@ -450,6 +470,7 @@ public class RenderSystem : IDisposable
         {
             canvas.Restore();
         }
+        canvas.RestoreToCount(presentationSave);
     }
 
     // ═══════════════════════════════════════════════════════════════
@@ -583,22 +604,11 @@ public class RenderSystem : IDisposable
 
     private readonly record struct TextBlobKey(string Text, int TypefaceId, int SizeBits);
 
-    /// <summary>
-    /// Retrieves a cached SKPaint instance for the given color, creating it if it doesn't exist.
-    /// </summary>
+    /// <summary>Returns the reusable fill paint configured for this draw.</summary>
     private SKPaint GetPaintForColor(uint colorHex)
     {
-        if (!_paintCache.TryGetValue(colorHex, out var paint))
-        {
-            paint = new SKPaint
-            {
-                IsAntialias = true,
-                Style = SKPaintStyle.Fill,
-                Color = new SKColor(colorHex)
-            };
-            _paintCache[colorHex] = paint;
-        }
-        return paint;
+        _colorPaint.Color = new SKColor(colorHex);
+        return _colorPaint;
     }
 
     /// <summary>
@@ -636,12 +646,6 @@ public class RenderSystem : IDisposable
     public void ClearCache()
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
-        foreach (var paint in _paintCache.Values)
-        {
-            paint.Dispose();
-        }
-        _paintCache.Clear();
-
         foreach (var font in _fontCache.Values)
         {
             font.Dispose();
@@ -671,5 +675,6 @@ public class RenderSystem : IDisposable
         _debugTextPaint.Dispose();
         _debugTextFont.Dispose();
         _sceneOpacityPaint.Dispose();
+        _colorPaint.Dispose();
     }
 }

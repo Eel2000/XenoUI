@@ -59,38 +59,42 @@ internal static class ShowcaseChrome
             .Background(ShowcaseTheme.Night).CrossAxis(CrossAxisAlignment.Stretch);
     }
 
-    internal static XenoComponent Fab(NavigationPresentationContext context) =>
-        context.SelectedIndex == 0
-            ? NavigationFab.Extended(new IconDef("\uf135", ShowcaseTheme.Fa), "Explore",
-                () => context.Select(1), ShowcaseTheme.Purple)
-            : XenoComponent.None;
+    internal static XenoComponent Fab(NavigationPresentationContext context)
+    {
+        var fab = NavigationFab.Extended(new IconDef("\uf135", ShowcaseTheme.Fa), "Explore",
+            () => context.Select(1), ShowcaseTheme.Purple);
+        return context.RegisterFab(fab, 0);
+    }
 
     private static XenoComponent BottomItem(NavigationPresentationContext context, int index)
     {
         bool selected = context.SelectedIndex == index;
         var destination = context.Destinations[index];
         uint foreground = selected ? ShowcaseTheme.White : 0xFF98A2BD;
-        return Column(
-                Box(selected ? 34 : 29, selected ? 34 : 29,
-                    Icon(destination.Icon, selected ? 16 : 15).TextColor(foreground))
+        var icon = Icon(destination.Icon, 16).TextColor(foreground);
+        var indicator = Box(34, 34, icon)
                     .Background(selected ? ShowcaseTheme.Purple : 0x00FFFFFF)
-                    .CornerRadius(selected ? 12 : 10).CenterContent(),
-                Text(destination.Label, 10).TextColor(foreground))
+                    .CornerRadius(selected ? 12 : 10).CenterContent();
+        var label = Text(destination.Label, 10).TextColor(foreground);
+        var surface = Column(indicator, label)
             .Gap(2).CenterContent().FlexGrow(1)
             .Height(62)
             .Background(selected ? 0xFF29274D : 0x0011152A)
             .CornerRadius(19)
             .Clickable(() => context.Select(index));
+        return context.RegisterItem(index, surface, icon, label, indicator);
     }
 
     private static XenoComponent RailItem(NavigationPresentationContext context, int index)
     {
         bool selected = context.SelectedIndex == index;
-        return Box(52, 52, Icon(context.Destinations[index].Icon, 19)
-                .TextColor(selected ? ShowcaseTheme.White : 0xFF98A2BD))
+        var icon = Icon(context.Destinations[index].Icon, 19)
+            .TextColor(selected ? ShowcaseTheme.White : 0xFF98A2BD);
+        var surface = Box(52, 52, icon)
             .Background(selected ? ShowcaseTheme.Purple : 0x0011152A)
             .CornerRadius(17).CenterContent().AlignSelf(CrossAxisAlignment.Center)
             .Clickable(() => context.Select(index));
+        return context.RegisterItem(index, surface, icon);
     }
 
     private static XenoComponent DrawerItem(NavigationPresentationContext context, int index)
@@ -100,15 +104,18 @@ internal static class ShowcaseChrome
         XenoComponent badge = destination.Badge == null ? XenoComponent.None :
             Text(destination.Badge, 9).TextColor(ShowcaseTheme.White)
                 .Background(ShowcaseTheme.Rose).CornerRadius(9).Padding(7, 3);
-        return Row(
-                Box(34, 34, Icon(destination.Icon, 15)
-                    .TextColor(selected ? ShowcaseTheme.White : 0xFFAEB8D4))
+        var icon = Icon(destination.Icon, 15)
+            .TextColor(selected ? ShowcaseTheme.White : 0xFFAEB8D4);
+        var indicator = Box(34, 34, icon)
                     .Background(selected ? ShowcaseTheme.Purple : ShowcaseTheme.NightSoft)
-                    .CornerRadius(11).CenterContent(),
-                Text(destination.Label, 13).TextColor(selected ? ShowcaseTheme.White : 0xFFD1D5E5)
-                    .Margin(Spacing.Only(left: 11)), Spacer(), badge)
+                    .CornerRadius(11).CenterContent();
+        var label = Text(destination.Label, 13)
+            .TextColor(selected ? ShowcaseTheme.White : 0xFFD1D5E5)
+            .Margin(Spacing.Only(left: 11));
+        var surface = Row(indicator, label, Spacer(), badge)
             .Padding(10).CrossAxis(CrossAxisAlignment.Center)
             .Background(selected ? 0xFF29274D : 0x0011152A).CornerRadius(16)
             .Clickable(() => context.Select(index));
+        return context.RegisterItem(index, surface, icon, label, indicator, badge);
     }
 }

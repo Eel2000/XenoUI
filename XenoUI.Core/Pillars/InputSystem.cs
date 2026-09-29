@@ -129,7 +129,7 @@ public class InputSystem
                 if (!state.IsAlive) continue;
 
                 ref var interaction = ref cache.Interactions.Get(i);
-                if (interaction.TapCallbackId < 0) continue;
+                if (interaction.TapCallbackId < 0 || !interaction.IsEnabled) continue;
 
                 if (HitTestEntity(logicalX, logicalY, i, cache, engine))
                 {
@@ -438,7 +438,7 @@ public class InputSystem
             interaction.State = InteractionState.Idle;
             engine.MarkDirty(_pressedEntityId, LayoutDirtyFlags.Visual);
 
-            if (!_dragStarted)
+            if (!_dragStarted && interaction.IsEnabled)
             {
                 // Fire callback if pointer is still inside bounds
                 if (HitTestEntity(logicalX, logicalY, _pressedEntityId, cache, engine))

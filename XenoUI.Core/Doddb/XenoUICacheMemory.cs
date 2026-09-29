@@ -132,6 +132,9 @@ public class XenoUICacheMemory : IDisposable
     public int CreateEntity(StyleComponent style, VisualComponent visual)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
+        if (visual.ScaleX == 0) visual.ScaleX = 1;
+        if (visual.ScaleY == 0) visual.ScaleY = 1;
+        if (visual.Opacity == 0) visual.Opacity = 1;
         if (_freeEntityIds.TryPop(out int recycledId))
         {
             uint generation = EntityStates.Get(recycledId).Generation;
@@ -147,7 +150,8 @@ public class XenoUICacheMemory : IDisposable
                 IsAlive = true
             };
             Texts.Get(recycledId) = new TextComponent { StringId = -1, TypefaceId = -1 };
-            Interactions.Get(recycledId) = new InteractionComponent { TapCallbackId = -1 };
+            Interactions.Get(recycledId) = new InteractionComponent
+                { TapCallbackId = -1, IsEnabled = true };
             Images.Get(recycledId) = new ImageComponent { ImageId = -1 };
             return recycledId;
         }
@@ -171,7 +175,7 @@ public class XenoUICacheMemory : IDisposable
         });
 
         Texts.Push(new TextComponent { StringId = -1, TypefaceId = -1 });
-        Interactions.Push(new InteractionComponent { TapCallbackId = -1 });
+        Interactions.Push(new InteractionComponent { TapCallbackId = -1, IsEnabled = true });
         Images.Push(new ImageComponent { ImageId = -1 });
 
         return id;

@@ -28,27 +28,35 @@ public static class NavigationFab
 }
 
 public sealed record NavigationDestination(Type PageType, string Label, IconDef Icon,
-    string? Badge = null, NavTransition? Transition = null)
+    string? Badge = null, NavTransition? Transition = null,
+    NavigationSelectionTransition? SelectionTransition = null)
 {
     public static NavigationDestination For<TPage>(string label, IconDef icon,
-        string? badge = null, NavTransition? transition = null)
-        where TPage : XenoPage => new(typeof(TPage), label, icon, badge, transition);
+        string? badge = null, NavTransition? transition = null,
+        NavigationSelectionTransition? selectionTransition = null)
+        where TPage : XenoPage => new(typeof(TPage), label, icon, badge, transition,
+            selectionTransition);
 }
+
+internal readonly record struct NavigationChromeItemHandles(EntityHandle Surface,
+    EntityHandle Indicator, EntityHandle Icon, EntityHandle Label, EntityHandle Badge);
 
 public readonly struct NavigationPresentationContext
 {
     private readonly XenoApp _app;
+    private readonly NavigationScaffoldState _state;
     public IReadOnlyList<NavigationDestination> Destinations { get; }
     public int SelectedIndex { get; }
     public NavigationMode Mode { get; }
     public WindowSizeClass WindowSizeClass { get; }
     public XenoPage ActivePage { get; }
 
-    internal NavigationPresentationContext(XenoApp app,
+    internal NavigationPresentationContext(XenoApp app, NavigationScaffoldState state,
         IReadOnlyList<NavigationDestination> destinations, int selectedIndex,
         NavigationMode mode, WindowSizeClass sizeClass, XenoPage activePage)
     {
         _app = app;
+        _state = state;
         Destinations = destinations;
         SelectedIndex = selectedIndex;
         Mode = mode;
@@ -58,6 +66,26 @@ public readonly struct NavigationPresentationContext
 
     public void Select(int index, NavigationReselectionBehavior behavior = NavigationReselectionBehavior.PreserveStack) =>
         _app.SelectScaffoldDestination(index, behavior);
+
+    public XenoComponent RegisterItem(int index, XenoComponent surface,
+        XenoComponent icon = default, XenoComponent label = default,
+        XenoComponent indicator = default, XenoComponent badge = default)
+    {
+        _state.RegisterChromeItem(index, surface, indicator, icon, label, badge);
+        return surface;
+    }
+
+    public XenoComponent RegisterFab(XenoComponent fab, params int[] visibleDestinations)
+    {
+        _state.RegisterFab(fab, visibleDestinations);
+        return fab;
+    }
+
+    public XenoComponent RegisterSharedIndicator(XenoComponent indicator)
+    {
+        _state.RegisterSharedIndicator(indicator);
+        return indicator;
+    }
 }
 
 /// <summary>
@@ -67,22 +95,26 @@ public readonly struct NavigationPresentationContext
 /// </summary>
 public sealed class NavigationScaffoldState
 {
-    private readonly record struct ChromeItemHandles(
-        EntityHandle Surface, EntityHandle Icon, EntityHandle Label);
-
     private const string DefaultIconFont = "Font Awesome 5 Free-Solid-900";
     private readonly NavigationDestination[] _destinations;
     private readonly Dictionary<(Type From, Type To), (NavTransition Forward, NavTransition Backward)>
         _destinationTransitions = new();
+    private readonly Dictionary<(Type From, Type To), NavigationSelectionTransition>
+        _selectionTransitions = new();
     private object[]? _stacks;
     private ScaffoldSceneHost? _host;
-    private ChromeItemHandles[]? _chromeItems;
+    private NavigationChromeItemHandles[]? _chromeItems;
+    private EntityHandle _fabHandle = EntityHandle.None;
+    private EntityHandle _sharedIndicatorHandle = EntityHandle.None;
+    private bool[]? _fabVisible;
     private Func<Type, object>? _createStack;
     private XenoApp? _app;
     private int _selectedIndex;
     private WindowSizeClass _windowSizeClass = WindowSizeClass.Compact;
     private NavTransition _destinationTransition = NavTransitions.FadeThrough();
     private NavTransition _chromeTransition = NavTransitions.ScaleFade(180);
+    private NavigationSelectionTransition _selectionTransition =
+        NavigationSelectionTransitions.FadeScale();
 
     public NavigationScaffoldState(params NavigationDestination[] destinations)
     {
@@ -118,6 +150,15 @@ public sealed class NavigationScaffoldState
         get => _chromeTransition;
         init => _chromeTransition = value ?? throw new ArgumentNullException(nameof(value));
     }
+    public NavigationSelectionTransition SelectionTransition
+    {
+        get => _selectionTransition;
+        init => _selectionTransition = value ?? throw new ArgumentNullException(nameof(value));
+    }
+    public NavigationSelectionTransition? BottomBarSelectionTransition { get; init; }
+    public NavigationSelectionTransition? RailSelectionTransition { get; init; }
+    public NavigationSelectionTransition? DrawerSelectionTransition { get; init; }
+    public bool ReducedMotion { get; set; }
     public Func<NavigationPresentationContext, XenoComponent>? BottomBar { get; init; }
     public Func<NavigationPresentationContext, XenoComponent>? NavigationRail { get; init; }
     public Func<NavigationPresentationContext, XenoComponent>? PermanentDrawer { get; init; }
@@ -153,6 +194,14 @@ public sealed class NavigationScaffoldState
         _destinationTransitions[(typeof(TTo), typeof(TFrom))] = (backward, forward);
     }
 
+    public void SelectionTransitionFromTo<TFrom, TTo>(
+        NavigationSelectionTransition transition)
+        where TFrom : XenoPage where TTo : XenoPage
+    {
+        ArgumentNullException.ThrowIfNull(transition);
+        _selectionTransitions[(typeof(TFrom), typeof(TTo))] = transition;
+    }
+
     internal void Attach(XenoApp app, Func<Type, object> createStack, Func<Type, XenoPage> resolvePage)
     {
         if (_app != null && !ReferenceEquals(_app, app))
@@ -163,7 +212,8 @@ public sealed class NavigationScaffoldState
         _host ??= new ScaffoldSceneHost(Enumerable.Range(0, _destinations.Length)
             .Select(index => new DestinationSceneRecord(index, _destinations[index].PageType))
             .ToArray());
-        _chromeItems ??= new ChromeItemHandles[_destinations.Length];
+        _chromeItems ??= new NavigationChromeItemHandles[_destinations.Length];
+        _fabVisible ??= new bool[_destinations.Length];
         for (int i = 0; i < _destinations.Length; i++) resolvePage(_destinations[i].PageType);
     }
 
@@ -219,13 +269,11 @@ public sealed class NavigationScaffoldState
         NavigationMode.Drawer => 280,
         _ => 0
     };
-    internal bool RequiresChromeRecompositionForSelection => BottomBar != null ||
-        NavigationRail != null || PermanentDrawer != null || FloatingActionButton != null;
-
     internal XenoComponent BuildChrome()
     {
         var app = _app ?? throw new InvalidOperationException("NavigationScaffold is not attached.");
-        var context = new NavigationPresentationContext(app, _destinations,
+        ClearChromeRegistrations();
+        var context = new NavigationPresentationContext(app, this, _destinations,
             _selectedIndex, EffectiveMode, _windowSizeClass, app.ActivePage!);
         XenoComponent body = EffectiveMode switch
         {
@@ -250,29 +298,94 @@ public sealed class NavigationScaffoldState
             .CrossAxis(CrossAxisAlignment.Stretch);
     }
 
-    internal void UpdateChromeSelection()
+    internal void AnimateChromeSelection(int previousIndex, int selectedIndex)
     {
         var engine = _app?.Engine;
-        if (engine == null || _chromeItems == null || BottomBar != null ||
-            NavigationRail != null || PermanentDrawer != null) return;
+        if (engine == null || _chromeItems == null) return;
+        var transition = ResolveSelectionTransition(previousIndex, selectedIndex);
+        bool fabVisible = _fabVisible != null && _fabVisible[selectedIndex];
+        engine.BeginNavigationSelection(_chromeItems[previousIndex],
+            _chromeItems[selectedIndex], _sharedIndicatorHandle, _fabHandle,
+            fabVisible, transition,
+            ReducedMotion);
+    }
+
+    internal void InitializeChromeSelection()
+    {
+        var engine = _app?.Engine;
+        if (engine == null || _chromeItems == null) return;
+        var transition = ResolveSelectionTransition(_selectedIndex, _selectedIndex);
+        bool fabVisible = _fabVisible != null && _fabVisible[_selectedIndex];
         for (int i = 0; i < _chromeItems.Length; i++)
+            engine.ApplyNavigationSelectionState(_chromeItems[i], _sharedIndicatorHandle,
+                _fabHandle,
+                i == _selectedIndex, fabVisible, transition);
+    }
+
+    internal NavigationSelectionTransition ResolveSelectionTransition(int from, int to)
+    {
+        Type source = _destinations[from].PageType;
+        Type target = _destinations[to].PageType;
+        if (_selectionTransitions.TryGetValue((source, target), out var pair)) return pair;
+        if (_destinations[to].SelectionTransition is { } destination) return destination;
+        return EffectiveMode switch
         {
-            bool selected = i == _selectedIndex;
-            uint foreground = selected ? 0xFF5B21B6 : 0xFF6B7280;
-            ref readonly var item = ref _chromeItems[i];
-            if (engine.IsAlive(item.Surface)) engine.SetColor(item.Surface.Id,
-                selected ? 0xFFEDE9FE : 0x00FFFFFF);
-            if (engine.IsAlive(item.Icon))
-            {
-                engine.XenoUICacheMemory.Texts.Get(item.Icon.Id).TextColor = foreground;
-                engine.MarkDirty(item.Icon.Id, LayoutDirtyFlags.Visual);
-            }
-            if (engine.IsAlive(item.Label))
-            {
-                engine.XenoUICacheMemory.Texts.Get(item.Label.Id).TextColor = foreground;
-                engine.MarkDirty(item.Label.Id, LayoutDirtyFlags.Visual);
-            }
+            NavigationMode.BottomBar when BottomBarSelectionTransition != null =>
+                BottomBarSelectionTransition,
+            NavigationMode.Rail when RailSelectionTransition != null => RailSelectionTransition,
+            NavigationMode.Drawer when DrawerSelectionTransition != null =>
+                DrawerSelectionTransition,
+            _ => _selectionTransition
+        };
+    }
+
+    internal void RegisterChromeItem(int index, XenoComponent surface,
+        XenoComponent indicator, XenoComponent icon, XenoComponent label,
+        XenoComponent badge)
+    {
+        if ((uint)index >= (uint)_destinations.Length)
+            throw new ArgumentOutOfRangeException(nameof(index));
+        var engine = _app?.Engine ?? throw new InvalidOperationException(
+            "Chrome handles can only be registered while the scaffold is composed.");
+        _chromeItems![index] = new NavigationChromeItemHandles(
+            engine.GetEntityHandle(surface), engine.GetEntityHandle(indicator),
+            engine.GetEntityHandle(icon), engine.GetEntityHandle(label),
+            engine.GetEntityHandle(badge));
+    }
+
+    internal void RegisterFab(XenoComponent fab, int[] visibleDestinations)
+    {
+        var engine = _app?.Engine ?? throw new InvalidOperationException(
+            "The FAB can only be registered while the scaffold is composed.");
+        _fabHandle = engine.GetEntityHandle(fab);
+        Array.Clear(_fabVisible!);
+        if (visibleDestinations.Length == 0)
+        {
+            Array.Fill(_fabVisible!, true);
+            return;
         }
+        for (int i = 0; i < visibleDestinations.Length; i++)
+        {
+            int destination = visibleDestinations[i];
+            if ((uint)destination >= (uint)_destinations.Length)
+                throw new ArgumentOutOfRangeException(nameof(visibleDestinations));
+            _fabVisible![destination] = true;
+        }
+    }
+
+    internal void RegisterSharedIndicator(XenoComponent indicator)
+    {
+        var engine = _app?.Engine ?? throw new InvalidOperationException(
+            "The shared indicator can only be registered while the scaffold is composed.");
+        _sharedIndicatorHandle = engine.GetEntityHandle(indicator);
+    }
+
+    private void ClearChromeRegistrations()
+    {
+        if (_chromeItems != null) Array.Clear(_chromeItems);
+        if (_fabVisible != null) Array.Clear(_fabVisible);
+        _fabHandle = EntityHandle.None;
+        _sharedIndicatorHandle = EntityHandle.None;
     }
 
     private XenoComponent BuildBottomBar(in NavigationPresentationContext context)
@@ -318,20 +431,22 @@ public sealed class NavigationScaffoldState
         uint foreground = selected ? 0xFF5B21B6 : 0xFF6B7280;
         var icon = Compose.Icon(destination.Icon, drawer ? 20 : 22).TextColor(foreground);
         var label = Compose.Text(destination.Label, drawer ? 14 : 11).TextColor(foreground);
+        var badge = destination.Badge == null ? XenoComponent.None
+            : Compose.Text(destination.Badge, 10).TextColor(0xFFFFFFFF)
+                .Background(0xFFDC2626).CornerRadius(10).Padding(7, 3);
         XenoComponent content = vertical
             ? Compose.Column(icon, label).Gap(3).CenterContent()
-            : Compose.Row(icon, label, Compose.Spacer(), destination.Badge == null
-                ? XenoComponent.None
-                : Compose.Text(destination.Badge, 10).TextColor(0xFFFFFFFF)
-                    .Background(0xFFDC2626).CornerRadius(10).Padding(7, 3))
+            : Compose.Row(icon, label, Compose.Spacer(), badge)
                 .Gap(12).CrossAxis(CrossAxisAlignment.Center);
         var surface = content.FlexGrow(expand ? 1 : 0).Padding(drawer ? 14 : 7, drawer ? 12 : 5)
             .Background(selected ? 0xFFEDE9FE : 0x00FFFFFF).CornerRadius(16)
             .Clickable(() => _app!.SelectScaffoldDestination(index, ReselectionBehavior));
         var engine = _app?.Engine;
         if (engine != null && _chromeItems != null)
-            _chromeItems[index] = new ChromeItemHandles(engine.GetEntityHandle(surface),
-                engine.GetEntityHandle(icon), engine.GetEntityHandle(label));
+            _chromeItems[index] = new NavigationChromeItemHandles(
+                engine.GetEntityHandle(surface), EntityHandle.None,
+                engine.GetEntityHandle(icon), engine.GetEntityHandle(label),
+                engine.GetEntityHandle(badge));
         return surface;
     }
 

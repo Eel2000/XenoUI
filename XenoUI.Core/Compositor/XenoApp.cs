@@ -74,6 +74,8 @@ public abstract class XenoApp
             throw new InvalidOperationException("Only one NavigationScaffold can be attached to an app.");
         _scaffold = scaffold;
         scaffold.Attach(this, CreateScaffoldStack, ResolvePage);
+        scaffold.ReducedMotion |= Native.Get<
+            XenoUI.Core.NativeTunnel.IMotionPreferencesCapability>()?.ReducedMotion == true;
         _windowMetrics = Native.Get<XenoUI.Core.NativeTunnel.IWindowMetricsCapability>();
         if (_windowMetrics != null)
         {
@@ -169,6 +171,7 @@ public abstract class XenoApp
             var chrome = Engine.MountRetainedScene(() => _scaffold.BuildChrome(), interactive: true);
             _scaffold.SetChromeScene(chrome);
             Engine.AttachScaffoldChrome(chrome, _scaffold.ContentInset);
+            _scaffold.InitializeChromeSelection();
         }
         _started = true;
         ActivePage.OnActivated();
@@ -184,8 +187,6 @@ public abstract class XenoApp
         if (popToRoot)
         {
             PopActiveScaffoldStackToRoot();
-            _scaffold.UpdateChromeSelection();
-            RefreshCustomScaffoldChrome();
             return;
         }
 
@@ -200,8 +201,7 @@ public abstract class XenoApp
         outgoing.LifecycleState = DestinationLifecycleState.Inactive;
         incoming.IsInteractive = true;
         incoming.LifecycleState = DestinationLifecycleState.Active;
-        _scaffold.UpdateChromeSelection();
-        RefreshCustomScaffoldChrome();
+        _scaffold.AnimateChromeSelection(previousIndex, index);
         NavTransition transition = _scaffold.ResolveDestinationTransition(previousIndex, index);
         RootEntityId = Engine!.ActivateRetainedScene(outgoing.Scene, incoming.Scene,
             transition, () => CommitNavigation(target));
@@ -215,6 +215,7 @@ public abstract class XenoApp
             var chrome = Engine.ReplaceScaffoldChrome(() => _scaffold.BuildChrome(),
                 _scaffold.ContentInset, _scaffold.ChromeTransition);
             _scaffold.SetChromeScene(chrome);
+            _scaffold.InitializeChromeSelection();
             OnRebuildRequested?.Invoke();
         }
     }
@@ -276,7 +277,6 @@ public abstract class XenoApp
         if (!incomingEntry.Scene.IsValid)
             incomingEntry.Scene = Engine.MountRetainedScene(() => target.Body(), interactive: false);
         _scaffold.ActiveScene.Scene = incomingEntry.Scene;
-        RefreshCustomScaffoldChrome();
         RootEntityId = Engine.ActivateRetainedScene(outgoing, incomingEntry.Scene,
             transition, () => CommitNavigation(target), destroyOutgoing);
         OnRebuildRequested?.Invoke();
@@ -296,14 +296,6 @@ public abstract class XenoApp
         RootEntityId = Engine.ActivateRetainedScene(outgoing.Scene, root.Scene,
             outgoing.PopTransition, () => CommitNavigation(root.Page), destroyOutgoing: true);
         OnRebuildRequested?.Invoke();
-    }
-
-    private void RefreshCustomScaffoldChrome()
-    {
-        if (Engine == null || _scaffold?.RequiresChromeRecompositionForSelection != true) return;
-        var chrome = Engine.ReplaceScaffoldChrome(() => _scaffold.BuildChrome(),
-            _scaffold.ContentInset, _scaffold.ChromeTransition);
-        _scaffold.SetChromeScene(chrome);
     }
 
     private void CommitNavigation(XenoPage target)

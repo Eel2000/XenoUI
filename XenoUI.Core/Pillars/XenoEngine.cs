@@ -150,6 +150,33 @@ public class XenoEngine : IDisposable
 
     private ChromeTransitionRuntime _chromeTransition;
 
+    private struct NavigationSelectionOperationTrack
+    {
+        public EntityHandle Target;
+        public NavigationSelectionProperty Property;
+        public float From;
+        public float To;
+        public uint FromColor;
+        public uint ToColor;
+        public float StartFraction;
+        public float EndFraction;
+        public ushort EasingId;
+    }
+
+    private struct NavigationSelectionRuntime
+    {
+        public bool IsActive;
+        public int TrackCount;
+        public long StartedAt;
+        public long DelayTicks;
+        public long DurationTicks;
+        public NavigationSelectionTransition? Spec;
+    }
+
+    private NavigationSelectionRuntime _selectionTransition;
+    private NavigationSelectionOperationTrack[] _selectionTracks =
+        Array.Empty<NavigationSelectionOperationTrack>();
+
     /// <summary>
     /// Loads images and fonts from embedded assembly resources.
     /// Set by platform code (XenoView) at startup.
@@ -259,6 +286,111 @@ public class XenoEngine : IDisposable
         }
     }
 
+    /// <summary>
+    /// Starts a selection-only animation against stable chrome entities. The
+    /// chrome scene, callbacks, layout transforms, and hit targets are untouched.
+    /// </summary>
+    internal void BeginNavigationSelection(in NavigationChromeItemHandles outgoing,
+        in NavigationChromeItemHandles incoming, EntityHandle sharedIndicator,
+        EntityHandle fab, bool fabVisible, NavigationSelectionTransition transition,
+        bool reducedMotion)
+    {
+        ArgumentNullException.ThrowIfNull(transition);
+        lock (_syncRoot)
+        {
+            if (_selectionTransition.IsActive)
+                EvaluateNavigationSelectionCore(Stopwatch.GetTimestamp(), stopAfterEvaluation: true);
+
+            int required = transition.Tracks.Length * 2 + 1;
+            if (_selectionTracks.Length < required)
+                _selectionTracks = new NavigationSelectionOperationTrack[
+                    Math.Max(required, _selectionTracks.Length == 0 ? 16 : _selectionTracks.Length * 2)];
+
+            int count = 0;
+            if (fab.IsValid && IsAlive(fab))
+            {
+                ref var interaction = ref XenoUICacheMemory.Interactions.Get(fab.Id);
+                interaction.IsEnabled = fabVisible;
+                if (!fabVisible) interaction.State = InteractionState.Idle;
+            }
+            for (int i = 0; i < transition.Tracks.Length; i++)
+            {
+                ref readonly var template = ref transition.Tracks[i];
+                if (template.Element == NavigationSelectionElement.Fab)
+                {
+                    AddSelectionOperation(fab, template, fabVisible, ref count);
+                    continue;
+                }
+                if (template.Element == NavigationSelectionElement.SharedIndicator)
+                {
+                    AddSharedIndicatorOperation(sharedIndicator, incoming.Surface,
+                        template, ref count);
+                    continue;
+                }
+                AddSelectionOperation(ResolveChromeElement(outgoing, template.Element),
+                    template, active: false, ref count);
+                AddSelectionOperation(ResolveChromeElement(incoming, template.Element),
+                    template, active: true, ref count);
+            }
+
+            _selectionTransition = new NavigationSelectionRuntime
+            {
+                IsActive = count > 0,
+                TrackCount = count,
+                StartedAt = Stopwatch.GetTimestamp(),
+                DelayTicks = (long)(transition.Delay.TotalSeconds * Stopwatch.Frequency),
+                DurationTicks = Math.Max(1,
+                    (long)(transition.Duration.TotalSeconds * Stopwatch.Frequency)),
+                Spec = transition
+            };
+
+            if (count == 0) return;
+            if (reducedMotion || !transition.IsEnabled || transition.Duration <= TimeSpan.Zero)
+            {
+                ApplyNavigationSelectionProgress(1);
+                _selectionTransition = default;
+            }
+            else
+            {
+                ApplyNavigationSelectionProgress(0);
+                NeedsAnimationFrame = true;
+            }
+        }
+    }
+
+    internal void ApplyNavigationSelectionState(in NavigationChromeItemHandles item,
+        EntityHandle sharedIndicator, EntityHandle fab, bool itemActive, bool fabVisible,
+        NavigationSelectionTransition transition)
+    {
+        lock (_syncRoot)
+        {
+            for (int i = 0; i < transition.Tracks.Length; i++)
+            {
+                ref readonly var track = ref transition.Tracks[i];
+                EntityHandle target = track.Element == NavigationSelectionElement.Fab
+                    ? fab : track.Element == NavigationSelectionElement.SharedIndicator
+                        ? sharedIndicator : ResolveChromeElement(item, track.Element);
+                if (!target.IsValid || !IsAlive(target)) continue;
+                if (track.Property is NavigationSelectionProperty.MatchBoundsX or
+                    NavigationSelectionProperty.MatchBoundsY or
+                    NavigationSelectionProperty.MatchBoundsWidth or
+                    NavigationSelectionProperty.MatchBoundsHeight)
+                    continue;
+                bool active = track.Element == NavigationSelectionElement.Fab
+                    ? fabVisible : itemActive;
+                if (track.Property is NavigationSelectionProperty.BackgroundColor or
+                    NavigationSelectionProperty.ForegroundColor)
+                    WriteSelectionColor(target, track.Property,
+                        active ? track.ActiveColor : track.InactiveColor);
+                else
+                    WriteSelectionValue(target, track.Property,
+                        active ? track.Active : track.Inactive);
+            }
+            if (fab.IsValid && IsAlive(fab))
+                XenoUICacheMemory.Interactions.Get(fab.Id).IsEnabled = fabVisible;
+        }
+    }
+
     /// <summary>Replaces only the scaffold chrome; destination scenes stay mounted.</summary>
     internal RetainedSceneHandle ReplaceScaffoldChrome(Func<int> build, float contentInset,
         NavTransition? transition = null)
@@ -268,6 +400,7 @@ public class XenoEngine : IDisposable
         {
             ObjectDisposedException.ThrowIf(_disposed, this);
             CancelChromeTransitionCore();
+            _selectionTransition = default;
             RetainedSceneHandle previous = _scaffoldChrome;
             bool contentViewportChanged = Math.Abs(_scaffoldContentInset - contentInset) > 0.01f;
             int sceneId = NextSceneId();
@@ -364,6 +497,7 @@ public class XenoEngine : IDisposable
         ? new RetainedSceneHandle(_activeSceneId, GetEntityHandle(_rootEntityId))
         : RetainedSceneHandle.None;
     internal EntityHandle ScaffoldChromeRoot => _scaffoldChrome.Root;
+    internal bool IsNavigationSelectionTransitionActive => _selectionTransition.IsActive;
     internal NavTransition? ActiveNavigationTransition => _navigationTransition.Spec;
 
     /// <summary>Publishes an incoming scene while retaining the outgoing scene for animation.</summary>
@@ -1473,10 +1607,212 @@ public class XenoEngine : IDisposable
         }
     }
 
+    private static EntityHandle ResolveChromeElement(in NavigationChromeItemHandles item,
+        NavigationSelectionElement element) => element switch
+    {
+        NavigationSelectionElement.Surface => item.Surface,
+        NavigationSelectionElement.Indicator => item.Indicator,
+        NavigationSelectionElement.Icon => item.Icon,
+        NavigationSelectionElement.Label => item.Label,
+        NavigationSelectionElement.Badge => item.Badge,
+        _ => EntityHandle.None
+    };
+
+    private void AddSelectionOperation(EntityHandle target,
+        in NavigationSelectionTrack template, bool active, ref int count)
+    {
+        if (!target.IsValid || !IsAlive(target)) return;
+        ref var operation = ref _selectionTracks[count++];
+        operation.Target = target;
+        operation.Property = template.Property;
+        operation.StartFraction = template.StartFraction;
+        operation.EndFraction = template.EndFraction;
+        operation.EasingId = template.EasingId;
+        if (template.Property is NavigationSelectionProperty.BackgroundColor or
+            NavigationSelectionProperty.ForegroundColor)
+        {
+            operation.FromColor = ReadSelectionColor(target, template.Property);
+            operation.ToColor = active ? template.ActiveColor : template.InactiveColor;
+            operation.From = operation.To = 0;
+        }
+        else
+        {
+            operation.From = ReadSelectionValue(target, template.Property);
+            operation.To = active ? template.Active : template.Inactive;
+            operation.FromColor = operation.ToColor = 0;
+        }
+    }
+
+    private void AddSharedIndicatorOperation(EntityHandle indicator,
+        EntityHandle selectedSurface, in NavigationSelectionTrack template,
+        ref int count)
+    {
+        if (!indicator.IsValid || !selectedSurface.IsValid ||
+            !IsAlive(indicator) || !IsAlive(selectedSurface)) return;
+        if (template.Property is not (NavigationSelectionProperty.MatchBoundsX or
+            NavigationSelectionProperty.MatchBoundsY or
+            NavigationSelectionProperty.MatchBoundsWidth or
+            NavigationSelectionProperty.MatchBoundsHeight))
+        {
+            AddSelectionOperation(indicator, template, active: true, ref count);
+            return;
+        }
+
+        ref readonly var origin = ref XenoUICacheMemory.Transforms.Get(indicator.Id);
+        ref readonly var target = ref XenoUICacheMemory.Transforms.Get(selectedSurface.Id);
+        if (origin.Width <= 0 || origin.Height <= 0 ||
+            target.Width <= 0 || target.Height <= 0) return;
+
+        float targetScaleX = target.Width / origin.Width;
+        float targetScaleY = target.Height / origin.Height;
+        ref var operation = ref _selectionTracks[count++];
+        operation.Target = indicator;
+        operation.StartFraction = template.StartFraction;
+        operation.EndFraction = template.EndFraction;
+        operation.EasingId = template.EasingId;
+        operation.FromColor = operation.ToColor = 0;
+        switch (template.Property)
+        {
+            case NavigationSelectionProperty.MatchBoundsX:
+                operation.Property = NavigationSelectionProperty.TranslationX;
+                operation.From = ReadSelectionValue(indicator,
+                    NavigationSelectionProperty.TranslationX);
+                operation.To = target.X - origin.X -
+                    origin.Width * (1 - targetScaleX) * 0.5f;
+                break;
+            case NavigationSelectionProperty.MatchBoundsY:
+                operation.Property = NavigationSelectionProperty.TranslationY;
+                operation.From = ReadSelectionValue(indicator,
+                    NavigationSelectionProperty.TranslationY);
+                operation.To = target.Y - origin.Y -
+                    origin.Height * (1 - targetScaleY) * 0.5f;
+                break;
+            case NavigationSelectionProperty.MatchBoundsWidth:
+                operation.Property = NavigationSelectionProperty.ScaleX;
+                operation.From = ReadSelectionValue(indicator,
+                    NavigationSelectionProperty.ScaleX);
+                operation.To = targetScaleX;
+                break;
+            default:
+                operation.Property = NavigationSelectionProperty.ScaleY;
+                operation.From = ReadSelectionValue(indicator,
+                    NavigationSelectionProperty.ScaleY);
+                operation.To = targetScaleY;
+                break;
+        }
+    }
+
+    private float ReadSelectionValue(EntityHandle target,
+        NavigationSelectionProperty property)
+    {
+        ref readonly var visual = ref XenoUICacheMemory.Visuals.Get(target.Id);
+        return property switch
+        {
+            NavigationSelectionProperty.TranslationX => visual.TranslationX,
+            NavigationSelectionProperty.TranslationY => visual.TranslationY,
+            NavigationSelectionProperty.ScaleX => visual.ScaleX,
+            NavigationSelectionProperty.ScaleY => visual.ScaleY,
+            NavigationSelectionProperty.Opacity => visual.Opacity,
+            NavigationSelectionProperty.CornerRadius => visual.CornerRadius,
+            NavigationSelectionProperty.Elevation => visual.Elevation,
+            _ => 0
+        };
+    }
+
+    private uint ReadSelectionColor(EntityHandle target,
+        NavigationSelectionProperty property) => property ==
+            NavigationSelectionProperty.ForegroundColor
+        ? XenoUICacheMemory.Texts.Get(target.Id).TextColor
+        : XenoUICacheMemory.Visuals.Get(target.Id).Color;
+
+    private void EvaluateNavigationSelectionCore(long timestamp, bool stopAfterEvaluation)
+    {
+        if (!_selectionTransition.IsActive) return;
+        long elapsed = timestamp - _selectionTransition.StartedAt -
+            _selectionTransition.DelayTicks;
+        float progress = elapsed <= 0 ? 0 : Math.Clamp(
+            elapsed / (float)_selectionTransition.DurationTicks, 0, 1);
+        ApplyNavigationSelectionProgress(progress);
+        bool complete = progress >= 1 || stopAfterEvaluation;
+        if (complete) _selectionTransition = default;
+        else NeedsAnimationFrame = true;
+    }
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private void ApplyNavigationSelectionProgress(float progress)
+    {
+        var spec = _selectionTransition.Spec!;
+        for (int i = 0; i < _selectionTransition.TrackCount; i++)
+        {
+            ref readonly var track = ref _selectionTracks[i];
+            if (!IsAlive(track.Target)) continue;
+            float range = track.EndFraction - track.StartFraction;
+            float local = range <= 0 ? 1 : Math.Clamp(
+                (progress - track.StartFraction) / range, 0, 1);
+            local = spec.Ease(local, track.EasingId);
+            if (track.Property is NavigationSelectionProperty.BackgroundColor or
+                NavigationSelectionProperty.ForegroundColor)
+                WriteSelectionColor(track.Target, track.Property,
+                    InterpolateColor(track.FromColor, track.ToColor, local));
+            else
+                WriteSelectionValue(track.Target, track.Property,
+                    track.From + (track.To - track.From) * local);
+        }
+    }
+
+    private void WriteSelectionValue(EntityHandle target,
+        NavigationSelectionProperty property, float value)
+    {
+        ref var visual = ref XenoUICacheMemory.Visuals.Get(target.Id);
+        switch (property)
+        {
+            case NavigationSelectionProperty.TranslationX: visual.TranslationX = value; break;
+            case NavigationSelectionProperty.TranslationY: visual.TranslationY = value; break;
+            case NavigationSelectionProperty.ScaleX: visual.ScaleX = value; break;
+            case NavigationSelectionProperty.ScaleY: visual.ScaleY = value; break;
+            case NavigationSelectionProperty.Opacity: visual.Opacity = value; break;
+            case NavigationSelectionProperty.CornerRadius: visual.CornerRadius = value; break;
+            case NavigationSelectionProperty.Elevation:
+                visual.Elevation = value;
+                visual.ShadowOffsetX = 0;
+                visual.ShadowOffsetY = value * 0.5f;
+                visual.ShadowBlurRadius = value * 0.8f;
+                byte alpha = (byte)(Math.Clamp(0.10f + value * 0.012f, 0, 0.50f) * 255);
+                visual.ShadowColor = (uint)(alpha << 24);
+                break;
+        }
+        MarkDirty(target.Id, LayoutDirtyFlags.Visual);
+    }
+
+    private void WriteSelectionColor(EntityHandle target,
+        NavigationSelectionProperty property, uint color)
+    {
+        if (property == NavigationSelectionProperty.ForegroundColor)
+            XenoUICacheMemory.Texts.Get(target.Id).TextColor = color;
+        else
+            XenoUICacheMemory.Visuals.Get(target.Id).Color = color;
+        MarkDirty(target.Id, LayoutDirtyFlags.Visual);
+    }
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static uint InterpolateColor(uint from, uint to, float progress)
+    {
+        float fromA = (from >> 24) & 0xFF, toA = (to >> 24) & 0xFF;
+        float fromR = (from >> 16) & 0xFF, toR = (to >> 16) & 0xFF;
+        float fromG = (from >> 8) & 0xFF, toG = (to >> 8) & 0xFF;
+        float fromB = from & 0xFF, toB = to & 0xFF;
+        uint a = (uint)Math.Clamp((int)(fromA + (toA - fromA) * progress), 0, 255);
+        uint r = (uint)Math.Clamp((int)(fromR + (toR - fromR) * progress), 0, 255);
+        uint g = (uint)Math.Clamp((int)(fromG + (toG - fromG) * progress), 0, 255);
+        uint b = (uint)Math.Clamp((int)(fromB + (toB - fromB) * progress), 0, 255);
+        return (a << 24) | (r << 16) | (g << 8) | b;
+    }
+
     private void RenderScaffoldChrome(SKCanvas canvas, float width, float height)
     {
         if (!_usesScaffoldHost || !_scaffoldChrome.IsValid ||
             !IsAlive(_scaffoldChrome.Root)) return;
+        EvaluateNavigationSelectionCore(Stopwatch.GetTimestamp(), stopAfterEvaluation: false);
         float safeDensity = ScreenDensity <= 0f ? 1f : ScreenDensity;
         float logicalWidth = width / safeDensity;
         float logicalHeight = Math.Max(1, height / safeDensity - _viewportBottomInset);
@@ -1701,6 +2037,7 @@ public class XenoEngine : IDisposable
         _usesScaffoldHost = false;
         _scaffoldChrome = RetainedSceneHandle.None;
         _chromeTransition = default;
+        _selectionTransition = default;
         _scaffoldContentInset = 0;
         NeedsAnimationFrame = false;
     }
@@ -1742,6 +2079,8 @@ public class XenoEngine : IDisposable
             _rootEntityId = -1;
             _activeSceneId = 0;
             _navigationTransition = default;
+            _chromeTransition = default;
+            _selectionTransition = default;
             _sceneEntities.Clear();
             _sceneRecords.Dispose();
             ReleaseSubscriptions();

@@ -51,6 +51,8 @@ public class XenoView : UIViewController
         _app.Engine = _engine;
         _app.Native.Register<ITextInputCapability>(new IosTextInputCapability(_skglView));
         _app.Native.Register<IClipboardCapability>(new IosClipboardCapability());
+        _app.Native.Register<IMotionPreferencesCapability>(
+            new MotionPreferencesCapability(UIAccessibility.IsReduceMotionEnabled));
         _windowMetrics = new WindowMetricsCapability();
         _app.Native.Register<IWindowMetricsCapability>(_windowMetrics);
         _textInput = new TextInputCoordinator(_app.Native.Require<ITextInputCapability>());

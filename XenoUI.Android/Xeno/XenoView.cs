@@ -38,6 +38,10 @@ namespace XenoUI.Android.Xeno
             _app.Engine = _engine;
             _app.Native.Register<ITextInputCapability>(new AndroidTextInputCapability(this));
             _app.Native.Register<IClipboardCapability>(new AndroidClipboardCapability(context));
+            float animatorScale = global::Android.Provider.Settings.Global.GetFloat(
+                context.ContentResolver, "animator_duration_scale", 1f);
+            _app.Native.Register<IMotionPreferencesCapability>(
+                new MotionPreferencesCapability(animatorScale <= 0f));
             _windowMetrics = new WindowMetricsCapability();
             _app.Native.Register<IWindowMetricsCapability>(_windowMetrics);
             _textInput = new TextInputCoordinator(_app.Native.Require<ITextInputCapability>());

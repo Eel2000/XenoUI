@@ -117,28 +117,57 @@ Une easing développeur est échantillonnée en LUT pendant `Build()` et n’est
 `BottomBar`, `NavigationRail` et `PermanentDrawer` remplacent entièrement la présentation correspondante. Le contexte fournit les destinations, la sélection, le mode, la classe de fenêtre, la page active et `Select(index)`. Le framework garde la propriété du comportement et des piles.
 
 ```csharp
-FloatingActionButton = context => context.ActivePage is HomePage
-    ? NavigationFab.Standard(new IconDef("\uf067", Font), () => context.Select(1))
-    : XenoComponent.None
+BottomBar = context =>
+{
+    var icon = Icon(context.Destinations[0].Icon, 18);
+    var label = Text(context.Destinations[0].Label, 11);
+    var surface = Column(icon, label).Clickable(() => context.Select(0));
+
+    // Enregistre une seule fois les entités que le runtime animera ensuite.
+    return context.RegisterItem(0, surface, icon, label);
+},
+FloatingActionButton = context =>
+{
+    var fab = NavigationFab.Standard(new IconDef("\uf067", Font),
+        () => context.Select(1));
+    return context.RegisterFab(fab, 0); // visible uniquement sur Home
+}
 ```
 
 `NavigationFab.Standard` et `NavigationFab.Extended` fournissent les deux présentations V1. `FabPlacement` choisit `BottomEnd` ou `BottomCenter`; un slot peut toujours remplacer entièrement le rendu.
 
-`ChromeTransition` anime le remplacement d’un chrome personnalisé avec le même pipeline compilé et zéro-allocation que les scènes de navigation :
+La transition de destination et celle de sélection sont indépendantes :
 
 ```csharp
-ChromeTransition = NavTransition.Create()
-    .Enter(x => x.Opacity(0, 1).Scale(0.965f, 1))
-    .Exit(x => x.Opacity(1, 0).Scale(1, 1.025f))
-    .Duration(210)
-    .Build()
+DestinationTransition = NavTransitions.SlideHorizontal(),
+BottomBarSelectionTransition = NavigationSelectionTransition.Create()
+    .Surface(x => x
+        .BackgroundColor(0x00000000, 0xFF29274D)
+        .Scale(0.94f, 1)
+        .CornerRadius(14, 22))
+    .Icon(x => x
+        .Scale(0.88f, 1)
+        .ForegroundColor(0xFF98A2BD, 0xFFFFFFFF))
+    .Label(x => x.Opacity(0.65f, 1))
+    .Fab(x => x.Opacity(0, 1).Scale(0.8f, 1))
+    .Duration(260)
+    .Easing(NavEasing.Emphasized)
+    .Build(),
+RailSelectionTransition = NavigationSelectionTransitions.FadeScale(),
+DrawerSelectionTransition = NavigationSelectionTransitions.SlideHighlight()
 ```
 
-Les slots sont appelés uniquement sur le cold path. Les composants standard mettent leur sélection à jour directement dans les slabs, sans recomposer le chrome. Un slot personnalisé ou un FAB dépendant de `ActivePage` peut être recomposé lors d’un changement structurel de sélection ; cette opération ne touche jamais les scènes de destination. L’ancien et le nouveau chrome restent montés pendant `ChromeTransition`, mais le hot path ne fait qu’évaluer leurs tracks numériques et seul le nouveau chrome participe au hit-testing.
+Les rôles enregistrables sont `surface`, `indicator`, `icon`, `label` et `badge`. Un indicateur mobile unique peut être enregistré avec `context.RegisterSharedIndicator(indicator)`, puis configuré avec `.SharedIndicator(x => x.MatchSelectedBounds())` : sa position et sa taille suivent les bounds arrangés des items, y compris en RTL et avec des items de tailles différentes. Les propriétés disponibles sont translation, échelle, opacité, rayon, élévation, couleur de fond et couleur de premier plan. Un easing développeur est compilé en LUT pendant `Build()`.
+
+La résolution suit l’ordre paire source/destination, destination cible, mode BottomBar/Rail/Drawer, puis `SelectionTransition`. `ReducedMotion = true` applique immédiatement l’état final sans supprimer les changements de couleur ou d’accessibilité. Android (`animator_duration_scale`) et iOS (`UIAccessibility.IsReduceMotionEnabled`) alimentent automatiquement cette préférence via `NativeTunnel`.
+
+Les slots sont appelés uniquement sur le cold path initial ou lors d’un changement structurel. Une modification de `SelectedIndex` conserve le même root, les mêmes générations ECS et les mêmes callbacks. Le hot path parcourt seulement des tracks contigus et écrit les valeurs dans les slabs. Une interruption repart des valeurs visuelles courantes. Les transforms de présentation ne modifient jamais les bounds de hit-testing ; un FAB masqué est aussi désactivé logiquement afin de ne créer aucune zone tactile invisible.
+
+`ChromeTransition` reste disponible pour un véritable remplacement structurel, par exemple BottomBar → Rail → Drawer. Il n’est jamais utilisé lors d’une simple sélection.
 
 ## Quelle opération reconstruit quoi ?
 
-1. **Recomposition du chrome** : concerne BottomBar/Rail/Drawer/FAB lors d’un changement adaptatif ou d’un slot personnalisé dépendant de la page. Les roots de contenu restent intacts.
+1. **Recomposition du chrome** : concerne uniquement un changement adaptatif BottomBar/Rail/Drawer ou une modification structurelle explicite. Les roots de contenu restent intacts.
 2. **Activation d’une destination existante** : sélectionne son root retained, met à jour l’interactivité et lance les tracks. Aucun `Body()` ni layout si son viewport est inchangé.
 3. **Première composition lazy** : le premier accès à une destination appelle une seule fois le `Body()` de sa page racine et monte sa scène.
 4. **Push/pop de la pile active** : un push monte une nouvelle scène de détail au-dessus de la précédente ; un pop réactive la scène précédente puis libère uniquement le détail retiré.

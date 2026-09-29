@@ -5,6 +5,15 @@ public struct VisualComponent
     public uint Color;
     public float CornerRadius;
 
+    // Post-layout presentation values. These never participate in measure,
+    // arrange, or hit-testing; selection animations can therefore mutate them
+    // without moving a destination's touch target.
+    public float TranslationX;
+    public float TranslationY;
+    public float ScaleX;
+    public float ScaleY;
+    public float Opacity;
+
     // ── Elevation / Shadow ──────────────────────────────────
     // Computed by .Elevation() or set directly by .Shadow()
     // RenderSystem skips shadow when ShadowBlurRadius == 0

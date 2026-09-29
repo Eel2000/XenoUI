@@ -90,6 +90,17 @@ public interface IWindowMetricsCapability : INativeCapability
     event Action<NativeWindowMetrics>? Changed;
 }
 
+/// <summary>Native accessibility preference used to suppress non-essential motion.</summary>
+public interface IMotionPreferencesCapability : INativeCapability
+{
+    bool ReducedMotion { get; }
+}
+
+public sealed class MotionPreferencesCapability(bool reducedMotion) : IMotionPreferencesCapability
+{
+    public bool ReducedMotion { get; } = reducedMotion;
+}
+
 /// <summary>Host-owned mutable endpoint; applications consume its read-only interface.</summary>
 public sealed class WindowMetricsCapability : IWindowMetricsCapability
 {
