@@ -212,7 +212,8 @@ public abstract class XenoApp
     {
         if (_scaffold?.UpdateWindowWidth(logicalWidth) == true && _started && Engine != null)
         {
-            var chrome = Engine.ReplaceScaffoldChrome(() => _scaffold.BuildChrome(), _scaffold.ContentInset);
+            var chrome = Engine.ReplaceScaffoldChrome(() => _scaffold.BuildChrome(),
+                _scaffold.ContentInset, _scaffold.ChromeTransition);
             _scaffold.SetChromeScene(chrome);
             OnRebuildRequested?.Invoke();
         }
@@ -300,7 +301,8 @@ public abstract class XenoApp
     private void RefreshCustomScaffoldChrome()
     {
         if (Engine == null || _scaffold?.RequiresChromeRecompositionForSelection != true) return;
-        var chrome = Engine.ReplaceScaffoldChrome(() => _scaffold.BuildChrome(), _scaffold.ContentInset);
+        var chrome = Engine.ReplaceScaffoldChrome(() => _scaffold.BuildChrome(),
+            _scaffold.ContentInset, _scaffold.ChromeTransition);
         _scaffold.SetChromeScene(chrome);
     }
 

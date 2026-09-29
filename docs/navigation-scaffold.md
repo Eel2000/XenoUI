@@ -124,7 +124,17 @@ FloatingActionButton = context => context.ActivePage is HomePage
 
 `NavigationFab.Standard` et `NavigationFab.Extended` fournissent les deux présentations V1. `FabPlacement` choisit `BottomEnd` ou `BottomCenter`; un slot peut toujours remplacer entièrement le rendu.
 
-Les slots sont appelés uniquement sur le cold path. Les composants standard mettent leur sélection à jour directement dans les slabs, sans recomposer le chrome. Un slot personnalisé ou un FAB dépendant de `ActivePage` peut être recomposé lors d’un changement structurel de sélection ; cette opération ne touche jamais les scènes de destination et n’entre jamais dans la boucle d’animation.
+`ChromeTransition` anime le remplacement d’un chrome personnalisé avec le même pipeline compilé et zéro-allocation que les scènes de navigation :
+
+```csharp
+ChromeTransition = NavTransition.Create()
+    .Enter(x => x.Opacity(0, 1).Scale(0.965f, 1))
+    .Exit(x => x.Opacity(1, 0).Scale(1, 1.025f))
+    .Duration(210)
+    .Build()
+```
+
+Les slots sont appelés uniquement sur le cold path. Les composants standard mettent leur sélection à jour directement dans les slabs, sans recomposer le chrome. Un slot personnalisé ou un FAB dépendant de `ActivePage` peut être recomposé lors d’un changement structurel de sélection ; cette opération ne touche jamais les scènes de destination. L’ancien et le nouveau chrome restent montés pendant `ChromeTransition`, mais le hot path ne fait qu’évaluer leurs tracks numériques et seul le nouveau chrome participe au hit-testing.
 
 ## Quelle opération reconstruit quoi ?
 

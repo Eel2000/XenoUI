@@ -45,7 +45,9 @@ internal sealed class AndroidTextInputCapability(XenoView surface) : ITextInputC
             {
                 Alpha = 0.01f,
                 BackgroundTintList = null,
-                ImportantForAccessibility = ImportantForAccessibility.Yes
+                ImportantForAccessibility = ImportantForAccessibility.Yes,
+                Focusable = true,
+                FocusableInTouchMode = true
             };
             _editor.SetBackgroundColor(Color.Transparent);
             _editor.SetTextColor(Color.Transparent);
@@ -211,13 +213,26 @@ internal sealed class AndroidTextInputCapability(XenoView surface) : ITextInputC
         public void ShowKeyboard()
         {
             if (_disposed) return;
+            _editor.BringToFront();
             _editor.RequestFocus();
             _editor.Post(() =>
             {
                 if (_disposed) return;
                 var imm = (InputMethodManager?)_surface.Context?.GetSystemService(
                     Context.InputMethodService);
-                imm?.ShowSoftInput(_editor, ShowFlags.Implicit);
+                if (imm == null) return;
+                // Some OEM IMEs (notably Samsung HoneyBoard) keep the canvas
+                // host as the served view unless the hidden editor explicitly
+                // restarts the input connection after it gains window focus.
+                imm.RestartInput(_editor);
+                if (!imm.ShowSoftInput(_editor, ShowFlags.Implicit))
+                {
+                    _editor.PostDelayed(() =>
+                    {
+                        if (!_disposed)
+                            imm.ShowSoftInput(_editor, ShowFlags.Forced);
+                    }, 80);
+                }
             });
         }
 

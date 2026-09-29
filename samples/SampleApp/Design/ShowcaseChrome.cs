@@ -1,0 +1,114 @@
+using XenoUI.Core.Components.Enums;
+using XenoUI.Core.Compositor;
+using XenoUI.Core.Compositor.Widgets;
+
+namespace SampleApp.Design;
+
+internal static class ShowcaseChrome
+{
+    internal static XenoComponent BottomBar(NavigationPresentationContext context)
+    {
+        var items = new XenoComponent[context.Destinations.Count];
+        for (int i = 0; i < items.Length; i++)
+            items[i] = BottomItem(context, i);
+
+        return Row(items)
+            .Height(76)
+            .Gap(5)
+            .Padding(7)
+            .Margin(Spacing.Only(left: 12, right: 12, bottom: 8))
+            .Background(ShowcaseTheme.Night)
+            .CornerRadius(25)
+            .Shadow(0, 8, 20, 0x5011152A)
+            .CrossAxis(CrossAxisAlignment.Stretch);
+    }
+
+    internal static XenoComponent Rail(NavigationPresentationContext context)
+    {
+        var items = new XenoComponent[context.Destinations.Count + 2];
+        items[0] = Box(48, 48, Image("xeno_logo_1").Size(42, 42).ScaleMode(ImageScaleMode.Fit))
+            .Background(ShowcaseTheme.White).CornerRadius(16).CenterContent()
+            .Margin(Spacing.Only(bottom: 12));
+        for (int i = 0; i < context.Destinations.Count; i++)
+            items[i + 1] = RailItem(context, i);
+        items[^1] = Spacer();
+        return Column(items).Width(88).Gap(8).Padding(12, 18)
+            .Background(ShowcaseTheme.Night).CrossAxis(CrossAxisAlignment.Stretch);
+    }
+
+    internal static XenoComponent Drawer(NavigationPresentationContext context)
+    {
+        var items = new XenoComponent[context.Destinations.Count + 4];
+        items[0] = Row(
+            Box(48, 48, Image("xeno_logo_1").Size(42, 42).ScaleMode(ImageScaleMode.Fit))
+                .Background(ShowcaseTheme.White).CornerRadius(15).CenterContent(),
+            Column(Text("Xeno Studio", 18).TextColor(ShowcaseTheme.White),
+                Text("Framework gallery", 11).TextColor(0xFFAEB8D4)).Gap(2)
+                .Margin(Spacing.Only(left: 12)))
+            .CrossAxis(CrossAxisAlignment.Center).Margin(Spacing.Only(bottom: 18));
+        items[1] = Text("WORKSPACE", 10).TextColor(0xFF818AA7)
+            .Margin(Spacing.Only(left: 8, bottom: 4));
+        for (int i = 0; i < context.Destinations.Count; i++)
+            items[i + 2] = DrawerItem(context, i);
+        items[^2] = Spacer();
+        items[^1] = Column(
+            Text("V1 PRESSURE BUILD", 10).TextColor(0xFFC4B5FD),
+            Text("Adaptive · Retained · Native", 11).TextColor(0xFFAEB8D4))
+            .Gap(3).Padding(14).Background(ShowcaseTheme.NightSoft).CornerRadius(16);
+        return Column(items).Width(280).Gap(7).Padding(18, 24)
+            .Background(ShowcaseTheme.Night).CrossAxis(CrossAxisAlignment.Stretch);
+    }
+
+    internal static XenoComponent Fab(NavigationPresentationContext context) =>
+        context.SelectedIndex == 0
+            ? NavigationFab.Extended(new IconDef("\uf135", ShowcaseTheme.Fa), "Explore",
+                () => context.Select(1), ShowcaseTheme.Purple)
+            : XenoComponent.None;
+
+    private static XenoComponent BottomItem(NavigationPresentationContext context, int index)
+    {
+        bool selected = context.SelectedIndex == index;
+        var destination = context.Destinations[index];
+        uint foreground = selected ? ShowcaseTheme.White : 0xFF98A2BD;
+        return Column(
+                Box(selected ? 34 : 29, selected ? 34 : 29,
+                    Icon(destination.Icon, selected ? 16 : 15).TextColor(foreground))
+                    .Background(selected ? ShowcaseTheme.Purple : 0x00FFFFFF)
+                    .CornerRadius(selected ? 12 : 10).CenterContent(),
+                Text(destination.Label, 10).TextColor(foreground))
+            .Gap(2).CenterContent().FlexGrow(1)
+            .Height(62)
+            .Background(selected ? 0xFF29274D : 0x0011152A)
+            .CornerRadius(19)
+            .Clickable(() => context.Select(index));
+    }
+
+    private static XenoComponent RailItem(NavigationPresentationContext context, int index)
+    {
+        bool selected = context.SelectedIndex == index;
+        return Box(52, 52, Icon(context.Destinations[index].Icon, 19)
+                .TextColor(selected ? ShowcaseTheme.White : 0xFF98A2BD))
+            .Background(selected ? ShowcaseTheme.Purple : 0x0011152A)
+            .CornerRadius(17).CenterContent().AlignSelf(CrossAxisAlignment.Center)
+            .Clickable(() => context.Select(index));
+    }
+
+    private static XenoComponent DrawerItem(NavigationPresentationContext context, int index)
+    {
+        bool selected = context.SelectedIndex == index;
+        var destination = context.Destinations[index];
+        XenoComponent badge = destination.Badge == null ? XenoComponent.None :
+            Text(destination.Badge, 9).TextColor(ShowcaseTheme.White)
+                .Background(ShowcaseTheme.Rose).CornerRadius(9).Padding(7, 3);
+        return Row(
+                Box(34, 34, Icon(destination.Icon, 15)
+                    .TextColor(selected ? ShowcaseTheme.White : 0xFFAEB8D4))
+                    .Background(selected ? ShowcaseTheme.Purple : ShowcaseTheme.NightSoft)
+                    .CornerRadius(11).CenterContent(),
+                Text(destination.Label, 13).TextColor(selected ? ShowcaseTheme.White : 0xFFD1D5E5)
+                    .Margin(Spacing.Only(left: 11)), Spacer(), badge)
+            .Padding(10).CrossAxis(CrossAxisAlignment.Center)
+            .Background(selected ? 0xFF29274D : 0x0011152A).CornerRadius(16)
+            .Clickable(() => context.Select(index));
+    }
+}

@@ -1,8 +1,7 @@
 namespace SampleApp.Pages;
 
 /// <summary>
-/// Product-style showcase for the framework's layout, images, typography,
-/// interaction, navigation, elevation and scrolling capabilities.
+/// Product-style launchpad for the exhaustive gallery and runtime pressure lab.
 /// </summary>
 public class HomePage : XenoPage
 {
@@ -38,6 +37,15 @@ public class HomePage : XenoPage
 
             Column(
                 SectionHeading("Everything you need", "Small API. Native canvas. Fast iteration."),
+
+                Row(
+                    LaunchCard("\uf00a", "Control gallery", "15 UI families", Purple, VioletSoft,
+                        () => Navigate<ShowcasePage>()),
+                    LaunchCard("\uf0c3", "Runtime lab", "10k live rows", Blue, BlueSoft,
+                        () => Navigate<LabPage>())
+                )
+                .Gap(10)
+                .CrossAxis(CrossAxisAlignment.Stretch),
 
                 Row(
                     Capability("\uf1b2", "Layout", "Flex", VioletSoft, Purple),
@@ -145,12 +153,12 @@ public class HomePage : XenoPage
             )
             .CrossAxis(CrossAxisAlignment.Center),
 
-            Text("Design once.", 31)
+            Text("A native canvas,", 31)
                 .TextColor(White)
                 .Margin(Spacing.Only(top: 28)),
-            Text("Feel native everywhere.", 31)
+            Text("without the usual limits.", 31)
                 .TextColor(0xFFC4B5FD),
-            Text("C#, Skia and ECS — compact by design.", 14)
+            Text("Declarative C# · retained ECS · Android + iOS", 14)
                 .TextColor(0xFFD1D5DB)
                 .Margin(Spacing.Only(top: 10)),
 
@@ -215,6 +223,21 @@ public class HomePage : XenoPage
         .Padding(12)
         .Height(112)
         .FlexGrow(1);
+
+    private static XenoComponent LaunchCard(string glyph, string title, string subtitle,
+        uint accent, uint soft, Action tap) =>
+        Column(
+            Row(
+                Box(38, 38, Icon(glyph, FA, 15).TextColor(accent))
+                    .Background(soft).CornerRadius(12).CenterContent(),
+                Spacer(),
+                Icon("\uf061", FA, 10).TextColor(accent)
+            ).CrossAxis(CrossAxisAlignment.Center),
+            Text(title, 13).TextColor(Ink).Margin(Spacing.Only(top: 12)),
+            Text(subtitle, 10).TextColor(Muted).Margin(Spacing.Only(top: 3))
+        )
+        .Height(118).Padding(13).Background(Surface).CornerRadius(18)
+        .Elevation(2).FlexGrow(1).Clickable(tap);
 
     private static XenoComponent InteractionCard(XenoUI.Core.Hooks.State<int> count) =>
         Row(

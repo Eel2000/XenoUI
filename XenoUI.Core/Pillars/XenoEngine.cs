@@ -134,6 +134,22 @@ public class XenoEngine : IDisposable
         public bool DestroyOutgoing;
     }
 
+    private struct ChromeTransitionRuntime
+    {
+        public bool IsActive;
+        public int OutgoingRoot;
+        public int OutgoingSceneId;
+        public int IncomingRoot;
+        public int IncomingSceneId;
+        public long StartedAt;
+        public long DurationTicks;
+        public NavTransition? Spec;
+        public SceneVisualState OutgoingVisual;
+        public SceneVisualState IncomingVisual;
+    }
+
+    private ChromeTransitionRuntime _chromeTransition;
+
     /// <summary>
     /// Loads images and fonts from embedded assembly resources.
     /// Set by platform code (XenoView) at startup.
@@ -244,12 +260,14 @@ public class XenoEngine : IDisposable
     }
 
     /// <summary>Replaces only the scaffold chrome; destination scenes stay mounted.</summary>
-    internal RetainedSceneHandle ReplaceScaffoldChrome(Func<int> build, float contentInset)
+    internal RetainedSceneHandle ReplaceScaffoldChrome(Func<int> build, float contentInset,
+        NavTransition? transition = null)
     {
         ArgumentNullException.ThrowIfNull(build);
         lock (_syncRoot)
         {
             ObjectDisposedException.ThrowIf(_disposed, this);
+            CancelChromeTransitionCore();
             RetainedSceneHandle previous = _scaffoldChrome;
             bool contentViewportChanged = Math.Abs(_scaffoldContentInset - contentInset) > 0.01f;
             int sceneId = NextSceneId();
@@ -260,7 +278,28 @@ public class XenoEngine : IDisposable
             _scaffoldContentInset = Math.Max(0, contentInset);
             SetSceneInteractive(sceneId, true);
             if (contentViewportChanged) MarkMountedScenesForLayout();
-            if (previous.IsValid) DestroySceneCore(previous.SceneId);
+            if (previous.IsValid) SetSceneInteractive(previous.SceneId, false);
+            if (previous.IsValid && transition is { Duration: var duration } && duration > TimeSpan.Zero)
+            {
+                _chromeTransition = new ChromeTransitionRuntime
+                {
+                    IsActive = true,
+                    OutgoingRoot = previous.Root.Id,
+                    OutgoingSceneId = previous.SceneId,
+                    IncomingRoot = root,
+                    IncomingSceneId = sceneId,
+                    StartedAt = Stopwatch.GetTimestamp(),
+                    DurationTicks = Math.Max(1, (long)(duration.TotalSeconds * Stopwatch.Frequency)),
+                    Spec = transition,
+                    OutgoingVisual = SceneVisualState.Identity,
+                    IncomingVisual = SceneVisualState.Identity
+                };
+                NeedsAnimationFrame = true;
+            }
+            else if (previous.IsValid)
+            {
+                DestroySceneCore(previous.SceneId);
+            }
             return next;
         }
     }
@@ -810,6 +849,22 @@ public class XenoEngine : IDisposable
         bool destroyOutgoing = _navigationTransition.DestroyOutgoing;
         _navigationTransition = default;
         if (destroyOutgoing) DestroySceneCore(outgoingScene);
+    }
+
+    private void CompleteChromeTransitionCore()
+    {
+        if (!_chromeTransition.IsActive) return;
+        int outgoingScene = _chromeTransition.OutgoingSceneId;
+        _chromeTransition = default;
+        DestroySceneCore(outgoingScene);
+    }
+
+    private void CancelChromeTransitionCore()
+    {
+        if (!_chromeTransition.IsActive) return;
+        int outgoingScene = _chromeTransition.OutgoingSceneId;
+        _chromeTransition = default;
+        DestroySceneCore(outgoingScene);
     }
 
     private void MarkMountedScenesForLayout()
@@ -1425,6 +1480,24 @@ public class XenoEngine : IDisposable
         float safeDensity = ScreenDensity <= 0f ? 1f : ScreenDensity;
         float logicalWidth = width / safeDensity;
         float logicalHeight = Math.Max(1, height / safeDensity - _viewportBottomInset);
+        if (_chromeTransition.IsActive)
+        {
+            long elapsed = Stopwatch.GetTimestamp() - _chromeTransition.StartedAt;
+            float progress = Math.Clamp(elapsed / (float)_chromeTransition.DurationTicks, 0, 1);
+            _chromeTransition.Spec!.Evaluate(progress,
+                ref _chromeTransition.OutgoingVisual, ref _chromeTransition.IncomingVisual);
+            EnsureRootLayout(_chromeTransition.OutgoingRoot, 0, logicalWidth, logicalHeight, force: false);
+            EnsureRootLayout(_chromeTransition.IncomingRoot, 0, logicalWidth, logicalHeight, force: false);
+            RenderSystem.RenderScene(canvas, XenoUICacheMemory, _chromeTransition.OutgoingRoot,
+                ScreenDensity, logicalWidth, logicalHeight, _chromeTransition.OutgoingVisual,
+                ShowDebugBounds, showTextCaret: false);
+            RenderSystem.RenderScene(canvas, XenoUICacheMemory, _chromeTransition.IncomingRoot,
+                ScreenDensity, logicalWidth, logicalHeight, _chromeTransition.IncomingVisual,
+                ShowDebugBounds, showTextCaret: false);
+            NeedsAnimationFrame |= progress < 1;
+            if (progress >= 1) CompleteChromeTransitionCore();
+            return;
+        }
         EnsureRootLayout(_scaffoldChrome.Root.Id, 0, logicalWidth, logicalHeight, force: false);
         var identity = SceneVisualState.Identity;
         RenderSystem.RenderScene(canvas, XenoUICacheMemory, _scaffoldChrome.Root.Id,
@@ -1627,6 +1700,7 @@ public class XenoEngine : IDisposable
         _lastLogicalHeight = 0;
         _usesScaffoldHost = false;
         _scaffoldChrome = RetainedSceneHandle.None;
+        _chromeTransition = default;
         _scaffoldContentInset = 0;
         NeedsAnimationFrame = false;
     }

@@ -82,6 +82,7 @@ public sealed class NavigationScaffoldState
     private int _selectedIndex;
     private WindowSizeClass _windowSizeClass = WindowSizeClass.Compact;
     private NavTransition _destinationTransition = NavTransitions.FadeThrough();
+    private NavTransition _chromeTransition = NavTransitions.ScaleFade(180);
 
     public NavigationScaffoldState(params NavigationDestination[] destinations)
     {
@@ -106,6 +107,16 @@ public sealed class NavigationScaffoldState
     {
         get => _destinationTransition;
         init => _destinationTransition = value ?? throw new ArgumentNullException(nameof(value));
+    }
+    /// <summary>
+    /// Animates custom BottomBar, Rail, Drawer and FAB replacements when their
+    /// cold-path presentation is rebuilt. The transition is compiled once and
+    /// evaluated as numeric tracks by the renderer.
+    /// </summary>
+    public NavTransition ChromeTransition
+    {
+        get => _chromeTransition;
+        init => _chromeTransition = value ?? throw new ArgumentNullException(nameof(value));
     }
     public Func<NavigationPresentationContext, XenoComponent>? BottomBar { get; init; }
     public Func<NavigationPresentationContext, XenoComponent>? NavigationRail { get; init; }

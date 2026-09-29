@@ -81,11 +81,10 @@ public class ContactsPage : XenoPage
 
     private XenoComponent Header() =>
         Row(
-            Box(42, 42, Icon("\uf060", FA, 17).TextColor(White))
+            Box(42, 42, Icon("\uf0c0", FA, 17).TextColor(White))
                 .Background(0x25FFFFFF)
                 .CornerRadius(14)
-                .CenterContent()
-                .Clickable(GoBack),
+                .CenterContent(),
             Column(
                 Text("Team directory", 20).TextColor(White),
                 Text("Meet the people building the future", 11).TextColor(0xFF9CA3AF)
