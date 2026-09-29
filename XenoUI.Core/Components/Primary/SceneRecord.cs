@@ -9,4 +9,7 @@ public struct SceneRecord
     public int EntityCount;
     public bool IsAlive;
     public bool IsInteractive;
+    public float LastViewportX;
+    public float LastViewportWidth;
+    public float LastViewportHeight;
 }

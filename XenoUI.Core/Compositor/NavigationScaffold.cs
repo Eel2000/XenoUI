@@ -1,4 +1,5 @@
 using XenoUI.Core.Components.Enums;
+using XenoUI.Core.Components.Primary;
 using XenoUI.Core.Compositor.Widgets;
 
 namespace XenoUI.Core.Compositor;
@@ -66,13 +67,21 @@ public readonly struct NavigationPresentationContext
 /// </summary>
 public sealed class NavigationScaffoldState
 {
+    private readonly record struct ChromeItemHandles(
+        EntityHandle Surface, EntityHandle Icon, EntityHandle Label);
+
     private const string DefaultIconFont = "Font Awesome 5 Free-Solid-900";
     private readonly NavigationDestination[] _destinations;
+    private readonly Dictionary<(Type From, Type To), (NavTransition Forward, NavTransition Backward)>
+        _destinationTransitions = new();
     private object[]? _stacks;
+    private ScaffoldSceneHost? _host;
+    private ChromeItemHandles[]? _chromeItems;
     private Func<Type, object>? _createStack;
     private XenoApp? _app;
     private int _selectedIndex;
     private WindowSizeClass _windowSizeClass = WindowSizeClass.Compact;
+    private NavTransition _destinationTransition = NavTransitions.FadeThrough();
 
     public NavigationScaffoldState(params NavigationDestination[] destinations)
     {
@@ -87,7 +96,17 @@ public sealed class NavigationScaffoldState
     public int SelectedIndex => _selectedIndex;
     public NavigationMode Mode { get; init; } = NavigationMode.Automatic;
     public NavigationReselectionBehavior ReselectionBehavior { get; init; } = NavigationReselectionBehavior.PreserveStack;
-    public NavTransition Transition { get; init; } = NavTransitions.FadeThrough();
+    public NavTransition DestinationTransition
+    {
+        get => _destinationTransition;
+        init => _destinationTransition = value ?? throw new ArgumentNullException(nameof(value));
+    }
+    /// <summary>Compatibility alias for <see cref="DestinationTransition"/>.</summary>
+    public NavTransition Transition
+    {
+        get => _destinationTransition;
+        init => _destinationTransition = value ?? throw new ArgumentNullException(nameof(value));
+    }
     public Func<NavigationPresentationContext, XenoComponent>? BottomBar { get; init; }
     public Func<NavigationPresentationContext, XenoComponent>? NavigationRail { get; init; }
     public Func<NavigationPresentationContext, XenoComponent>? PermanentDrawer { get; init; }
@@ -96,6 +115,7 @@ public sealed class NavigationScaffoldState
         FloatingActionButtonPlacement.BottomEnd;
 
     internal object? ActiveStack => _stacks?[_selectedIndex];
+    internal DestinationSceneRecord ActiveScene => _host!.Destinations[_selectedIndex];
     internal NavTransition? ActiveDestinationTransition => _destinations[_selectedIndex].Transition;
     public WindowSizeClass WindowSizeClass => _windowSizeClass;
     public NavigationMode EffectiveMode => Mode != NavigationMode.Automatic ? Mode : _windowSizeClass switch
@@ -112,6 +132,16 @@ public sealed class NavigationScaffoldState
         _app.SelectScaffoldDestination(index, behavior);
     }
 
+    /// <summary>Overrides the primary-navigation transition for one ordered pair.</summary>
+    public void TransitionFromTo<TFrom, TTo>(NavTransition forward, NavTransition backward)
+        where TFrom : XenoPage where TTo : XenoPage
+    {
+        ArgumentNullException.ThrowIfNull(forward);
+        ArgumentNullException.ThrowIfNull(backward);
+        _destinationTransitions[(typeof(TFrom), typeof(TTo))] = (forward, backward);
+        _destinationTransitions[(typeof(TTo), typeof(TFrom))] = (backward, forward);
+    }
+
     internal void Attach(XenoApp app, Func<Type, object> createStack, Func<Type, XenoPage> resolvePage)
     {
         if (_app != null && !ReferenceEquals(_app, app))
@@ -119,25 +149,47 @@ public sealed class NavigationScaffoldState
         _app = app;
         _createStack = createStack;
         _stacks ??= new object[_destinations.Length];
+        _host ??= new ScaffoldSceneHost(Enumerable.Range(0, _destinations.Length)
+            .Select(index => new DestinationSceneRecord(index, _destinations[index].PageType))
+            .ToArray());
+        _chromeItems ??= new ChromeItemHandles[_destinations.Length];
         for (int i = 0; i < _destinations.Length; i++) resolvePage(_destinations[i].PageType);
     }
 
     internal void EnsureInitialDestination() => EnsureStack(_selectedIndex);
 
-    internal bool Select(int index, NavigationReselectionBehavior behavior)
+    internal bool Select(int index, NavigationReselectionBehavior behavior, out int previousIndex,
+        out bool popToRoot)
     {
+        previousIndex = _selectedIndex;
+        popToRoot = false;
         if ((uint)index >= (uint)_destinations.Length)
             throw new ArgumentOutOfRangeException(nameof(index));
         if (index == _selectedIndex)
         {
             var effective = behavior == NavigationReselectionBehavior.PreserveStack ? ReselectionBehavior : behavior;
             if (effective != NavigationReselectionBehavior.PopToRoot) return false;
-            _stacks![index] = _createStack!(_destinations[index].PageType);
+            popToRoot = true;
             return true;
         }
         EnsureStack(index);
         _selectedIndex = index;
+        _host!.PreviousDestinationId = previousIndex;
+        _host.ActiveDestinationId = index;
         return true;
+    }
+
+    internal DestinationSceneRecord SceneAt(int index) => _host!.Destinations[index];
+    internal void SetChromeScene(RetainedSceneHandle scene) => _host!.SharedScaffoldChromeScene = scene;
+
+    internal NavTransition ResolveDestinationTransition(int from, int to)
+    {
+        Type source = _destinations[from].PageType;
+        Type target = _destinations[to].PageType;
+        if (_destinationTransitions.TryGetValue((source, target), out var pair))
+            return pair.Forward;
+        NavTransition selected = _destinations[to].Transition ?? _destinationTransition;
+        return to >= from ? selected : selected.Reversed();
     }
 
     internal bool UpdateWindowWidth(float width)
@@ -150,21 +202,27 @@ public sealed class NavigationScaffoldState
         return before != EffectiveMode;
     }
 
-    internal XenoComponent Build(XenoComponent content)
+    internal float ContentInset => EffectiveMode switch
+    {
+        NavigationMode.Rail => 92,
+        NavigationMode.Drawer => 280,
+        _ => 0
+    };
+    internal bool RequiresChromeRecompositionForSelection => BottomBar != null ||
+        NavigationRail != null || PermanentDrawer != null || FloatingActionButton != null;
+
+    internal XenoComponent BuildChrome()
     {
         var app = _app ?? throw new InvalidOperationException("NavigationScaffold is not attached.");
         var context = new NavigationPresentationContext(app, _destinations,
             _selectedIndex, EffectiveMode, _windowSizeClass, app.ActivePage!);
         XenoComponent body = EffectiveMode switch
         {
-            NavigationMode.Rail => Compose.Row(BuildRail(context), content.FlexGrow(1))
+            NavigationMode.Rail => Compose.Row(BuildRail(context), Compose.Spacer())
                 .CrossAxis(CrossAxisAlignment.Stretch),
-            NavigationMode.Drawer => Compose.Row(BuildDrawer(context), content.FlexGrow(1))
+            NavigationMode.Drawer => Compose.Row(BuildDrawer(context), Compose.Spacer())
                 .CrossAxis(CrossAxisAlignment.Stretch),
-            _ => Compose.ZStack(
-                    content,
-                    Compose.Column(Compose.Spacer(), BuildBottomBar(context))
-                        .CrossAxis(CrossAxisAlignment.Stretch))
+            _ => Compose.Column(Compose.Spacer(), BuildBottomBar(context))
                 .CrossAxis(CrossAxisAlignment.Stretch)
         };
         if (FloatingActionButton == null) return body;
@@ -179,6 +237,31 @@ public sealed class NavigationScaffoldState
                 bottom: EffectiveMode == NavigationMode.BottomBar ? 94 : 20))
             .CrossAxis(CrossAxisAlignment.Stretch))
             .CrossAxis(CrossAxisAlignment.Stretch);
+    }
+
+    internal void UpdateChromeSelection()
+    {
+        var engine = _app?.Engine;
+        if (engine == null || _chromeItems == null || BottomBar != null ||
+            NavigationRail != null || PermanentDrawer != null) return;
+        for (int i = 0; i < _chromeItems.Length; i++)
+        {
+            bool selected = i == _selectedIndex;
+            uint foreground = selected ? 0xFF5B21B6 : 0xFF6B7280;
+            ref readonly var item = ref _chromeItems[i];
+            if (engine.IsAlive(item.Surface)) engine.SetColor(item.Surface.Id,
+                selected ? 0xFFEDE9FE : 0x00FFFFFF);
+            if (engine.IsAlive(item.Icon))
+            {
+                engine.XenoUICacheMemory.Texts.Get(item.Icon.Id).TextColor = foreground;
+                engine.MarkDirty(item.Icon.Id, LayoutDirtyFlags.Visual);
+            }
+            if (engine.IsAlive(item.Label))
+            {
+                engine.XenoUICacheMemory.Texts.Get(item.Label.Id).TextColor = foreground;
+                engine.MarkDirty(item.Label.Id, LayoutDirtyFlags.Visual);
+            }
+        }
     }
 
     private XenoComponent BuildBottomBar(in NavigationPresentationContext context)
@@ -231,11 +314,54 @@ public sealed class NavigationScaffoldState
                 : Compose.Text(destination.Badge, 10).TextColor(0xFFFFFFFF)
                     .Background(0xFFDC2626).CornerRadius(10).Padding(7, 3))
                 .Gap(12).CrossAxis(CrossAxisAlignment.Center);
-        return content.FlexGrow(expand ? 1 : 0).Padding(drawer ? 14 : 7, drawer ? 12 : 5)
+        var surface = content.FlexGrow(expand ? 1 : 0).Padding(drawer ? 14 : 7, drawer ? 12 : 5)
             .Background(selected ? 0xFFEDE9FE : 0x00FFFFFF).CornerRadius(16)
             .Clickable(() => _app!.SelectScaffoldDestination(index, ReselectionBehavior));
+        var engine = _app?.Engine;
+        if (engine != null && _chromeItems != null)
+            _chromeItems[index] = new ChromeItemHandles(engine.GetEntityHandle(surface),
+                engine.GetEntityHandle(icon), engine.GetEntityHandle(label));
+        return surface;
     }
 
     private void EnsureStack(int index) =>
         _stacks![index] ??= _createStack!(_destinations[index].PageType);
+}
+
+/// <summary>Cold-path metadata for one mounted primary destination.</summary>
+internal sealed class DestinationSceneRecord
+{
+    internal DestinationSceneRecord(int destinationId, Type rootPageType)
+    {
+        DestinationId = destinationId;
+        RootPageType = rootPageType;
+    }
+
+    internal int DestinationId { get; }
+    internal int StackId => DestinationId;
+    internal Type RootPageType { get; }
+    internal RetainedSceneHandle Scene { get; set; } = RetainedSceneHandle.None;
+    internal bool IsMounted => Scene.IsValid;
+    internal bool IsInteractive { get; set; }
+    internal DestinationLifecycleState LifecycleState { get; set; } = DestinationLifecycleState.Unmounted;
+    internal SceneVisualState VisualState = SceneVisualState.Identity;
+    internal float LastViewportWidth;
+    internal float LastViewportHeight;
+}
+
+internal enum DestinationLifecycleState : byte { Unmounted, Inactive, Active }
+
+/// <summary>
+/// Cold-path owner of persistent primary destinations and the shared scaffold
+/// chrome. Frame code consumes only the engine's dense scene records.
+/// </summary>
+internal sealed class ScaffoldSceneHost
+{
+    internal ScaffoldSceneHost(DestinationSceneRecord[] destinations) =>
+        Destinations = destinations;
+
+    internal int ActiveDestinationId;
+    internal int PreviousDestinationId = -1;
+    internal DestinationSceneRecord[] Destinations { get; }
+    internal RetainedSceneHandle SharedScaffoldChromeScene = RetainedSceneHandle.None;
 }

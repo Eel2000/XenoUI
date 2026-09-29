@@ -4,7 +4,18 @@
 
 ## Invariant central
 
-Une transition ne recompose pas les pages à chaque frame. Le cold path construit et arrange la scène entrante, puis publie atomiquement deux roots. Le hot path ne fait qu’évaluer des valeurs et dessiner les deux scènes.
+Une transition ne recompose pas les pages à chaque frame. Pour la navigation principale, le cold path construit une destination uniquement lors de sa première ouverture, puis les sélections suivantes publient deux roots déjà montés. Le hot path ne fait qu’évaluer des valeurs et dessiner les deux scènes.
+
+```text
+ScaffoldSceneHost
+├── ScaffoldChromeScene        identité stable pour les composants standard
+└── DestinationSceneRecord[]
+    ├── pile Home retained
+    ├── pile Search retained
+    └── pile Profile retained
+```
+
+Le chrome et les contenus ont des owners ECS distincts. Le renderer dessine le contenu actif puis le chrome. L’InputSystem donne la priorité au chrome et n’accepte que la destination entrante ; les coordonnées de hit-test sont inversées avec la même `SceneVisualState` que le renderer.
 
 ```text
 NavTransitionBuilder → NavTransition immuable → AnimationTrack[]
@@ -17,13 +28,13 @@ Les entités portent `SceneId` et `Generation`. Un `EntityHandle` associe l’in
 ## Transaction de navigation
 
 1. Résoudre la pile et la transition sur le cold path.
-2. Composer la scène entrante dans un scope `Compose` lié au thread.
-3. Mesurer/arranger au premier rendu avec le viewport stable.
+2. Retrouver le root retained ou composer la scène une seule fois dans un scope `Compose` lié au thread.
+3. Mesurer/arranger uniquement si ce root n’a jamais vu ce viewport.
 4. Publier le root entrant et rendre le sortant non interactif.
 5. Évaluer translation, scale, rotation, clip et opacité dans les slabs/structs.
-6. Au commit, détruire uniquement la scène sortante et publier les callbacks de lifecycle.
+6. Au commit, conserver la destination sortante inactive. Lors d’un pop, détruire uniquement l’entrée de détail retirée.
 
-Une nouvelle navigation pendant une transition finalise d’abord la transaction précédente. Les callbacks de l’ancienne scène sont libérés avec leurs entités. Le renderer et l’InputSystem utilisent la même transformation ; les coordonnées sont inversées avant le hit-test de la scène entrante.
+Une nouvelle sélection pendant une transition annule la présentation intermédiaire sans faux callback lifecycle. Les scènes de destination restent montées ; une entrée explicitement retirée de pile libère ses callbacks avec ses entités.
 
 ## Cold path et hot path
 
@@ -38,7 +49,7 @@ La virtualisation peut déclencher une mutation structurelle lorsque sa fenêtre
 - entités, callbacks, chaînes et abonnements : propriété de la scène ;
 - pages, états de scroll/lazy et contrôleurs texte : propriété de l’application/page ;
 - images décodées et fonts : propriété de l’engine, partagées entre scènes ;
-- session IME active : une seule, rendue inactive avant publication d’une nouvelle scène.
+- session IME active : une seule session native ; le contrôleur et la sélection logique restent propriété de la page retained.
 
 ## Dette officielle : Element Animation & Choreography Engine
 

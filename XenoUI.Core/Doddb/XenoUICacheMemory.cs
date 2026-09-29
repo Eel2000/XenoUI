@@ -212,6 +212,7 @@ public class XenoUICacheMemory : IDisposable
         // Clearing them would destroy Skia handles needed by the next Body() call.
         ScrollTable.Clear();
         LazyLists.Clear();
+        foreach (var editor in TextEditors.Values) editor.Dispose();
         TextEditors.Clear();
         ChildrenMap.Clear();
     }
@@ -235,6 +236,7 @@ public class XenoUICacheMemory : IDisposable
         _freeEntityIds.Clear();
         ScrollTable.Clear();
         LazyLists.Clear();
+        foreach (var editor in TextEditors.Values) editor.Dispose();
         TextEditors.Clear();
         ChildrenMap.Clear();
     }

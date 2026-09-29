@@ -157,7 +157,7 @@ namespace XenoUI.Android.Xeno
             base.OnPaintSurface(e);
 
             var canvas = e.Surface.Canvas;
-            canvas.Clear(SKColors.White);
+            canvas.Clear(SKColors.Transparent);
 
             _engine.Refresh(canvas, e.Info.Width, e.Info.Height);
 

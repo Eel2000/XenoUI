@@ -17,7 +17,7 @@ public sealed class App : XenoApp
         NavigationDestination.For<ProfilePage>("Profile", new IconDef("\uf007", Font)))
     {
         Mode = NavigationMode.Automatic,
-        Transition = NavTransitions.FadeThrough(),
+        DestinationTransition = NavTransitions.FadeThrough(),
         ReselectionBehavior = NavigationReselectionBehavior.PreserveStack
     };
 
@@ -32,7 +32,27 @@ public sealed class App : XenoApp
 }
 ```
 
-Il n’est pas nécessaire d’appeler `Navigate<HomePage>()` : la première destination devient la racine initiale. `Automatic` choisit BottomBar sous 600 dp, Rail de 600 à 839 dp et Drawer permanent à partir de 840 dp. Changer de classe de fenêtre ne recrée aucune pile.
+Il n’est pas nécessaire d’appeler `Navigate<HomePage>()` : la première destination devient la racine initiale. `Automatic` choisit BottomBar sous 600 dp, Rail de 600 à 839 dp et Drawer permanent à partir de 840 dp. Changer de classe de fenêtre recompose uniquement le chrome et relayout les roots si leur viewport utile change ; aucune destination n’est recomposée.
+
+Une destination est composée paresseusement lors de sa première sélection. Une fois montée, elle conserve exactement le même root ECS, ses handles, son scroll, sa fenêtre lazy et ses contrôleurs texte. Revenir sur une destination déjà visitée ne rappelle pas `Body()`.
+
+## Transitions entre destinations
+
+Les transitions principales sont indépendantes des transitions push/pop :
+
+```csharp
+private readonly NavigationScaffoldState _navigation = new(...)
+{
+    DestinationTransition = NavTransitions.FadeThrough()
+};
+
+// Cold path : les deux transitions sont déjà compilées avant la première frame.
+_navigation.TransitionFromTo<HomePage, SearchPage>(
+    forward: NavTransitions.SlideHorizontal(),
+    backward: NavTransitions.SlideHorizontalBack());
+```
+
+Sans paire explicite, l’ordre des destinations détermine le sens : la transition configurée est utilisée vers l’avant et son inverse compilé vers l’arrière. Une sélection n’exécute aucun slot dans la boucle de frame.
 
 ## Navigation secondaire et Back
 
@@ -58,7 +78,7 @@ Navigate<DetailsPage>(new NavigationOptions
 });
 ```
 
-La priorité est : option de l’opération, paire source/cible, page cible, Scaffold, `PlatformDefault`. Une application peut définir les deux niveaux intermédiaires dans `OnStart()` :
+La priorité est : option de l’opération, paire source/cible, page cible, `PlatformDefault`. `DestinationTransition` ne s’applique qu’aux changements BottomBar/Rail/Drawer. Une application peut définir les deux niveaux intermédiaires dans `OnStart()` :
 
 ```csharp
 TransitionFor<DetailsPage>(NavTransitions.ScaleFade());
@@ -104,11 +124,19 @@ FloatingActionButton = context => context.ActivePage is HomePage
 
 `NavigationFab.Standard` et `NavigationFab.Extended` fournissent les deux présentations V1. `FabPlacement` choisit `BottomEnd` ou `BottomCenter`; un slot peut toujours remplacer entièrement le rendu.
 
-Les slots sont appelés uniquement pendant la composition. Ils ne sont jamais exécutés par la boucle d’animation.
+Les slots sont appelés uniquement sur le cold path. Les composants standard mettent leur sélection à jour directement dans les slabs, sans recomposer le chrome. Un slot personnalisé ou un FAB dépendant de `ActivePage` peut être recomposé lors d’un changement structurel de sélection ; cette opération ne touche jamais les scènes de destination et n’entre jamais dans la boucle d’animation.
+
+## Quelle opération reconstruit quoi ?
+
+1. **Recomposition du chrome** : concerne BottomBar/Rail/Drawer/FAB lors d’un changement adaptatif ou d’un slot personnalisé dépendant de la page. Les roots de contenu restent intacts.
+2. **Activation d’une destination existante** : sélectionne son root retained, met à jour l’interactivité et lance les tracks. Aucun `Body()` ni layout si son viewport est inchangé.
+3. **Première composition lazy** : le premier accès à une destination appelle une seule fois le `Body()` de sa page racine et monte sa scène.
+4. **Push/pop de la pile active** : un push monte une nouvelle scène de détail au-dessus de la précédente ; un pop réactive la scène précédente puis libère uniquement le détail retiré.
+5. **Reconstruction explicite de page** : seule une demande structurelle de cette page remplace sa scène active. Les autres destinations et le chrome standard ne changent pas.
 
 ## Cycle de vie
 
-`XenoApp` expose `OnStart`, `OnForeground`, `OnBackground`, `OnLowMemory` et `OnDispose`. `XenoPage` expose `OnCreate`, `OnActivated`, `OnDeactivated` et `OnDestroy`. Les callbacks de page ne changent qu’au commit de la navigation ; une scène simplement en cours d’entrée/sortie n’est pas présentée publiquement comme un nouvel état de lifecycle.
+`XenoApp` expose `OnStart`, `OnForeground`, `OnBackground`, `OnLowMemory` et `OnDispose`. `XenoPage` expose `OnCreate`, `OnActivated`, `OnDeactivated` et `OnDestroy`. Les callbacks de page ne changent qu’au commit de la navigation ; une scène simplement en cours d’entrée/sortie n’est pas présentée publiquement comme un nouvel état de lifecycle. Quitter un onglet produit `OnDeactivated`, pas `OnDestroy` : sa scène reste montée.
 
 ## Limites V1
 

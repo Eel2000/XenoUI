@@ -1,4 +1,5 @@
 using XenoUI.Core.Compositor.Widgets;
+using XenoUI.Core.Components.Primary;
 using XenoUI.Core.Pillars;
 
 namespace XenoUI.Core.Compositor;
@@ -11,6 +12,7 @@ public abstract class XenoApp
         internal required XenoPage Page;
         internal required NavTransition ForwardTransition;
         internal required NavTransition PopTransition;
+        internal RetainedSceneHandle Scene = RetainedSceneHandle.None;
     }
 
     private sealed class NavigationStack
@@ -36,6 +38,8 @@ public abstract class XenoApp
     private XenoUI.Core.NativeTunnel.IWindowMetricsCapability? _windowMetrics;
 
     private NavigationStack ActiveStack => _scaffold?.ActiveStack as NavigationStack ?? _defaultStack;
+    private NavigationEntry? ActiveEntry => ActiveStack.Entries.Count == 0
+        ? null : ActiveStack.Entries[^1];
     public XenoPage? ActivePage => ActiveStack.Entries.Count == 0 ? null : ActiveStack.Entries[^1].Page;
     public bool CanGoBack => ActiveStack.Entries.Count > 1;
 
@@ -92,8 +96,13 @@ public abstract class XenoApp
         XenoPage? source = stack.Entries.Count == 0 ? null : stack.Entries[^1].Page;
         NavTransition forward = ResolveTransition(source?.GetType(), target.GetType(), options.Transition);
         NavTransition pop = options.PopTransition ?? forward.Reversed();
-        stack.Entries.Add(new NavigationEntry { Page = target, ForwardTransition = forward, PopTransition = pop });
-        if (!_isStarting) PresentNavigation(target, forward);
+        var entry = new NavigationEntry { Page = target, ForwardTransition = forward, PopTransition = pop };
+        stack.Entries.Add(entry);
+        if (!_isStarting)
+        {
+            if (_scaffold == null) PresentNavigation(target, forward);
+            else PresentRetainedNavigation(entry, target, forward, destroyOutgoing: false);
+        }
     }
 
     public void GoBack() => TryGoBack();
@@ -104,21 +113,31 @@ public abstract class XenoApp
         if (stack.Entries.Count <= 1) return false;
         var outgoing = stack.Entries[^1];
         stack.Entries.RemoveAt(stack.Entries.Count - 1);
-        var target = stack.Entries[^1].Page;
-        if (!_isStarting) PresentNavigation(target, outgoing.PopTransition);
+        var targetEntry = stack.Entries[^1];
+        var target = targetEntry.Page;
+        if (!_isStarting)
+        {
+            if (_scaffold == null) PresentNavigation(target, outgoing.PopTransition);
+            else PresentRetainedNavigation(targetEntry, target, outgoing.PopTransition,
+                destroyOutgoing: true, outgoing.Scene);
+        }
         return true;
     }
 
     public virtual XenoComponent Body()
     {
-        var content = ActivePage?.Body() ?? Compose.Column();
-        return _scaffold?.Build(content) ?? content;
+        return ActivePage?.Body() ?? Compose.Column();
     }
 
     internal void Rebuild()
     {
         if (Engine == null) return;
         RootEntityId = Engine.ReplaceActiveTree(() => Body());
+        if (_scaffold != null)
+        {
+            ActiveEntry!.Scene = Engine.ActiveSceneHandle;
+            _scaffold.ActiveScene.Scene = Engine.ActiveSceneHandle;
+        }
         OnRebuildRequested?.Invoke();
     }
 
@@ -134,7 +153,23 @@ public abstract class XenoApp
 
         if (ActivePage == null)
             throw new InvalidOperationException("OnStart() must navigate to an initial page or configure a NavigationScaffold.");
-        RootEntityId = Engine!.ReplaceTree(() => Body());
+        if (_scaffold == null)
+        {
+            RootEntityId = Engine!.ReplaceTree(() => Body());
+        }
+        else
+        {
+            var content = Engine!.MountRetainedScene(() => Body(), interactive: true);
+            ActiveEntry!.Scene = content;
+            _scaffold.ActiveScene.Scene = content;
+            _scaffold.ActiveScene.IsInteractive = true;
+            _scaffold.ActiveScene.LifecycleState = DestinationLifecycleState.Active;
+            RootEntityId = Engine.ActivateRetainedScene(RetainedSceneHandle.None,
+                content, NavTransitions.None, static () => { });
+            var chrome = Engine.MountRetainedScene(() => _scaffold.BuildChrome(), interactive: true);
+            _scaffold.SetChromeScene(chrome);
+            Engine.AttachScaffoldChrome(chrome, _scaffold.ContentInset);
+        }
         _started = true;
         ActivePage.OnActivated();
         _committedPage = ActivePage;
@@ -144,14 +179,43 @@ public abstract class XenoApp
     internal void SelectScaffoldDestination(int index, NavigationReselectionBehavior behavior)
     {
         if (_scaffold == null) return;
-        if (!_scaffold.Select(index, behavior)) return;
+        if (!_scaffold.Select(index, behavior, out int previousIndex, out bool popToRoot)) return;
         XenoPage target = ActivePage!;
-        PresentNavigation(target, _scaffold.Transition);
+        if (popToRoot)
+        {
+            PopActiveScaffoldStackToRoot();
+            _scaffold.UpdateChromeSelection();
+            RefreshCustomScaffoldChrome();
+            return;
+        }
+
+        var outgoing = _scaffold.SceneAt(previousIndex);
+        var incoming = _scaffold.SceneAt(index);
+        if (!incoming.IsMounted)
+        {
+            incoming.Scene = Engine!.MountRetainedScene(() => target.Body(), interactive: false);
+            ActiveEntry!.Scene = incoming.Scene;
+        }
+        outgoing.IsInteractive = false;
+        outgoing.LifecycleState = DestinationLifecycleState.Inactive;
+        incoming.IsInteractive = true;
+        incoming.LifecycleState = DestinationLifecycleState.Active;
+        _scaffold.UpdateChromeSelection();
+        RefreshCustomScaffoldChrome();
+        NavTransition transition = _scaffold.ResolveDestinationTransition(previousIndex, index);
+        RootEntityId = Engine!.ActivateRetainedScene(outgoing.Scene, incoming.Scene,
+            transition, () => CommitNavigation(target));
+        OnRebuildRequested?.Invoke();
     }
 
     internal void SetWindowWidth(float logicalWidth)
     {
-        if (_scaffold?.UpdateWindowWidth(logicalWidth) == true && _started) Rebuild();
+        if (_scaffold?.UpdateWindowWidth(logicalWidth) == true && _started && Engine != null)
+        {
+            var chrome = Engine.ReplaceScaffoldChrome(() => _scaffold.BuildChrome(), _scaffold.ContentInset);
+            _scaffold.SetChromeScene(chrome);
+            OnRebuildRequested?.Invoke();
+        }
     }
 
     private void OnWindowMetricsChanged(XenoUI.Core.NativeTunnel.NativeWindowMetrics metrics) =>
@@ -192,15 +256,60 @@ public abstract class XenoApp
     {
         if (Engine == null) return;
         RootEntityId = Engine.TransitionTo(() => Body(), transition, () =>
+            CommitNavigation(target));
+        if (_scaffold != null)
         {
-            if (!ReferenceEquals(_committedPage, target))
-            {
-                _committedPage?.OnDeactivated();
-                target.OnActivated();
-                _committedPage = target;
-            }
-        });
+            ActiveEntry!.Scene = Engine.ActiveSceneHandle;
+            _scaffold.ActiveScene.Scene = Engine.ActiveSceneHandle;
+        }
         OnRebuildRequested?.Invoke();
+    }
+
+    private void PresentRetainedNavigation(NavigationEntry incomingEntry, XenoPage target,
+        NavTransition transition, bool destroyOutgoing,
+        RetainedSceneHandle explicitOutgoing = default)
+    {
+        if (Engine == null || _scaffold == null) return;
+        RetainedSceneHandle outgoing = explicitOutgoing.IsValid
+            ? explicitOutgoing : _scaffold.ActiveScene.Scene;
+        if (!incomingEntry.Scene.IsValid)
+            incomingEntry.Scene = Engine.MountRetainedScene(() => target.Body(), interactive: false);
+        _scaffold.ActiveScene.Scene = incomingEntry.Scene;
+        RefreshCustomScaffoldChrome();
+        RootEntityId = Engine.ActivateRetainedScene(outgoing, incomingEntry.Scene,
+            transition, () => CommitNavigation(target), destroyOutgoing);
+        OnRebuildRequested?.Invoke();
+    }
+
+    private void PopActiveScaffoldStackToRoot()
+    {
+        if (Engine == null || _scaffold == null) return;
+        var stack = ActiveStack;
+        if (stack.Entries.Count <= 1) return;
+        NavigationEntry outgoing = stack.Entries[^1];
+        NavigationEntry root = stack.Entries[0];
+        for (int i = 1; i < stack.Entries.Count - 1; i++)
+            Engine.DestroyRetainedScene(stack.Entries[i].Scene);
+        stack.Entries.RemoveRange(1, stack.Entries.Count - 1);
+        _scaffold.ActiveScene.Scene = root.Scene;
+        RootEntityId = Engine.ActivateRetainedScene(outgoing.Scene, root.Scene,
+            outgoing.PopTransition, () => CommitNavigation(root.Page), destroyOutgoing: true);
+        OnRebuildRequested?.Invoke();
+    }
+
+    private void RefreshCustomScaffoldChrome()
+    {
+        if (Engine == null || _scaffold?.RequiresChromeRecompositionForSelection != true) return;
+        var chrome = Engine.ReplaceScaffoldChrome(() => _scaffold.BuildChrome(), _scaffold.ContentInset);
+        _scaffold.SetChromeScene(chrome);
+    }
+
+    private void CommitNavigation(XenoPage target)
+    {
+        if (ReferenceEquals(_committedPage, target)) return;
+        _committedPage?.OnDeactivated();
+        target.OnActivated();
+        _committedPage = target;
     }
 
     private NavTransition ResolveTransition(Type? source, Type target, NavTransition? operation)
@@ -208,8 +317,7 @@ public abstract class XenoApp
         if (operation != null) return operation;
         if (source != null && _pairTransitions.TryGetValue((source, target), out var pair)) return pair;
         if (_pageTransitions.TryGetValue(target, out var page)) return page;
-        return _scaffold?.ActiveDestinationTransition ?? _scaffold?.Transition ??
-            NavTransitions.PlatformDefault;
+        return NavTransitions.PlatformDefault;
     }
 
     private XenoPage ResolvePage(Type type)

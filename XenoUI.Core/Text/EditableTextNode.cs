@@ -10,7 +10,7 @@ public readonly record struct TextEditorLayoutSnapshot(
     TextEditingValue Value, ITextParagraph Paragraph);
 
 /// <summary>Managed editor data attached to a transient UI entity.</summary>
-public sealed class EditableTextNode
+public sealed class EditableTextNode : IDisposable
 {
     private ITextParagraph? _paragraph;
     private readonly ITextParagraphEngine _paragraphEngine;
@@ -56,6 +56,7 @@ public sealed class EditableTextNode
         width = Math.Max(width, 1);
         if (_paragraph == null || _paragraphText != value.Text || _paragraphWidth != width)
         {
+            if (_paragraph is IDisposable disposable) disposable.Dispose();
             _paragraph = _paragraphEngine.Layout(value.Text.Length == 0 ? Placeholder : value.Text,
                 FontSize, width, value.Text.Length == 0 ? 0xFF9CA3AF : TextColor,
                 Multiline, ObscureText && value.Text.Length > 0);
@@ -77,5 +78,11 @@ public sealed class EditableTextNode
                 value.Selection.Extent,
                 width, height);
         return new TextEditorLayoutSnapshot(value, paragraph);
+    }
+
+    public void Dispose()
+    {
+        if (_paragraph is IDisposable disposable) disposable.Dispose();
+        _paragraph = null;
     }
 }

@@ -49,6 +49,7 @@ public class RenderSystem : IDisposable
     /// Zero per-frame allocation — fonts cached forever until ClearCache().
     /// </summary>
     private readonly Dictionary<long, SKFont> _fontCache = new();
+    private readonly Dictionary<TextBlobKey, SKTextBlob> _textBlobCache = new();
 
     /// <summary>
     /// Shadow paint + filter cache — keyed by packed shadow config.
@@ -261,21 +262,21 @@ public class RenderSystem : IDisposable
                 if (contentRight < contentLeft) contentRight = contentLeft;
                 if (contentBottom < contentTop) contentBottom = contentTop;
 
+                var blob = GetOrCreateTextBlob(text, physicalFontSize,
+                    textComp.TypefaceId, font);
+                var blobBounds = blob.Bounds;
                 float textX;
-                SKTextAlign skAlignment;
                 switch (textComp.Alignment)
                 {
                     case TextAlignment.Center:
-                        textX = (contentLeft + contentRight) / 2f;
-                        skAlignment = SKTextAlign.Center;
+                        textX = (contentLeft + contentRight -
+                            blobBounds.Left - blobBounds.Right) / 2f;
                         break;
                     case TextAlignment.End:
-                        textX = contentRight;
-                        skAlignment = SKTextAlign.Right;
+                        textX = contentRight - blobBounds.Right;
                         break;
                     default:
-                        textX = contentLeft;
-                        skAlignment = SKTextAlign.Left;
+                        textX = contentLeft - blobBounds.Left;
                         break;
                 }
 
@@ -284,7 +285,7 @@ public class RenderSystem : IDisposable
                 float textY = (contentTop + contentBottom) / 2f
                     - (metrics.Ascent + metrics.Descent) / 2f;
 
-                canvas.DrawText(text, textX, textY, skAlignment, font, textPaint);
+                canvas.DrawText(blob, textX, textY, textPaint);
             }
 
             if (cacheMemory.TextEditors.TryGetValue(entityId, out var editor))
@@ -565,6 +566,23 @@ public class RenderSystem : IDisposable
         return font;
     }
 
+    private SKTextBlob GetOrCreateTextBlob(string text, float size,
+        int typefaceId, SKFont font)
+    {
+        float roundedSize = MathF.Round(size * 2f) / 2f;
+        var key = new TextBlobKey(text, typefaceId,
+            BitConverter.SingleToInt32Bits(roundedSize));
+        if (!_textBlobCache.TryGetValue(key, out var blob))
+        {
+            blob = SKTextBlob.Create(text, font) ??
+                throw new InvalidOperationException("Skia could not shape the text blob.");
+            _textBlobCache.Add(key, blob);
+        }
+        return blob;
+    }
+
+    private readonly record struct TextBlobKey(string Text, int TypefaceId, int SizeBits);
+
     /// <summary>
     /// Retrieves a cached SKPaint instance for the given color, creating it if it doesn't exist.
     /// </summary>
@@ -629,6 +647,10 @@ public class RenderSystem : IDisposable
             font.Dispose();
         }
         _fontCache.Clear();
+
+        foreach (var blob in _textBlobCache.Values)
+            blob.Dispose();
+        _textBlobCache.Clear();
 
         foreach (var paint in _shadowPaintCache.Values)
         {

@@ -8,11 +8,19 @@ namespace XenoUI.Core.Text;
 /// Shaped paragraph shared by rendering, caret geometry and hit testing.
 /// Public offsets remain UTF-16; RichTextKit uses Unicode code-point offsets.
 /// </summary>
-public sealed class TextParagraph : ITextParagraph
+public sealed class TextParagraph : ITextParagraph, IDisposable
 {
     private readonly TextBlock _block = new();
     private readonly string _text;
     private readonly float _fontSize;
+    private readonly TextPaintOptions _paintOptions = new()
+    {
+        SelectionColor = new SKColor(0x663B82F6)
+    };
+    private SKPicture? _paintPicture;
+    private TextSelection _paintedSelection;
+    private bool _hasPaintedSelection;
+    private bool _disposed;
 
     public TextParagraph(string text, float fontSize, float maxWidth, uint textColor,
         bool multiline = true, bool obscureText = false)
@@ -153,14 +161,37 @@ public sealed class TextParagraph : ITextParagraph
 
     public void Paint(SKCanvas canvas, float x, float y, TextSelection selection)
     {
-        var options = new TextPaintOptions
-        {
-            SelectionColor = new SKColor(0x663B82F6)
-        };
-        if (!selection.IsCollapsed)
-            options.Selection = new RichTextRange(ToCodePoint(selection.Start),
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        if (!_hasPaintedSelection || selection != _paintedSelection)
+            RecordPaint(selection);
+        int save = canvas.Save();
+        canvas.Translate(x, y);
+        canvas.DrawPicture(_paintPicture!);
+        canvas.RestoreToCount(save);
+    }
+
+    private void RecordPaint(TextSelection selection)
+    {
+        _paintOptions.Selection = selection.IsCollapsed
+            ? null
+            : new RichTextRange(ToCodePoint(selection.Start),
                 ToCodePoint(selection.End));
-        _block.Paint(canvas, new SKPoint(x, y), options);
+        _paintPicture?.Dispose();
+        using var recorder = new SKPictureRecorder();
+        var recording = recorder.BeginRecording(new SKRect(0, 0,
+            Math.Max(1, Width), Math.Max(1, Height)));
+        _block.Paint(recording, SKPoint.Empty, _paintOptions);
+        _paintPicture = recorder.EndRecording();
+        _paintedSelection = selection;
+        _hasPaintedSelection = true;
+    }
+
+    public void Dispose()
+    {
+        if (_disposed) return;
+        _paintPicture?.Dispose();
+        _paintPicture = null;
+        _disposed = true;
     }
 
     private int ToCodePoint(int utf16Offset)

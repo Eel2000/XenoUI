@@ -96,7 +96,7 @@ public class InputSystem
         {
             if (!engine.IsEntityInteractive(i)) continue;
             if (cache.TextEditors.TryGetValue(i, out var editor) && editor.IsFocused &&
-                HitTestEntity(logicalX, logicalY, i, cache))
+                HitTestEntity(logicalX, logicalY, i, cache, engine))
             {
                 _selectionEntityId = i;
                 break;
@@ -120,21 +120,24 @@ public class InputSystem
         }
 
         // 2. Also check for clickable entities (tap will fire on up if no scroll drag)
-        for (int i = cache.EntityCount - 1; i >= 0; i--)
+        for (int priority = 2; priority >= 1; priority--)
         {
-            if (!engine.IsEntityInteractive(i)) continue;
-            ref var state = ref cache.EntityStates.Get(i);
-            if (!state.IsAlive) continue;
-
-            ref var interaction = ref cache.Interactions.Get(i);
-            if (interaction.TapCallbackId < 0) continue;
-
-            if (HitTestEntity(logicalX, logicalY, i, cache))
+            for (int i = cache.EntityCount - 1; i >= 0; i--)
             {
-                _pressedEntityId = i;
-                interaction.State = InteractionState.Pressed;
-                engine.MarkDirty(i, LayoutDirtyFlags.Visual);
-                return;
+                if (engine.GetInputPriority(i) != priority) continue;
+                ref var state = ref cache.EntityStates.Get(i);
+                if (!state.IsAlive) continue;
+
+                ref var interaction = ref cache.Interactions.Get(i);
+                if (interaction.TapCallbackId < 0) continue;
+
+                if (HitTestEntity(logicalX, logicalY, i, cache, engine))
+                {
+                    _pressedEntityId = i;
+                    interaction.State = InteractionState.Pressed;
+                    engine.MarkDirty(i, LayoutDirtyFlags.Visual);
+                    return;
+                }
             }
         }
     }
@@ -153,6 +156,7 @@ public class InputSystem
 
         if (_selectingText)
         {
+            engine.MapPointerForEntity(_selectionEntityId, ref logicalX, ref logicalY);
             engine.UpdateTextSelection(_selectionEntityId,
                 _selectionAnchor, logicalX, logicalY);
             return;
@@ -160,7 +164,13 @@ public class InputSystem
 
         if (_textScrollingEntityId >= 0)
         {
-            engine.ScrollTextEditor(_textScrollingEntityId, logicalY - _lastPointerY);
+            float mappedX = logicalX;
+            float mappedY = logicalY;
+            float previousX = _lastPointerX;
+            float previousY = _lastPointerY;
+            engine.MapPointerForEntity(_textScrollingEntityId, ref mappedX, ref mappedY);
+            engine.MapPointerForEntity(_textScrollingEntityId, ref previousX, ref previousY);
+            engine.ScrollTextEditor(_textScrollingEntityId, mappedY - previousY);
             _lastPointerX = logicalX;
             _lastPointerY = logicalY;
             return;
@@ -181,8 +191,11 @@ public class InputSystem
             {
                 _dragStarted = true;
                 _selectingText = true;
+                float mappedDownX = _pointerDownX;
+                float mappedDownY = _pointerDownY;
+                engine.MapPointerForEntity(_selectionEntityId, ref mappedDownX, ref mappedDownY);
                 _selectionAnchor = engine.GetTextPositionAt(_selectionEntityId,
-                    _pointerDownX, _pointerDownY);
+                    mappedDownX, mappedDownY);
                 if (_scrollingEntityId >= 0 && cache.ScrollTable.Get(_scrollingEntityId) is { } s)
                 {
                     s.IsDragging = false;
@@ -262,7 +275,12 @@ public class InputSystem
             {
                 var s = cache.ScrollTable.Get(_scrollingEntityId);
                 if (s != null)
-                    s.LastPointerPos = s.IsHorizontal ? logicalX : logicalY;
+                {
+                    float mappedX = logicalX;
+                    float mappedY = logicalY;
+                    engine.MapPointerForEntity(_scrollingEntityId, ref mappedX, ref mappedY);
+                    s.LastPointerPos = s.IsHorizontal ? mappedX : mappedY;
+                }
             }
         }
 
@@ -272,7 +290,10 @@ public class InputSystem
             var scrollState = cache.ScrollTable.Get(_scrollingEntityId);
             if (scrollState != null)
             {
-                float currentPos = scrollState.IsHorizontal ? logicalX : logicalY;
+                float mappedX = logicalX;
+                float mappedY = logicalY;
+                engine.MapPointerForEntity(_scrollingEntityId, ref mappedX, ref mappedY);
+                float currentPos = scrollState.IsHorizontal ? mappedX : mappedY;
                 float delta = currentPos - scrollState.LastPointerPos;
                 scrollState.LastPointerPos = currentPos;
 
@@ -372,8 +393,11 @@ public class InputSystem
         }
 
         if (_selectingText)
+        {
+            engine.MapPointerForEntity(_selectionEntityId, ref logicalX, ref logicalY);
             engine.UpdateTextSelection(_selectionEntityId,
                 _selectionAnchor, logicalX, logicalY);
+        }
         // End scrolling
         if (_scrollingEntityId >= 0)
         {
@@ -417,7 +441,7 @@ public class InputSystem
             if (!_dragStarted)
             {
                 // Fire callback if pointer is still inside bounds
-                if (HitTestEntity(logicalX, logicalY, _pressedEntityId, cache))
+                if (HitTestEntity(logicalX, logicalY, _pressedEntityId, cache, engine))
                 {
                     int tappedId = _pressedEntityId;
                     cache.TextEditors.TryGetValue(tappedId, out var tappedEditor);
@@ -438,6 +462,7 @@ public class InputSystem
                             Math.Abs(logicalY - _lastTapY) <= 24;
                         if (longPress || doubleTap)
                         {
+                            engine.MapPointerForEntity(tappedId, ref logicalX, ref logicalY);
                             engine.SelectTextWordAt(tappedId, logicalX, logicalY);
                             _lastTappedEditor = null;
                         }
@@ -520,7 +545,7 @@ public class InputSystem
             // the container's Row/Column/Lazy layout direction.
             if (cache.ScrollTable.Get(i) == null) continue;
 
-            if (HitTestEntity(logicalX, logicalY, i, cache))
+            if (HitTestEntity(logicalX, logicalY, i, cache, engine))
                 destination.Add(i);
         }
     }
@@ -556,8 +581,9 @@ public class InputSystem
 
 
     private static bool HitTestEntity(float x, float y, int entityId,
-        XenoUICacheMemory cache)
+        XenoUICacheMemory cache, XenoEngine engine)
     {
+        engine.MapPointerForEntity(entityId, ref x, ref y);
         GetPaintedBounds(entityId, cache,
             out float left, out float top, out float right, out float bottom);
 

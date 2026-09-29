@@ -12,7 +12,7 @@ public class App : XenoApp
         NavigationDestination.For<SettingsPage>("Settings", new IconDef("\uf013", FA)))
     {
         Mode = NavigationMode.Automatic,
-        Transition = NavTransitions.FadeThrough(260),
+        DestinationTransition = NavTransitions.FadeThrough(260),
         ReselectionBehavior = NavigationReselectionBehavior.PreserveStack,
         FloatingActionButton = context => context.ActivePage is HomePage
             ? NavigationFab.Standard(new IconDef("\uf067", FA), () => context.Select(1))
@@ -25,6 +25,9 @@ public class App : XenoApp
         Page<ContactsPage>();
         Page<SettingsPage>();
         Page<TextInputPage>();
+        _navigation.TransitionFromTo<HomePage, ContactsPage>(
+            NavTransitions.SlideHorizontal(280),
+            NavTransitions.SlideHorizontalBack(260));
         TransitionFromTo<HomePage, TextInputPage>(NavTransitions.SlideVertical());
         UseNavigationScaffold(_navigation);
     }

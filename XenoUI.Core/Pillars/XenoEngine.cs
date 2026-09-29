@@ -30,6 +30,9 @@ public class XenoEngine : IDisposable
     private readonly XenoSlab<SceneRecord> _sceneRecords = new(16);
     private readonly Dictionary<int, List<int>> _sceneEntities = new();
     private NavigationTransitionRuntime _navigationTransition;
+    private RetainedSceneHandle _scaffoldChrome = RetainedSceneHandle.None;
+    private bool _usesScaffoldHost;
+    private float _scaffoldContentInset;
     private TextEditController? _activeTextController;
     private bool _revealFocusedEditor;
     private Timer? _caretBlinkTimer;
@@ -128,6 +131,7 @@ public class XenoEngine : IDisposable
         public SceneVisualState OutgoingVisual;
         public SceneVisualState IncomingVisual;
         public Action? Completed;
+        public bool DestroyOutgoing;
     }
 
     /// <summary>
@@ -199,6 +203,130 @@ public class XenoEngine : IDisposable
         return nextRoot;
     }
 
+    /// <summary>Builds a mounted scene without publishing it as active.</summary>
+    internal RetainedSceneHandle MountRetainedScene(Func<int> build, bool interactive = false)
+    {
+        ArgumentNullException.ThrowIfNull(build);
+        lock (_syncRoot)
+        {
+            ObjectDisposedException.ThrowIf(_disposed, this);
+            int sceneId = NextSceneId();
+            int root = BuildSceneCore(build, sceneId);
+            SetSceneInteractive(sceneId, interactive);
+            return new RetainedSceneHandle(sceneId, GetEntityHandle(root));
+        }
+    }
+
+    internal void DestroyRetainedScene(RetainedSceneHandle scene)
+    {
+        if (!scene.IsValid) return;
+        lock (_syncRoot)
+        {
+            if (_navigationTransition.IsActive &&
+                (_navigationTransition.OutgoingSceneId == scene.SceneId ||
+                 _navigationTransition.IncomingSceneId == scene.SceneId))
+                CancelNavigationTransitionCore();
+            DestroySceneCore(scene.SceneId);
+        }
+    }
+
+    /// <summary>Attaches the stable chrome rendered above retained destinations.</summary>
+    internal void AttachScaffoldChrome(RetainedSceneHandle chrome, float contentInset)
+    {
+        if (!chrome.IsValid) throw new ArgumentException("A valid chrome scene is required.", nameof(chrome));
+        lock (_syncRoot)
+        {
+            _usesScaffoldHost = true;
+            _scaffoldChrome = chrome;
+            _scaffoldContentInset = Math.Max(0, contentInset);
+            SetSceneInteractive(chrome.SceneId, true);
+        }
+    }
+
+    /// <summary>Replaces only the scaffold chrome; destination scenes stay mounted.</summary>
+    internal RetainedSceneHandle ReplaceScaffoldChrome(Func<int> build, float contentInset)
+    {
+        ArgumentNullException.ThrowIfNull(build);
+        lock (_syncRoot)
+        {
+            ObjectDisposedException.ThrowIf(_disposed, this);
+            RetainedSceneHandle previous = _scaffoldChrome;
+            bool contentViewportChanged = Math.Abs(_scaffoldContentInset - contentInset) > 0.01f;
+            int sceneId = NextSceneId();
+            int root = BuildSceneCore(build, sceneId);
+            var next = new RetainedSceneHandle(sceneId, GetEntityHandle(root));
+            _usesScaffoldHost = true;
+            _scaffoldChrome = next;
+            _scaffoldContentInset = Math.Max(0, contentInset);
+            SetSceneInteractive(sceneId, true);
+            if (contentViewportChanged) MarkMountedScenesForLayout();
+            if (previous.IsValid) DestroySceneCore(previous.SceneId);
+            return next;
+        }
+    }
+
+    /// <summary>
+    /// Publishes a previously mounted destination. The outgoing destination is
+    /// retained after the transition and can later be reactivated verbatim.
+    /// </summary>
+    internal int ActivateRetainedScene(RetainedSceneHandle outgoing,
+        RetainedSceneHandle incoming, NavTransition transition, Action completed,
+        bool destroyOutgoing = false)
+    {
+        if (!incoming.IsValid || !IsAlive(incoming.Root))
+            throw new InvalidOperationException("The incoming retained scene is no longer alive.");
+        ArgumentNullException.ThrowIfNull(transition);
+        ArgumentNullException.ThrowIfNull(completed);
+        Action? immediate = null;
+        lock (_syncRoot)
+        {
+            ObjectDisposedException.ThrowIf(_disposed, this);
+            CancelNavigationTransitionCore();
+            InputSystem.OnPointerCancel(XenoUICacheMemory, this);
+            BlurTextEditor();
+
+            _rootEntityId = incoming.Root.Id;
+            _activeSceneId = incoming.SceneId;
+            if (outgoing.IsValid) SetSceneInteractive(outgoing.SceneId, false);
+            SetSceneInteractive(incoming.SceneId, true);
+            if (_scaffoldChrome.IsValid) SetSceneInteractive(_scaffoldChrome.SceneId, true);
+
+            if (!outgoing.IsValid || transition.Duration == TimeSpan.Zero)
+            {
+                if (destroyOutgoing && outgoing.IsValid)
+                    DestroySceneCore(outgoing.SceneId);
+                immediate = completed;
+            }
+            else
+            {
+                _navigationTransition = new NavigationTransitionRuntime
+                {
+                    IsActive = true,
+                    OutgoingRoot = outgoing.Root.Id,
+                    OutgoingSceneId = outgoing.SceneId,
+                    IncomingRoot = incoming.Root.Id,
+                    IncomingSceneId = incoming.SceneId,
+                    StartedAt = Stopwatch.GetTimestamp(),
+                    DurationTicks = Math.Max(1, (long)(transition.Duration.TotalSeconds * Stopwatch.Frequency)),
+                    Spec = transition,
+                    OutgoingVisual = SceneVisualState.Identity,
+                    IncomingVisual = SceneVisualState.Identity,
+                    Completed = completed,
+                    DestroyOutgoing = destroyOutgoing
+                };
+                NeedsAnimationFrame = true;
+            }
+        }
+        immediate?.Invoke();
+        return incoming.Root.Id;
+    }
+
+    internal RetainedSceneHandle ActiveSceneHandle => _activeSceneId > 0 && _rootEntityId >= 0
+        ? new RetainedSceneHandle(_activeSceneId, GetEntityHandle(_rootEntityId))
+        : RetainedSceneHandle.None;
+    internal EntityHandle ScaffoldChromeRoot => _scaffoldChrome.Root;
+    internal NavTransition? ActiveNavigationTransition => _navigationTransition.Spec;
+
     /// <summary>Publishes an incoming scene while retaining the outgoing scene for animation.</summary>
     internal int TransitionTo(Func<int> build, NavTransition transition, Action completed)
     {
@@ -243,7 +371,8 @@ public class XenoEngine : IDisposable
                     Spec = transition,
                     OutgoingVisual = SceneVisualState.Identity,
                     IncomingVisual = SceneVisualState.Identity,
-                    Completed = completed
+                    Completed = completed,
+                    DestroyOutgoing = true
                 };
                 NeedsAnimationFrame = true;
             }
@@ -381,7 +510,25 @@ public class XenoEngine : IDisposable
     {
         if ((uint)id >= (uint)XenoUICacheMemory.EntityCount) return false;
         ref var state = ref XenoUICacheMemory.EntityStates.Get(id);
-        return state.IsAlive && state.SceneId == _activeSceneId;
+        if (!state.IsAlive) return false;
+        // Low-level hosts created through Compose.Mount intentionally have no
+        // scene owner and remain interactive for backwards compatibility.
+        if (state.SceneId == 0) return true;
+        for (int i = _sceneRecords.Count - 1; i >= 0; i--)
+        {
+            ref var record = ref _sceneRecords.Get(i);
+            if (record.IsAlive && record.SceneId == state.SceneId)
+                return record.IsInteractive;
+        }
+        return false;
+    }
+
+    internal int GetInputPriority(int id)
+    {
+        if (!IsEntityInteractive(id)) return 0;
+        int sceneId = XenoUICacheMemory.EntityStates.Get(id).SceneId;
+        if (_scaffoldChrome.IsValid && sceneId == _scaffoldChrome.SceneId) return 2;
+        return 1;
     }
 
     /// <summary>
@@ -568,12 +715,16 @@ public class XenoEngine : IDisposable
         if (interaction.TapCallbackId >= 0)
             XenoUICacheMemory.Callbacks.Remove(interaction.TapCallbackId);
 
-        if (XenoUICacheMemory.TextEditors.Remove(id, out var editor) &&
-            ReferenceEquals(editor.Controller, _activeTextController))
+        if (XenoUICacheMemory.TextEditors.Remove(id, out var editor))
         {
-            _activeTextController = null;
-            StopCaretBlinkCore();
-            TextInputDismissed?.Invoke();
+            bool wasActive = ReferenceEquals(editor.Controller, _activeTextController);
+            editor.Dispose();
+            if (wasActive)
+            {
+                _activeTextController = null;
+                StopCaretBlinkCore();
+                TextInputDismissed?.Invoke();
+            }
         }
 
         XenoUICacheMemory.ScrollTable.Remove(id);
@@ -645,11 +796,10 @@ public class XenoEngine : IDisposable
     {
         if (!_navigationTransition.IsActive) return null;
         int outgoingScene = _navigationTransition.OutgoingSceneId;
+        bool destroyOutgoing = _navigationTransition.DestroyOutgoing;
         Action? completed = _navigationTransition.Completed;
         _navigationTransition = default;
-        _sceneEntities.Clear();
-        _sceneRecords.Clear();
-        DestroySceneCore(outgoingScene);
+        if (destroyOutgoing) DestroySceneCore(outgoingScene);
         return completed;
     }
 
@@ -657,8 +807,20 @@ public class XenoEngine : IDisposable
     {
         if (!_navigationTransition.IsActive) return;
         int outgoingScene = _navigationTransition.OutgoingSceneId;
+        bool destroyOutgoing = _navigationTransition.DestroyOutgoing;
         _navigationTransition = default;
-        DestroySceneCore(outgoingScene);
+        if (destroyOutgoing) DestroySceneCore(outgoingScene);
+    }
+
+    private void MarkMountedScenesForLayout()
+    {
+        for (int i = 0; i < _sceneRecords.Count; i++)
+        {
+            ref var record = ref _sceneRecords.Get(i);
+            if (!record.IsAlive || record.RootEntityId < 0) continue;
+            MarkDirty(record.RootEntityId, LayoutDirtyFlags.Measure | LayoutDirtyFlags.Arrange);
+            record.LastViewportWidth = -1;
+        }
     }
 
     // ─── Input Handling ────────────────────────────────────────────
@@ -1021,7 +1183,6 @@ public class XenoEngine : IDisposable
     {
         lock (_syncRoot)
         {
-            MapPointerToActiveScene(ref logicalX, ref logicalY);
             InputSystem.OnPointerDown(logicalX, logicalY, XenoUICacheMemory, this);
         }
     }
@@ -1035,7 +1196,6 @@ public class XenoEngine : IDisposable
     {
         lock (_syncRoot)
         {
-            MapPointerToActiveScene(ref logicalX, ref logicalY);
             InputSystem.OnPointerUp(logicalX, logicalY, XenoUICacheMemory, this);
         }
     }
@@ -1048,7 +1208,6 @@ public class XenoEngine : IDisposable
     {
         lock (_syncRoot)
         {
-            MapPointerToActiveScene(ref logicalX, ref logicalY);
             InputSystem.OnPointerMove(logicalX, logicalY, XenoUICacheMemory, this);
         }
     }
@@ -1063,9 +1222,12 @@ public class XenoEngine : IDisposable
             InputSystem.OnPointerCancel(XenoUICacheMemory, this);
     }
 
-    private void MapPointerToActiveScene(ref float x, ref float y)
+    internal void MapPointerForEntity(int entityId, ref float x, ref float y)
     {
         if (!_navigationTransition.IsActive) return;
+        if ((uint)entityId >= (uint)XenoUICacheMemory.EntityCount) return;
+        if (XenoUICacheMemory.EntityStates.Get(entityId).SceneId !=
+            _navigationTransition.IncomingSceneId) return;
         ref readonly var visual = ref _navigationTransition.IncomingVisual;
         float pivotX = visual.PivotX * _lastLogicalWidth;
         float pivotY = visual.PivotY * _lastLogicalHeight;
@@ -1136,8 +1298,10 @@ public class XenoEngine : IDisposable
                 float logicalHeight = Math.Max(1, height / safeDensity - _viewportBottomInset);
                 bool viewportChanged = Math.Abs(logicalWidth - _lastLogicalWidth) > 0.01f ||
                     Math.Abs(logicalHeight - _lastLogicalHeight) > 0.01f;
+                float contentX = _usesScaffoldHost ? _scaffoldContentInset : 0;
+                float contentWidth = Math.Max(1, logicalWidth - contentX);
                 EnsureRootLayout(_navigationTransition.OutgoingRoot,
-                    logicalWidth, logicalHeight, viewportChanged);
+                    contentX, contentWidth, logicalHeight, viewportChanged);
                 RenderSystem.RenderScene(canvas, XenoUICacheMemory,
                     _navigationTransition.OutgoingRoot, ScreenDensity,
                     logicalWidth, logicalHeight, _navigationTransition.OutgoingVisual,
@@ -1153,6 +1317,7 @@ public class XenoEngine : IDisposable
                 var identity = SceneVisualState.Identity;
                 RefreshCore(canvas, width, height, _rootEntityId, identity);
             }
+            RenderScaffoldChrome(canvas, width, height);
         }
         completed?.Invoke();
     }
@@ -1189,7 +1354,9 @@ public class XenoEngine : IDisposable
                 _revealFocusedEditor = true;
         }
 
-        EnsureRootLayout(rootPageEntityId, logicalWidth, logicalHeight, force: false);
+        float contentX = _usesScaffoldHost ? _scaffoldContentInset : 0;
+        float contentWidth = Math.Max(1, logicalWidth - contentX);
+        EnsureRootLayout(rootPageEntityId, contentX, contentWidth, logicalHeight, force: false);
 
         // ── Inertial scroll decay + overscroll bounce ─────────────
         NeedsAnimationFrame = false;
@@ -1203,9 +1370,9 @@ public class XenoEngine : IDisposable
             int lazyPasses = 0;
             while (RewindowLazyLists() && lazyPasses++ < 4)
             {
-                LayoutSystem.Measure(rootPageEntityId, logicalWidth, logicalHeight, XenoUICacheMemory);
-                LayoutSystem.ArrangeEntity(rootPageEntityId, 0f, 0f,
-                    logicalWidth, logicalHeight, XenoUICacheMemory);
+                LayoutSystem.Measure(rootPageEntityId, contentWidth, logicalHeight, XenoUICacheMemory);
+                LayoutSystem.ArrangeEntity(rootPageEntityId, contentX, 0f,
+                    contentWidth, logicalHeight, XenoUICacheMemory);
                 ClearDirtyFlags(rootPageEntityId);
             }
         }
@@ -1221,18 +1388,58 @@ public class XenoEngine : IDisposable
             logicalWidth, logicalHeight, visual, ShowDebugBounds, _caretVisible);
     }
 
-    private void EnsureRootLayout(int rootEntityId, float logicalWidth,
+    private void EnsureRootLayout(int rootEntityId, float originX, float logicalWidth,
         float logicalHeight, bool force)
     {
+        int sceneIndex = FindSceneRecordIndexByRoot(rootEntityId);
+        bool viewportChanged = false;
+        if (sceneIndex >= 0)
+        {
+            ref var mounted = ref _sceneRecords.Get(sceneIndex);
+            viewportChanged = Math.Abs(mounted.LastViewportX - originX) > 0.01f ||
+                Math.Abs(mounted.LastViewportWidth - logicalWidth) > 0.01f ||
+                Math.Abs(mounted.LastViewportHeight - logicalHeight) > 0.01f;
+        }
         ref var rootState = ref XenoUICacheMemory.EntityStates.Get(rootEntityId);
-        if (force)
+        if (force || viewportChanged)
             rootState.Dirty |= LayoutDirtyFlags.Measure | LayoutDirtyFlags.Arrange;
         if ((rootState.Dirty & (LayoutDirtyFlags.Measure | LayoutDirtyFlags.Children)) != 0)
             LayoutSystem.Measure(rootEntityId, logicalWidth, logicalHeight, XenoUICacheMemory);
         if ((rootState.Dirty & (LayoutDirtyFlags.Arrange | LayoutDirtyFlags.Children)) != 0)
-            LayoutSystem.ArrangeEntity(rootEntityId, 0, 0,
+            LayoutSystem.ArrangeEntity(rootEntityId, originX, 0,
                 logicalWidth, logicalHeight, XenoUICacheMemory);
         ClearDirtyFlags(rootEntityId);
+        if (sceneIndex >= 0)
+        {
+            ref var mounted = ref _sceneRecords.Get(sceneIndex);
+            mounted.LastViewportX = originX;
+            mounted.LastViewportWidth = logicalWidth;
+            mounted.LastViewportHeight = logicalHeight;
+        }
+    }
+
+    private void RenderScaffoldChrome(SKCanvas canvas, float width, float height)
+    {
+        if (!_usesScaffoldHost || !_scaffoldChrome.IsValid ||
+            !IsAlive(_scaffoldChrome.Root)) return;
+        float safeDensity = ScreenDensity <= 0f ? 1f : ScreenDensity;
+        float logicalWidth = width / safeDensity;
+        float logicalHeight = Math.Max(1, height / safeDensity - _viewportBottomInset);
+        EnsureRootLayout(_scaffoldChrome.Root.Id, 0, logicalWidth, logicalHeight, force: false);
+        var identity = SceneVisualState.Identity;
+        RenderSystem.RenderScene(canvas, XenoUICacheMemory, _scaffoldChrome.Root.Id,
+            ScreenDensity, logicalWidth, logicalHeight, identity,
+            ShowDebugBounds, showTextCaret: false);
+    }
+
+    private int FindSceneRecordIndexByRoot(int rootEntityId)
+    {
+        for (int i = _sceneRecords.Count - 1; i >= 0; i--)
+        {
+            ref var record = ref _sceneRecords.Get(i);
+            if (record.IsAlive && record.RootEntityId == rootEntityId) return i;
+        }
+        return -1;
     }
 
     internal bool IsCaretVisible => _caretVisible;
@@ -1411,11 +1618,16 @@ public class XenoEngine : IDisposable
         _navigationTransition = default;
         ReleaseSubscriptions();
         XenoUICacheMemory.Reset();
+        _sceneEntities.Clear();
+        _sceneRecords.Clear();
         _rootEntityId = -1;
         _activeSceneId = 0;
         _buildingSceneId = 0;
         _lastLogicalWidth = 0;
         _lastLogicalHeight = 0;
+        _usesScaffoldHost = false;
+        _scaffoldChrome = RetainedSceneHandle.None;
+        _scaffoldContentInset = 0;
         NeedsAnimationFrame = false;
     }
 
