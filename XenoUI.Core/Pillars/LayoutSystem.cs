@@ -34,8 +34,14 @@ public class LayoutSystem
         if (!entityState.IsAlive) return;
 
         // Skip clean subtrees — cached DesiredWidth/Height still valid
-        if ((entityState.Dirty & (LayoutDirtyFlags.Measure | LayoutDirtyFlags.Children)) == 0)
+        ref var measurement = ref cacheMemory.LayoutCache.Get(id);
+        if (measurement.HasMeasureCache && measurement.LastMeasureMaxWidth == maxWidth &&
+            measurement.LastMeasureMaxHeight == maxHeight &&
+            (entityState.Dirty & (LayoutDirtyFlags.Measure | LayoutDirtyFlags.Children)) == 0)
             return;
+        measurement.HasMeasureCache = true;
+        measurement.LastMeasureMaxWidth = maxWidth;
+        measurement.LastMeasureMaxHeight = maxHeight;
 
         ref var style = ref cacheMemory.Styles.Get(id);
 
@@ -106,45 +112,6 @@ public class LayoutSystem
 
                 ref var childCache = ref cacheMemory.LayoutCache.Get(childId);
 
-                // Apply cross-axis stretch after measure: if parent says Stretch and child
-                // has no explicit cross size, expand the child's desired cross size.
-                // For ZStack, stretch applies on both axes since there is no main/cross distinction.
-                CrossAxisAlignment childCrossAlign = childStyle.AlignSelf != CrossAxisAlignment.Start
-                    ? childStyle.AlignSelf
-                    : style.CrossAxisAlignment;
-
-                if (childCrossAlign == CrossAxisAlignment.Stretch)
-                {
-                    if (isZStack)
-                    {
-                        // ZStack: stretch both axes
-                        if (childStyle.Width <= 0)
-                        {
-                            float availW = innerW - childStyle.MarginLeft - childStyle.MarginRight;
-                            if (availW > childCache.DesiredWidth)
-                                childCache.DesiredWidth = availW;
-                        }
-                        if (childStyle.Height <= 0)
-                        {
-                            float availH = innerH - childStyle.MarginTop - childStyle.MarginBottom;
-                            if (availH > childCache.DesiredHeight)
-                                childCache.DesiredHeight = availH;
-                        }
-                    }
-                    else if (isHorizontal && childStyle.Height <= 0)
-                    {
-                        float availCross = innerH - childStyle.MarginTop - childStyle.MarginBottom;
-                        if (availCross > childCache.DesiredHeight)
-                            childCache.DesiredHeight = availCross;
-                    }
-                    else if (!isHorizontal && childStyle.Width <= 0)
-                    {
-                        float availCross = innerW - childStyle.MarginLeft - childStyle.MarginRight;
-                        if (availCross > childCache.DesiredWidth)
-                            childCache.DesiredWidth = availCross;
-                    }
-                }
-
                 float childOuterWidth = childCache.DesiredWidth + childStyle.MarginLeft + childStyle.MarginRight;
                 float childOuterHeight = childCache.DesiredHeight + childStyle.MarginTop + childStyle.MarginBottom;
 
@@ -209,11 +176,15 @@ public class LayoutSystem
         if (!entityState.IsAlive) return;
 
         // Skip clean subtrees — position unchanged
-        if ((entityState.Dirty & (LayoutDirtyFlags.Arrange | LayoutDirtyFlags.Children)) == 0)
+        ref var arrangement = ref cacheMemory.LayoutCache.Get(id);
+        ref var transform = ref cacheMemory.Transforms.Get(id);
+        if (arrangement.HasArrangeCache && transform.X == x && transform.Y == y &&
+            transform.Width == w && transform.Height == h &&
+            (entityState.Dirty & (LayoutDirtyFlags.Arrange | LayoutDirtyFlags.Children)) == 0)
             return;
+        arrangement.HasArrangeCache = true;
 
         // Write calculated boundaries straight to the destination Transform slab row
-        ref var transform = ref cacheMemory.Transforms.Get(id);
         transform.X = x;
         transform.Y = y;
         transform.Width = w;

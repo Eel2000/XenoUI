@@ -15,6 +15,8 @@ namespace XenoUI.Android.Xeno
         private readonly XenoApp _app;
         private readonly TextInputCoordinator _textInput;
         private readonly WindowMetricsCapability _windowMetrics;
+        private NativeTextInputGeometry? _lastTextGeometry;
+        private int _activePointerId = -1;
 
         /// <summary>
         /// Raised when navigation changes whether XenoUI can consume a native
@@ -67,11 +69,23 @@ namespace XenoUI.Android.Xeno
         {
             if (e == null) return base.OnTouchEvent(e);
 
-            float density = _engine.ScreenDensity;
-            float logicalX = e.GetX() / density;
-            float logicalY = e.GetY() / density;
+            if (e.ActionMasked == MotionEventActions.Down)
+                _activePointerId = e.GetPointerId(e.ActionIndex);
+            int pointerIndex = e.FindPointerIndex(_activePointerId);
+            if (e.ActionMasked == MotionEventActions.PointerUp &&
+                e.GetPointerId(e.ActionIndex) == _activePointerId)
+            {
+                _engine.HandlePointerCancel();
+                _activePointerId = -1;
+                Invalidate();
+                return true;
+            }
+            if (pointerIndex < 0 && e.ActionMasked != MotionEventActions.Cancel) return true;
+            float density = _engine.ScreenDensity > 0 ? _engine.ScreenDensity : 1f;
+            float logicalX = pointerIndex >= 0 ? e.GetX(pointerIndex) / density : 0;
+            float logicalY = pointerIndex >= 0 ? e.GetY(pointerIndex) / density : 0;
 
-            switch (e.Action)
+            switch (e.ActionMasked)
             {
                 case MotionEventActions.Down:
                     _engine.HandlePointerDown(logicalX, logicalY);
@@ -83,10 +97,12 @@ namespace XenoUI.Android.Xeno
                     break;
                 case MotionEventActions.Up:
                     _engine.HandlePointerUp(logicalX, logicalY);
+                    _activePointerId = -1;
                     Invalidate();
                     break;
                 case MotionEventActions.Cancel:
                     _engine.HandlePointerCancel();
+                    _activePointerId = -1;
                     Invalidate();
                     break;
             }
@@ -165,8 +181,13 @@ namespace XenoUI.Android.Xeno
 
             _engine.Refresh(canvas, e.Info.Width, e.Info.Height);
 
-            if (_engine.GetActiveTextInputGeometry() is { } geometry)
-                Post(() => _textInput.UpdateGeometry(geometry));
+            var currentGeometry = _engine.GetActiveTextInputGeometry();
+            if (currentGeometry != _lastTextGeometry)
+            {
+                _lastTextGeometry = currentGeometry;
+                if (currentGeometry is { } geometry)
+                    Post(() => _textInput.UpdateGeometry(geometry));
+            }
 
             // Keep rendering if momentum scroll or bounce animation is active
             if (_engine.NeedsAnimationFrame)

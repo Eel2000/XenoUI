@@ -18,6 +18,8 @@ public class XenoView : UIViewController
     private WindowMetricsCapability _windowMetrics = null!;
     private NSObject? _keyboardFrameObserver;
     private CGRect _keyboardFrameOnScreen;
+    private NativeTextInputGeometry? _lastTextGeometry;
+    private UITouch? _activeTouch;
 
     public override void LoadView()
     {
@@ -144,8 +146,9 @@ public class XenoView : UIViewController
     public override void TouchesBegan(NSSet touches, UIEvent? evt)
     {
         base.TouchesBegan(touches, evt);
-        if (touches.AnyObject is UITouch touch)
+        if (_activeTouch == null && touches.AnyObject is UITouch touch)
         {
+            _activeTouch = touch;
             var point = touch.LocationInView(_skglView);
             _engine.HandlePointerDown((float)point.X, (float)point.Y);
             _skglView.SetNeedsDisplay();
@@ -155,8 +158,9 @@ public class XenoView : UIViewController
     public override void TouchesEnded(NSSet touches, UIEvent? evt)
     {
         base.TouchesEnded(touches, evt);
-        if (touches.AnyObject is UITouch touch)
+        if (_activeTouch is { } touch && touches.Contains(touch))
         {
+            _activeTouch = null;
             var point = touch.LocationInView(_skglView);
             _engine.HandlePointerUp((float)point.X, (float)point.Y);
             _skglView.SetNeedsDisplay();
@@ -166,7 +170,7 @@ public class XenoView : UIViewController
     public override void TouchesMoved(NSSet touches, UIEvent? evt)
     {
         base.TouchesMoved(touches, evt);
-        if (touches.AnyObject is UITouch touch)
+        if (_activeTouch is { } touch && touches.Contains(touch))
         {
             var point = touch.LocationInView(_skglView);
             _engine.HandlePointerMove((float)point.X, (float)point.Y);
@@ -177,10 +181,21 @@ public class XenoView : UIViewController
     public override void TouchesCancelled(NSSet touches, UIEvent? evt)
     {
         base.TouchesCancelled(touches, evt);
+        if (_activeTouch == null || !touches.Contains(_activeTouch)) return;
+        _activeTouch = null;
         _engine.HandlePointerCancel();
         _skglView.SetNeedsDisplay();
     }
     
+    private void UpdateTextGeometry()
+    {
+        var current = _engine.GetActiveTextInputGeometry();
+        if (current == _lastTextGeometry) return;
+        _lastTextGeometry = current;
+        if (current is { } geometry)
+            BeginInvokeOnMainThread(() => _textInput.UpdateGeometry(geometry));
+    }
+
     private void OnPaintSurface(object? sender, SKPaintSurfaceEventArgs e)
     {
         float physicalWidth = e.Info.Width;
@@ -191,8 +206,7 @@ public class XenoView : UIViewController
 
         _engine.Refresh(canvas, physicalWidth, physicalHeight);
 
-        if (_engine.GetActiveTextInputGeometry() is { } geometry)
-            BeginInvokeOnMainThread(() => _textInput.UpdateGeometry(geometry));
+        UpdateTextGeometry();
     }
 
     private void OnPaintSkglSurface(object? sender, SKPaintGLSurfaceEventArgs e)
@@ -205,8 +219,7 @@ public class XenoView : UIViewController
 
         _engine.Refresh(canvas, physicalWidth, physicalHeight);
 
-        if (_engine.GetActiveTextInputGeometry() is { } geometry)
-            BeginInvokeOnMainThread(() => _textInput.UpdateGeometry(geometry));
+        UpdateTextGeometry();
 
         // Keep rendering if momentum scroll or bounce animation is active
         if (_engine.NeedsAnimationFrame)

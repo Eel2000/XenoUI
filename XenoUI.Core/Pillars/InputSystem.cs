@@ -18,6 +18,16 @@ namespace XenoUI.Core.Pillars;
 /// </summary>
 public class InputSystem
 {
+    internal readonly record struct TapDispatch(Action? Callback, EntityHandle WordTarget,
+        float X, float Y);
+    private TapDispatch _pendingTap;
+
+    internal TapDispatch TakePendingTap()
+    {
+        var result = _pendingTap;
+        _pendingTap = default;
+        return result;
+    }
     public float LastTapX { get; private set; }
     public float LastTapY { get; private set; }
     private int _pressedEntityId = -1;
@@ -119,7 +129,7 @@ public class InputSystem
             }
         }
 
-        // 2. Also check for clickable entities (tap will fire on up if no scroll drag)
+        // Traverse roots by scene priority, then reverse painter order within each tree.
         for (int priority = 2; priority >= 1; priority--)
         {
             for (int i = cache.EntityCount - 1; i >= 0; i--)
@@ -128,14 +138,22 @@ public class InputSystem
                 ref var state = ref cache.EntityStates.Get(i);
                 if (!state.IsAlive) continue;
 
-                ref var interaction = ref cache.Interactions.Get(i);
-                if (interaction.TapCallbackId < 0 || !interaction.IsEnabled) continue;
-
-                if (HitTestEntity(logicalX, logicalY, i, cache, engine))
+                if (state.ParentId >= 0) continue;
+                int target = FindClickable(i, logicalX, logicalY, cache, engine);
+                if (target >= 0)
                 {
-                    _pressedEntityId = i;
+                    _pressedEntityId = target;
+                    ref var interaction = ref cache.Interactions.Get(target);
                     interaction.State = InteractionState.Pressed;
-                    engine.MarkDirty(i, LayoutDirtyFlags.Visual);
+                    engine.MarkDirty(target, LayoutDirtyFlags.Visual);
+                    if (priority == 2)
+                    {
+                        if (_scrollingEntityId >= 0)
+                            cache.ScrollTable.Get(_scrollingEntityId)!.IsDragging = false;
+                        _scrollCandidates.Clear();
+                        _scrollingEntityId = -1;
+                        _selectionEntityId = -1;
+                    }
                     return;
                 }
             }
@@ -411,10 +429,8 @@ public class InputSystem
                     // Compute fling velocity from tracker (smooth, averaged)
                     float flingVelocity = scrollState.ComputeFlingVelocity();
 
-                    // Scale up for more natural fling momentum
-                    // (each sample is 1 move event's delta — multiply for frames)
                     scrollState.Velocity = scrollState.IsScrollable
-                        ? flingVelocity * 1.8f
+                        ? flingVelocity
                         : 0;
 
                     // If overscrolled, cancel fling and start bounce-back
@@ -424,7 +440,7 @@ public class InputSystem
                     }
 
                     // Clamp very small velocities to zero (avoid micro-drift)
-                    if (MathF.Abs(scrollState.Velocity) < 0.5f)
+                    if (MathF.Abs(scrollState.Velocity) < 30f)
                         scrollState.Velocity = 0;
                 }
             }
@@ -448,7 +464,7 @@ public class InputSystem
                     LastTapX = logicalX;
                     LastTapY = logicalY;
                     var callback = cache.Callbacks.Get(interaction.TapCallbackId);
-                    callback?.Invoke();
+                    _pendingTap = new TapDispatch(callback, EntityHandle.None, logicalX, logicalY);
                     if (tappedEditor != null)
                     {
                         long now = Stopwatch.GetTimestamp();
@@ -462,8 +478,8 @@ public class InputSystem
                             Math.Abs(logicalY - _lastTapY) <= 24;
                         if (longPress || doubleTap)
                         {
-                            engine.MapPointerForEntity(tappedId, ref logicalX, ref logicalY);
-                            engine.SelectTextWordAt(tappedId, logicalX, logicalY);
+                            _pendingTap = new TapDispatch(callback,
+                                engine.GetEntityHandle(tappedId), logicalX, logicalY);
                             _lastTappedEditor = null;
                         }
                         else
@@ -584,30 +600,73 @@ public class InputSystem
         XenoUICacheMemory cache, XenoEngine engine)
     {
         engine.MapPointerForEntity(entityId, ref x, ref y);
-        GetPaintedBounds(entityId, cache,
-            out float left, out float top, out float right, out float bottom);
+        if (!MapPresentationPoint(entityId, cache, ref x, ref y)) return false;
+        ref var rect = ref cache.Transforms.Get(entityId);
+        return ContainsRounded(x, y, rect, cache.Visuals.Get(entityId).CornerRadius);
+    }
 
-        if (!HitTest(x, y, left, top, right, bottom))
-            return false;
-
-        // A descendant translated by scroll is still interactive only inside
-        // every scroll viewport that clips it during rendering.
-        int ancestorId = cache.EntityStates.Get(entityId).ParentId;
-        while (ancestorId >= 0)
+    private static bool MapPresentationPoint(int id, XenoUICacheMemory cache,
+        ref float x, ref float y)
+    {
+        int parent = cache.EntityStates.Get(id).ParentId;
+        if (parent >= 0)
         {
-            if (cache.ScrollTable.Get(ancestorId) != null)
+            if (!MapPresentationPoint(parent, cache, ref x, ref y)) return false;
+            ref var parentRect = ref cache.Transforms.Get(parent);
+            float radius = cache.Visuals.Get(parent).CornerRadius;
+            var scroll = cache.ScrollTable.Get(parent);
+            if ((radius > 0 || scroll != null) &&
+                !ContainsRounded(x, y, parentRect, radius)) return false;
+            if (scroll != null)
             {
-                GetPaintedBounds(ancestorId, cache,
-                    out float clipLeft, out float clipTop,
-                    out float clipRight, out float clipBottom);
-                if (!HitTest(x, y, clipLeft, clipTop, clipRight, clipBottom))
-                    return false;
+                float pivot = scroll.IsHorizontal ? parentRect.X : parentRect.Y;
+                if (scroll.OverscrollAmount < 0)
+                    pivot += scroll.IsHorizontal ? parentRect.Width : parentRect.Height;
+                float stretch = scroll.ViewportHeight > 0
+                    ? 1 + MathF.Abs(scroll.OverscrollAmount) / scroll.ViewportHeight * 1.5f : 1;
+                if (scroll.IsHorizontal) x = pivot + (x - pivot) / stretch - scroll.CurrentOffset;
+                else y = pivot + (y - pivot) / stretch - scroll.CurrentOffset;
             }
-
-            ancestorId = cache.EntityStates.Get(ancestorId).ParentId;
         }
-
+        ref var visual = ref cache.Visuals.Get(id);
+        if (visual.ScaleX == 0 || visual.ScaleY == 0) return false;
+        ref var rect = ref cache.Transforms.Get(id);
+        x -= visual.TranslationX;
+        y -= visual.TranslationY;
+        float centerX = rect.X + rect.Width * 0.5f;
+        float centerY = rect.Y + rect.Height * 0.5f;
+        x = centerX + (x - centerX) / visual.ScaleX;
+        y = centerY + (y - centerY) / visual.ScaleY;
         return true;
+    }
+
+    private static bool ContainsRounded(float x, float y, in TransformComponent rect, float radius)
+    {
+        if (!HitTest(x, y, rect.X, rect.Y, rect.X + rect.Width, rect.Y + rect.Height)) return false;
+        float r = Math.Clamp(radius, 0, Math.Min(rect.Width, rect.Height) * 0.5f);
+        if (r == 0) return true;
+        float cx = Math.Clamp(x, rect.X + r, rect.X + rect.Width - r);
+        float cy = Math.Clamp(y, rect.Y + r, rect.Y + rect.Height - r);
+        float dx = x - cx, dy = y - cy;
+        return dx * dx + dy * dy <= r * r;
+    }
+
+    private static int FindClickable(int id, float x, float y,
+        XenoUICacheMemory cache, XenoEngine engine)
+    {
+        if (!engine.IsEntityInteractive(id)) return -1;
+        ref var visual = ref cache.Visuals.Get(id);
+        if (visual.ScaleX == 0 || visual.ScaleY == 0) return -1;
+        // Descendants are painted after their parent, and later siblings last.
+        if (cache.ChildrenMap.TryGetValue(id, out var children))
+            for (int child = children.Count - 1; child >= 0; child--)
+            {
+                int hit = FindClickable(children[child], x, y, cache, engine);
+                if (hit >= 0) return hit;
+            }
+        ref var interaction = ref cache.Interactions.Get(id);
+        return interaction.IsEnabled && interaction.TapCallbackId >= 0 &&
+            HitTestEntity(x, y, id, cache, engine) ? id : -1;
     }
 
     internal static void GetPaintedBounds(int entityId, XenoUICacheMemory cache,

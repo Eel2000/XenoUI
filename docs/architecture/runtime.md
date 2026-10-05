@@ -49,7 +49,41 @@ flowchart TB
 
 Les slabs `XenoSlab<T>` utilisent une zone native contiguë, doublent leur capacité lorsque nécessaire et réutilisent la mémoire après `Clear`. Une référence empruntée devient invalide après `Push`, `Clear` ou `Dispose`; elle ne doit jamais être mise en cache dans un objet long-lived.
 
-La formulation historique « zero-GC » doit être comprise comme un objectif de pression GC réduite sur les données chaudes. Les tables managées, delegates, strings, pages, contrôleurs et opérations de composition peuvent allouer. Une garantie plus forte exige des benchmarks d’allocation publiés.
+La formulation historique « zero-GC » doit être comprise comme un objectif de pression GC réduite sur les données chaudes. Les tables managées, delegates, strings, pages, contrôleurs et opérations de composition peuvent allouer. Les mesures publiées ci-dessous ne couvrent que des scénarios précis, pas tout chemin d’exécution.
+
+### Baseline mobile A15 avant correction des allocations — 5 octobre 2026
+
+Samsung SM-A155F, Android 16/API 36, .NET 10.0.12, Release sans AOT/trimming. Sur la surface OpenGL 1080 × 2340 (densité 2,8125), 120 frames de warm-up puis 300 mesures par scénario :
+
+| Scénario | Moyenne CPU `Refresh` | p95 | Octets managés/Refresh |
+|---|---:|---:|---:|
+| Stable, 100 textes | 1,174 ms | 2,177 ms | 0 |
+| Navigation, deux scènes de 100 textes | 6,484 ms | 8,351 ms | 0 |
+| Lazy 10 000 items, immobile | 0,447 ms | 0,829 ms | 0 |
+| Lazy progressif, 16 dp/frame | 0,636 ms | 1,369 ms | 146,67 |
+
+Les mêmes scénarios CPU que sur PC ont été réexécutés sur l’A15 : les sauts Lazy allouent 11 365,94 B/op et ont provoqué trois GC Gen0. La cadence moyenne des callbacks GL est proche de 11,1 ms sous le mode écran 90 Hz observé, mais les timestamps de présentation et le coût GPU ne sont pas mesurés. Le run s’est terminé avec un état thermique Android 2 ; cette condition fait partie de la baseline, pas d’une garantie universelle. [Rapport A15, startup et méthodologie](../runtime-benchmark-a15.md).
+
+Après réutilisation du journal de matérialisation et de la police de mesure : scroll GL à nouveaux textes **80 B/frame**, p95 **0,920 ms** ; sauts CPU **4 880,30 B/op**. Le diagnostic à libellé constant déjà rendu alloue **0 B** en scroll et sauts alternés GL, mais les sauts aléatoires CPU gardent **0,73 B/op inexpliqué**. Aucun GC dans les nouvelles fenêtres courtes. Le téléphone a atteint l'état thermique 3 ; ne pas attribuer toutes les variations de temps au code. La suite Core passe 100/100 tests. Les nouveaux textes, builders complexes, caches manqués et allocations natives restent hors d'une garantie zéro-GC globale. Voir la [série corrigée et ses limites](../runtime-benchmark-a15.md#6-correction-des-allocations--nouvelle-série-a15).
+
+### Baseline PC comparative — 5 octobre 2026
+
+Release, .NET 10.0.12, Windows x64, Skia CPU, 360 × 800 à densité 1. Trois séries de 500 opérations après 200 opérations de warm-up par série, compilation tiered désactivée.
+
+| Scénario | Moyenne | p95 | Octets managés/opération |
+|---|---:|---:|---:|
+| Frame stable, 100 textes | 0,096 ms | 0,214 ms | 0 |
+| Deux scènes de navigation, 100 textes chacune | 0,967 ms | 2,051 ms | 0 |
+| Lazy 10 000 items, fenêtre stable | 0,057 ms | 0,086 ms | 0 |
+| Lazy, déplacement progressif de 16 dp | 0,047 ms | 0,119 ms | 144 |
+| Lazy, saut vers une fenêtre disjointe | 0,169 ms | 0,325 ms | 11 325,93 |
+| 1 000 évaluations de transition compilée | 0,071 ms | 0,089 ms | 0 |
+
+Aucune construction de scène/item n’a été observée pendant les mesures des frames stables ; le scroll progressif a construit 500 items sur 1 500 opérations. La séparation cold/hot path ne supprime donc pas la pression GC de la matérialisation pendant un scroll. Aucune collection GC n’a été observée dans ces fenêtres courtes, mais cela ne garantit pas l’absence de GC en usage prolongé.
+
+La simulation d’une seconde de scroll présente un écart de 0,001953125 dp entre les pas à 60 et 120 Hz. Ce contrôle numérique n’est pas un test physique de fluidité à 120 Hz.
+
+Les allocations sont celles du thread mesuré, hors mémoire native Skia. Les temps incluent le rendu CPU, pas la présentation/GPU mobile. Aucun gain avant/après ni engagement FPS n’est déduit de cette baseline. [Rapport complet et reproduction](../runtime-benchmark.md).
 
 ## 3. Reconstruction atomique
 

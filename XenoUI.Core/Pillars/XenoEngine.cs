@@ -26,8 +26,15 @@ public class XenoEngine : IDisposable
     private int _treeVersion;
     private int _activeSceneId;
     private int _buildingSceneId;
+    // Cold-path journal, including entities created before an item builder throws.
+    private List<EntityHandle>? _entityBuildTransaction;
+    private List<EntityHandle>? _availableLazyBuildJournal = new(64);
+    // Serialized by the engine lock; exact sizes, independent of render rounding.
+    private readonly SKFont _measurementFont = new();
     private int _nextSceneId = 1;
+    private long _lastPhysicsTimestamp;
     private readonly XenoSlab<SceneRecord> _sceneRecords = new(16);
+    private readonly Dictionary<int, int> _sceneRecordIndices = new();
     private readonly Dictionary<int, List<int>> _sceneEntities = new();
     private NavigationTransitionRuntime _navigationTransition;
     private RetainedSceneHandle _scaffoldChrome = RetainedSceneHandle.None;
@@ -51,12 +58,19 @@ public class XenoEngine : IDisposable
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
         int version = _treeVersion;
+        EntityHandle handle = GetEntityHandle(entityId);
         void OnUpdate()
         {
+            bool changed = false;
             lock (_syncRoot)
             {
-                if (!_disposed && version == _treeVersion) update();
+                if (!_disposed && version == _treeVersion && IsAlive(handle))
+                {
+                    update();
+                    changed = true;
+                }
             }
+            if (changed) RedrawRequested?.Invoke();
         }
         subscribe(OnUpdate);
         RegisterEntitySubscription(entityId, () => unsubscribe(OnUpdate));
@@ -660,8 +674,19 @@ public class XenoEngine : IDisposable
         var id = XenoUICacheMemory.CreateEntity(style, visual);
         ref var state = ref XenoUICacheMemory.EntityStates.Get(id);
         state.SceneId = _buildingSceneId;
+        state.SceneOwnershipIndex = -1;
+        state.SceneRecordIndex = -1;
         if (_buildingSceneId > 0 && _sceneEntities.TryGetValue(_buildingSceneId, out var owned))
+        {
+            state.SceneOwnershipIndex = owned.Count;
             owned.Add(id);
+            if (_sceneRecordIndices.TryGetValue(_buildingSceneId, out int recordIndex))
+            {
+                state.SceneRecordIndex = recordIndex;
+                _sceneRecords.Get(recordIndex).EntityCount = owned.Count;
+            }
+        }
+        _entityBuildTransaction?.Add(new EntityHandle(id, state.Generation));
 
         return id;
     }
@@ -674,6 +699,7 @@ public class XenoEngine : IDisposable
 
     internal bool IsAlive(EntityHandle handle)
     {
+        if (_disposed) return false;
         if ((uint)handle.Id >= (uint)XenoUICacheMemory.EntityCount) return false;
         ref var state = ref XenoUICacheMemory.EntityStates.Get(handle.Id);
         return state.IsAlive && state.Generation == handle.Generation;
@@ -687,13 +713,9 @@ public class XenoEngine : IDisposable
         // Low-level hosts created through Compose.Mount intentionally have no
         // scene owner and remain interactive for backwards compatibility.
         if (state.SceneId == 0) return true;
-        for (int i = _sceneRecords.Count - 1; i >= 0; i--)
-        {
-            ref var record = ref _sceneRecords.Get(i);
-            if (record.IsAlive && record.SceneId == state.SceneId)
-                return record.IsInteractive;
-        }
-        return false;
+        if ((uint)state.SceneRecordIndex >= (uint)_sceneRecords.Count) return false;
+        ref var record = ref _sceneRecords.Get(state.SceneRecordIndex);
+        return record.IsAlive && record.SceneId == state.SceneId && record.IsInteractive;
     }
 
     internal int GetInputPriority(int id)
@@ -737,6 +759,7 @@ public class XenoEngine : IDisposable
         while (parentId >= 0)
         {
             ref var parentState = ref XenoUICacheMemory.EntityStates.Get(parentId);
+            if ((parentState.Dirty & propagateFlags) == propagateFlags) break;
             parentState.Dirty |= propagateFlags;
             parentId = parentState.ParentId;
         }
@@ -903,6 +926,20 @@ public class XenoEngine : IDisposable
         XenoUICacheMemory.ScrollTable.Remove(id);
         XenoUICacheMemory.LazyLists.Remove(id);
         XenoUICacheMemory.ChildrenMap.Remove(id);
+        if (state.SceneId > 0 && _sceneEntities.TryGetValue(state.SceneId, out var owned))
+        {
+            int slot = state.SceneOwnershipIndex;
+            int last = owned.Count - 1;
+            if ((uint)slot <= (uint)last && last >= 0 && owned[slot] == id)
+            {
+                int moved = owned[last];
+                owned[slot] = moved;
+                XenoUICacheMemory.EntityStates.Get(moved).SceneOwnershipIndex = slot;
+                owned.RemoveAt(last);
+                if ((uint)state.SceneRecordIndex < (uint)_sceneRecords.Count)
+                    _sceneRecords.Get(state.SceneRecordIndex).EntityCount = owned.Count;
+            }
+        }
         XenoUICacheMemory.ReleaseEntitySlot(id);
     }
 
@@ -925,8 +962,8 @@ public class XenoEngine : IDisposable
                 if (state.IsAlive && state.SceneId == sceneId) DestroyEntitySubtree(id);
             }
         }
-        for (int i = 0; i < _sceneRecords.Count; i++)
-            if (_sceneRecords.Get(i).SceneId == sceneId) _sceneRecords.Get(i).IsAlive = false;
+        if (_sceneRecordIndices.Remove(sceneId, out int recordIndex))
+            _sceneRecords.Get(recordIndex).IsAlive = false;
     }
 
     private void PublishSceneRecord(int sceneId, int rootEntityId, bool interactive)
@@ -946,23 +983,27 @@ public class XenoEngine : IDisposable
             if (!_sceneRecords.Get(i).IsAlive)
             {
                 _sceneRecords.Get(i) = record;
+                IndexSceneEntities(sceneId, i, entities);
                 return;
             }
         }
+        int index = _sceneRecords.Count;
         _sceneRecords.Push(record);
+        IndexSceneEntities(sceneId, index, entities);
+    }
+
+    private void IndexSceneEntities(int sceneId, int index, List<int>? entities)
+    {
+        _sceneRecordIndices[sceneId] = index;
+        if (entities == null) return;
+        foreach (int id in entities)
+            XenoUICacheMemory.EntityStates.Get(id).SceneRecordIndex = index;
     }
 
     private void SetSceneInteractive(int sceneId, bool interactive)
     {
-        for (int i = _sceneRecords.Count - 1; i >= 0; i--)
-        {
-            ref var record = ref _sceneRecords.Get(i);
-            if (record.IsAlive && record.SceneId == sceneId)
-            {
-                record.IsInteractive = interactive;
-                return;
-            }
-        }
+        if (_sceneRecordIndices.TryGetValue(sceneId, out int index))
+            _sceneRecords.Get(index).IsInteractive = interactive;
     }
 
     private Action? CompleteNavigationTransitionCore()
@@ -1019,12 +1060,13 @@ public class XenoEngine : IDisposable
         XenoUICacheMemory.TextEditors.Add(entityId, node);
         node.IsFocused = ReferenceEquals(node.Controller, _activeTextController);
         int version = _treeVersion;
+        EntityHandle handle = GetEntityHandle(entityId);
         string lastText = node.Controller.Value.Text;
         void OnChanged(object? _, TextEditingChangedEventArgs change)
         {
             lock (_syncRoot)
             {
-                if (_disposed || version != _treeVersion) return;
+                if (_disposed || version != _treeVersion || !IsAlive(handle)) return;
                 bool textChanged = lastText != change.Value.Text;
                 lastText = change.Value.Text;
                 MarkDirty(entityId, textChanged
@@ -1093,19 +1135,26 @@ public class XenoEngine : IDisposable
     /// </summary>
     public void HandleTextInputAction(NativeInputAction action)
     {
+        TextEditController activeController;
+        KeyValuePair<int, EditableTextNode> activeEntry;
+        EntityHandle activeHandle;
         lock (_syncRoot)
         {
             ObjectDisposedException.ThrowIf(_disposed, this);
             if (_activeTextController == null) return;
 
-            var activeController = _activeTextController;
-            var activeEntry = XenoUICacheMemory.TextEditors
+            activeController = _activeTextController;
+            activeEntry = XenoUICacheMemory.TextEditors
                 .OrderBy(entry => entry.Key)
                 .FirstOrDefault(entry => ReferenceEquals(
                     entry.Value.Controller, activeController));
             if (activeEntry.Value == null) return;
-
-            activeEntry.Value.OnAction?.Invoke(action);
+            activeHandle = GetEntityHandle(activeEntry.Key);
+        }
+        activeEntry.Value.OnAction?.Invoke(action);
+        lock (_syncRoot)
+        {
+            if (_disposed || !IsAlive(activeHandle)) return;
             // A callback may navigate, rebuild or focus another editor.
             if (!ReferenceEquals(_activeTextController, activeController)) return;
 
@@ -1383,10 +1432,21 @@ public class XenoEngine : IDisposable
     /// </summary>
     public void HandlePointerUp(float logicalX, float logicalY)
     {
+        InputSystem.TapDispatch dispatch;
         lock (_syncRoot)
         {
             InputSystem.OnPointerUp(logicalX, logicalY, XenoUICacheMemory, this);
+            dispatch = InputSystem.TakePendingTap();
         }
+        dispatch.Callback?.Invoke();
+        if (dispatch.WordTarget.IsValid)
+            lock (_syncRoot)
+            {
+                if (!IsAlive(dispatch.WordTarget)) return;
+                float x = dispatch.X, y = dispatch.Y;
+                MapPointerForEntity(dispatch.WordTarget.Id, ref x, ref y);
+                SelectTextWordAt(dispatch.WordTarget.Id, x, y);
+            }
     }
 
     /// <summary>
@@ -1413,11 +1473,14 @@ public class XenoEngine : IDisposable
 
     internal void MapPointerForEntity(int entityId, ref float x, ref float y)
     {
-        if (!_navigationTransition.IsActive) return;
         if ((uint)entityId >= (uint)XenoUICacheMemory.EntityCount) return;
-        if (XenoUICacheMemory.EntityStates.Get(entityId).SceneId !=
-            _navigationTransition.IncomingSceneId) return;
-        ref readonly var visual = ref _navigationTransition.IncomingVisual;
+        int scene = XenoUICacheMemory.EntityStates.Get(entityId).SceneId;
+        SceneVisualState visual;
+        if (_chromeTransition.IsActive && scene == _chromeTransition.IncomingSceneId)
+            visual = _chromeTransition.IncomingVisual;
+        else if (_navigationTransition.IsActive && scene == _navigationTransition.IncomingSceneId)
+            visual = _navigationTransition.IncomingVisual;
+        else return;
         float pivotX = visual.PivotX * _lastLogicalWidth;
         float pivotY = visual.PivotY * _lastLogicalHeight;
         x -= visual.TranslationX * _lastLogicalWidth;
@@ -1448,12 +1511,10 @@ public class XenoEngine : IDisposable
     /// </summary>
     internal (float width, float height) MeasureText(string text, float fontSize, int typefaceId)
     {
-        using var font = new SKFont { Size = fontSize };
-        if (typefaceId >= 0)
-        {
-            var typeface = XenoUICacheMemory.FontTable.Get(typefaceId);
-            if (typeface != null) font.Typeface = typeface;
-        }
+        var font = _measurementFont;
+        font.Size = fontSize;
+        // Explicitly reset the face when measuring default text after custom glyphs.
+        font.Typeface = typefaceId >= 0 ? XenoUICacheMemory.FontTable.Get(typefaceId) : null;
         float width = font.MeasureText(text);
         var metrics = font.Metrics;
         float height = metrics.Descent - metrics.Ascent + metrics.Leading;
@@ -1597,7 +1658,8 @@ public class XenoEngine : IDisposable
         if ((rootState.Dirty & (LayoutDirtyFlags.Arrange | LayoutDirtyFlags.Children)) != 0)
             LayoutSystem.ArrangeEntity(rootEntityId, originX, 0,
                 logicalWidth, logicalHeight, XenoUICacheMemory);
-        ClearDirtyFlags(rootEntityId);
+        if (rootState.Dirty != LayoutDirtyFlags.None)
+            ClearDirtyFlags(rootEntityId);
         if (sceneIndex >= 0)
         {
             ref var mounted = ref _sceneRecords.Get(sceneIndex);
@@ -1773,6 +1835,7 @@ public class XenoEngine : IDisposable
             case NavigationSelectionProperty.Opacity: visual.Opacity = value; break;
             case NavigationSelectionProperty.CornerRadius: visual.CornerRadius = value; break;
             case NavigationSelectionProperty.Elevation:
+                value = MathF.Round(Math.Max(0, value) * 2) * 0.5f;
                 visual.Elevation = value;
                 visual.ShadowOffsetX = 0;
                 visual.ShadowOffsetY = value * 0.5f;
@@ -1843,11 +1906,11 @@ public class XenoEngine : IDisposable
 
     private int FindSceneRecordIndexByRoot(int rootEntityId)
     {
-        for (int i = _sceneRecords.Count - 1; i >= 0; i--)
-        {
-            ref var record = ref _sceneRecords.Get(i);
-            if (record.IsAlive && record.RootEntityId == rootEntityId) return i;
-        }
+        if ((uint)rootEntityId >= (uint)XenoUICacheMemory.EntityCount) return -1;
+        int index = XenoUICacheMemory.EntityStates.Get(rootEntityId).SceneRecordIndex;
+        if ((uint)index >= (uint)_sceneRecords.Count) return -1;
+        ref var record = ref _sceneRecords.Get(index);
+        if (record.IsAlive && record.RootEntityId == rootEntityId) return index;
         return -1;
     }
 
@@ -1981,6 +2044,12 @@ public class XenoEngine : IDisposable
             int last = node.State.DesiredLast;
             _nextLazyItems.Clear();
             _pendingLazyKeys.Clear();
+            int previousBuildingScene = _buildingSceneId;
+            var previousTransaction = _entityBuildTransaction;
+            var createdEntities = _availableLazyBuildJournal ?? new List<EntityHandle>(64);
+            _availableLazyBuildJournal = null;
+            _entityBuildTransaction = createdEntities;
+            _buildingSceneId = XenoUICacheMemory.EntityStates.Get(entityId).SceneId;
             try
             {
                 // Build detached first. If a builder fails, the previously
@@ -1991,22 +2060,49 @@ public class XenoEngine : IDisposable
                     if (key != null && node.KeyBuilder != null && !_pendingLazyKeys.Add(key))
                         throw new InvalidOperationException(
                             $"Lazy list key '{key}' is duplicated in the materialized window.");
+                    int retainedId = -1;
+                    foreach (var oldItem in node.Items)
+                        if (key != null ? Equals(key, oldItem.Key) : oldItem.Index == index)
+                        {
+                            retainedId = oldItem.EntityId;
+                            break;
+                        }
+                    if (retainedId >= 0)
+                    {
+                        _nextLazyItems.Add(new LazyItemEntry(index, retainedId, key));
+                        continue;
+                    }
                     var child = node.ItemBuilder(index);
                     if (child.IsNone) continue;
                     _nextLazyItems.Add(new LazyItemEntry(index, child.Id, key));
                 }
+                previousTransaction?.AddRange(createdEntities);
             }
             catch
             {
-                foreach (var item in _nextLazyItems)
-                    DestroyEntitySubtree(item.EntityId);
+                for (int i = createdEntities.Count - 1; i >= 0; i--)
+                    if (IsAlive(createdEntities[i])) DestroyEntity(createdEntities[i].Id);
                 throw;
+            }
+            finally
+            {
+                _buildingSceneId = previousBuildingScene;
+                _entityBuildTransaction = previousTransaction;
+                createdEntities.Clear();
+                _availableLazyBuildJournal ??= createdEntities;
             }
 
             InputSystem.PrepareForLazyMutation(node.State.Scroll);
             foreach (var item in node.Items)
-                DestroyEntity(item.EntityId);
+            {
+                bool retained = false;
+                foreach (var next in _nextLazyItems)
+                    if (next.EntityId == item.EntityId) { retained = true; break; }
+                if (!retained) DestroyEntity(item.EntityId);
+            }
             node.Items.Clear();
+            if (XenoUICacheMemory.ChildrenMap.TryGetValue(entityId, out var children))
+                children.Clear();
 
             foreach (var item in _nextLazyItems)
             {
@@ -2029,6 +2125,7 @@ public class XenoEngine : IDisposable
         XenoUICacheMemory.Reset();
         _sceneEntities.Clear();
         _sceneRecords.Clear();
+        _sceneRecordIndices.Clear();
         _rootEntityId = -1;
         _activeSceneId = 0;
         _buildingSceneId = 0;
@@ -2050,19 +2147,31 @@ public class XenoEngine : IDisposable
     /// </summary>
     private void UpdateScrollPhysics()
     {
+        long now = Stopwatch.GetTimestamp();
+        float dt = _lastPhysicsTimestamp == 0 ? 1f / 60f :
+            Math.Clamp((float)((now - _lastPhysicsTimestamp) / (double)Stopwatch.Frequency), 0, 0.05f);
+        _lastPhysicsTimestamp = now;
         using var enumerator = XenoUICacheMemory.ScrollTable.GetEnumerator();
         while (enumerator.MoveNext())
         {
             var (entityId, scroll) = (enumerator.Current.Key, enumerator.Current.Value);
             if (!IsEntityInteractive(entityId)) continue;
 
-            bool needsAnotherFrame = scroll.AdvancePhysics(out bool changed);
+            bool needsAnotherFrame = scroll.AdvancePhysics(dt, out bool changed);
             NeedsAnimationFrame |= needsAnotherFrame;
 
             if (changed)
             {
                 MarkDirty(entityId, LayoutDirtyFlags.Visual);
             }
+        }
+    }
+
+    internal void TrimRenderCaches()
+    {
+        lock (_syncRoot)
+        {
+            if (!_disposed) RenderSystem.ClearCache();
         }
     }
 
@@ -2085,6 +2194,7 @@ public class XenoEngine : IDisposable
             _sceneRecords.Dispose();
             ReleaseSubscriptions();
             Compose.Unmount(this);
+            _measurementFont.Dispose();
             XenoUICacheMemory.Dispose();
             RenderSystem.Dispose();
         }

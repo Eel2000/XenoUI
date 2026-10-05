@@ -25,7 +25,7 @@ public class ScrollState
     /// <summary>Current scroll offset in dp. 0 = top, negative = scrolled down.</summary>
     internal float Offset;
 
-    /// <summary>Momentum in dp/frame. Decays each frame for inertial scrolling.</summary>
+    /// <summary>Momentum in dp/second.</summary>
     internal float Velocity;
 
     // ── Content/Viewport metrics ───────────────────────────────
@@ -67,48 +67,60 @@ public class ScrollState
     internal bool IsDragging;
 
     // ── Velocity tracker ───────────────────────────────────────
-    // Ring buffer of recent deltas for smooth fling velocity estimation.
+    // Ring buffer of timestamped positions for fling velocity estimation.
     // Zero-GC: fixed-size array allocated once at construction.
 
     private const int VelocityBufferSize = 8;
     private readonly float[] _velocityBuffer = new float[VelocityBufferSize];
+    private readonly long[] _velocityTimes = new long[VelocityBufferSize];
+    private float _velocityPosition;
     private int _velocityIndex;
     private int _velocitySampleCount;
 
     /// <summary>Records a drag delta sample for velocity estimation.</summary>
     internal void RecordDelta(float delta)
+        => RecordDelta(delta, System.Diagnostics.Stopwatch.GetTimestamp());
+
+    internal void RecordDelta(float delta, long timestamp)
     {
-        _velocityBuffer[_velocityIndex] = delta;
+        _velocityPosition += delta;
+        _velocityBuffer[_velocityIndex] = _velocityPosition;
+        _velocityTimes[_velocityIndex] = timestamp;
         _velocityIndex = (_velocityIndex + 1) % VelocityBufferSize;
         if (_velocitySampleCount < VelocityBufferSize)
             _velocitySampleCount++;
     }
 
     /// <summary>
-    /// Computes fling velocity as an exponentially-weighted average of recent deltas.
-    /// Most recent samples have higher weight for responsiveness.
+    /// Computes velocity in dp/second by position regression over the recent 120 ms.
     /// </summary>
     internal float ComputeFlingVelocity()
+        => ComputeFlingVelocity(System.Diagnostics.Stopwatch.GetTimestamp());
+
+    internal float ComputeFlingVelocity(long timestamp)
     {
         if (_velocitySampleCount == 0) return 0;
-
-        float weightedSum = 0;
-        float totalWeight = 0;
-        float weight = 1.0f;
-        const float decay = 0.7f; // older samples get less weight
-
-        // Walk backwards from most recent sample
+        double sumT = 0, sumP = 0, sumTT = 0, sumTP = 0;
+        int samples = 0;
         int idx = (_velocityIndex - 1 + VelocityBufferSize) % VelocityBufferSize;
         int count = _velocitySampleCount;
         for (int i = 0; i < count; i++)
         {
-            weightedSum += _velocityBuffer[idx] * weight;
-            totalWeight += weight;
-            weight *= decay;
+            double t = (_velocityTimes[idx] - timestamp) /
+                (double)System.Diagnostics.Stopwatch.Frequency;
+            if (t < -0.12)
+                break;
+            double position = _velocityBuffer[idx];
+            sumT += t;
+            sumP += position;
+            sumTT += t * t;
+            sumTP += t * position;
+            samples++;
             idx = (idx - 1 + VelocityBufferSize) % VelocityBufferSize;
         }
-
-        return totalWeight > 0 ? weightedSum / totalWeight : 0;
+        double variance = samples * sumTT - sumT * sumT;
+        return samples > 1 && variance > 1e-12
+            ? (float)((samples * sumTP - sumT * sumP) / variance) : 0;
     }
 
     /// <summary>Resets the velocity tracker for a new touch sequence.</summary>
@@ -116,6 +128,7 @@ public class ScrollState
     {
         _velocityIndex = 0;
         _velocitySampleCount = 0;
+        _velocityPosition = 0;
     }
 
     // ── Overscroll bounce ──────────────────────────────────────
@@ -179,8 +192,12 @@ public class ScrollState
     /// required; <paramref name="changed"/> reports a visible state mutation.
     /// </summary>
     internal bool AdvancePhysics(out bool changed)
+        => AdvancePhysics(1f / 60f, out changed);
+
+    internal bool AdvancePhysics(float deltaTime, out bool changed)
     {
         changed = false;
+        float dt = Math.Clamp(deltaTime, 0, 0.05f);
         if (IsDragging) return false;
 
         if (!IsScrollable || !float.IsFinite(Offset) ||
@@ -198,7 +215,7 @@ public class ScrollState
 
         if (OverscrollAmount != 0)
         {
-            OverscrollAmount *= 0.7225f;
+            OverscrollAmount *= MathF.Pow(0.7225f, dt * 60);
             if (MathF.Abs(OverscrollAmount) < 0.5f)
                 OverscrollAmount = 0;
             else
@@ -206,7 +223,7 @@ public class ScrollState
             changed = true;
         }
 
-        if (MathF.Abs(Velocity) <= 0.3f)
+        if (MathF.Abs(Velocity) <= 18f)
         {
             if (Velocity != 0)
             {
@@ -216,7 +233,9 @@ public class ScrollState
             return needsAnotherFrame;
         }
 
-        float targetOffset = Offset + Velocity;
+        const float friction = 0.9068182f; // -log(0.985) * 60
+        float decay = MathF.Exp(-friction * dt);
+        float targetOffset = Offset + Velocity * (1 - decay) / friction;
         if (targetOffset >= 0)
         {
             Offset = 0;
@@ -230,8 +249,8 @@ public class ScrollState
         else
         {
             Offset = targetOffset;
-            Velocity *= 0.985f;
-            if (MathF.Abs(Velocity) < 0.3f)
+            Velocity *= decay;
+            if (MathF.Abs(Velocity) < 18f)
                 Velocity = 0;
             else
                 needsAnotherFrame = true;

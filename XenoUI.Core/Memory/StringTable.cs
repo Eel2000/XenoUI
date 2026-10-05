@@ -34,6 +34,14 @@ public class StringTable
     public string Get(int id) => _strings[id]
         ?? throw new InvalidOperationException($"String slot {id} has been released.");
 
+    public void Set(int id, string value)
+    {
+        ArgumentNullException.ThrowIfNull(value);
+        if ((uint)id >= (uint)_strings.Count || _strings[id] == null)
+            throw new InvalidOperationException($"String slot {id} has been released.");
+        _strings[id] = value;
+    }
+
     public void Remove(int id)
     {
         if ((uint)id >= (uint)_strings.Count || _strings[id] == null) return;

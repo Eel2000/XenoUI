@@ -4,6 +4,7 @@ using XenoUI.Core.Components.Primary;
 using XenoUI.Core.Doddb;
 using XenoUI.Core.Compositor;
 using XenoUI.Core.Text;
+using XenoUI.Core.Memory;
 
 namespace XenoUI.Core.Pillars;
 
@@ -48,17 +49,21 @@ public class RenderSystem : IDisposable
 
     /// <summary>
     /// Font cache — keyed by packed (typefaceId, roundedSize).
-    /// Zero per-frame allocation — fonts cached forever until ClearCache().
+    /// Allocation-free hits; at most 32 fonts retained with LRU eviction.
     /// </summary>
-    private readonly Dictionary<long, SKFont> _fontCache = new();
-    private readonly Dictionary<TextBlobKey, SKTextBlob> _textBlobCache = new();
+    private readonly BoundedResourceCache<long, SKFont> _fontCache = new(32);
+    private readonly BoundedResourceCache<TextBlobKey, SKTextBlob> _textBlobCache = new(512);
 
     /// <summary>
     /// Shadow paint + filter cache — keyed by packed shadow config.
     /// Each unique (dx, dy, blur, color) combo creates one SKPaint with its SKImageFilter.
     /// Created once on cold path, reused across frames.
     /// </summary>
-    private readonly Dictionary<long, SKPaint> _shadowPaintCache = new();
+    private readonly BoundedResourceCache<ShadowKey, SKPaint> _shadowPaintCache = new(64,
+        static paint => { paint.ImageFilter?.Dispose(); paint.Dispose(); });
+    private readonly record struct ShadowKey(int X, int Y, int Sigma, uint Color);
+    internal (int Fonts, int Texts, int Shadows) CacheCounts =>
+        (_fontCache.Count, _textBlobCache.Count, _shadowPaintCache.Count);
 
     /// <summary>
     /// Reusable SKRoundRect for clipping — mutated via SetRect() on hot path.
@@ -584,7 +589,7 @@ public class RenderSystem : IDisposable
                     font.Typeface = typeface;
             }
 
-            _fontCache[key] = font;
+            _fontCache.Add(key, font);
         }
         return font;
     }
@@ -615,29 +620,25 @@ public class RenderSystem : IDisposable
 
     /// <summary>
     /// Gets or creates a cached shadow paint with drop shadow filter.
-    /// Key is packed from (offsetX, offsetY, blur, color) — unique per config.
-    /// Created once, reused forever — zero per-frame allocation.
+    /// Full ARGB and half-pixel quantized geometry identify a bounded cached paint.
+    /// Cache hits allocate nothing; misses create a native paint/filter pair.
     /// </summary>
     private SKPaint GetOrCreateShadowPaint(float dx, float dy, float sigma, uint color)
     {
-        // Pack key: use the shadow color as lower 32 bits,
-        // and pack blur * 10 as upper bits (enough resolution)
-        long key = ((long)(int)(sigma * 10f) << 48)
-                  | ((long)(int)(dx * 10f + 5000) << 32)
-                  | ((long)(int)(dy * 10f + 5000) << 16)
-                  | (color & 0xFFFF);
+        var key = new ShadowKey((int)MathF.Round(dx * 2),
+            (int)MathF.Round(dy * 2), (int)MathF.Round(sigma * 2), color);
 
         if (!_shadowPaintCache.TryGetValue(key, out var paint))
         {
             var filter = SKImageFilter.CreateDropShadowOnly(
-                dx, dy, sigma, sigma, new SKColor(color));
+                key.X * 0.5f, key.Y * 0.5f, key.Sigma * 0.5f, key.Sigma * 0.5f, new SKColor(color));
 
             paint = new SKPaint
             {
                 IsAntialias = true,
                 ImageFilter = filter
             };
-            _shadowPaintCache[key] = paint;
+            _shadowPaintCache.Add(key, paint);
         }
         return paint;
     }
@@ -648,21 +649,8 @@ public class RenderSystem : IDisposable
     public void ClearCache()
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
-        foreach (var font in _fontCache.Values)
-        {
-            font.Dispose();
-        }
         _fontCache.Clear();
-
-        foreach (var blob in _textBlobCache.Values)
-            blob.Dispose();
         _textBlobCache.Clear();
-
-        foreach (var paint in _shadowPaintCache.Values)
-        {
-            paint.ImageFilter?.Dispose();
-            paint.Dispose();
-        }
         _shadowPaintCache.Clear();
     }
 

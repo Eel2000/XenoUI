@@ -9,8 +9,329 @@ using XenoUI.Core.Text;
 using XenoUI.Core.NativeTunnel;
 
 // Lightweight executable regression suite. Run using dotnet run, not dotnet test.
+if (args.Contains("--startup-probe"))
+{
+    StartupBenchmark.Probe();
+    return 0;
+}
+if (args.Contains("--benchmark-startup"))
+{
+    StartupBenchmark.Run();
+    return 0;
+}
+if (args.Contains("--benchmark"))
+{
+    RuntimeBenchmark.Run();
+    return 0;
+}
+
 var tests = new (string Name, Action Run)[]
 {
+    ("Warmed Lazy materialization with constant text allocates zero managed bytes", () =>
+    {
+        using var engine = new XenoEngine();
+        using var bitmap = new SkiaSharp.SKBitmap(360, 800);
+        using var canvas = new SkiaSharp.SKCanvas(bitmap);
+        var state = new LazyListState();
+        int builds = 0;
+        engine.ReplaceTree(() => Compose.LazyColumn(Enumerable.Range(0, 10000).ToArray(), _ =>
+        {
+            builds++;
+            return Compose.Text("Reusable label").Size(360, 48);
+        }, state: state).Size(360, 800));
+        for (int i = 0; i < 200; i++)
+        {
+            state.Scroll.Offset = -(i % 2 == 0 ? 1000 : 5000) * 48;
+            engine.Refresh(canvas, 360, 800);
+        }
+        int beforeBuilds = builds;
+        long before = GC.GetAllocatedBytesForCurrentThread();
+        for (int i = 0; i < 300; i++)
+        {
+            state.Scroll.Offset = -(i % 2 == 0 ? 1000 : 5000) * 48;
+            engine.Refresh(canvas, 360, 800);
+        }
+        long allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+        Equal(true, builds > beforeBuilds);
+        Equal(0L, allocated);
+    }),
+    ("Repeated exact text measurement allocates zero managed bytes", () =>
+    {
+        using var engine = new XenoEngine();
+        engine.MeasureText("Measure", 17.25f, -1);
+        long before = GC.GetAllocatedBytesForCurrentThread();
+        for (int i = 0; i < 1000; i++) engine.MeasureText("Measure", 17.25f, -1);
+        Equal(0L, GC.GetAllocatedBytesForCurrentThread() - before);
+    }),
+    ("Velocity tracker is independent of touch sample frequency", () =>
+    {
+        foreach (int frequency in new[] { 60, 120, 240 })
+        {
+            var scroll = new ScrollState();
+            long ticks = System.Diagnostics.Stopwatch.Frequency;
+            for (int i = 0; i <= frequency / 10; i++)
+                scroll.RecordDelta(-1200f / frequency, ticks + ticks * i / frequency);
+            float velocity = scroll.ComputeFlingVelocity(ticks + ticks * (frequency / 10) / frequency);
+            Equal(true, MathF.Abs(velocity + 1200) < 1);
+        }
+    }),
+    ("Translated scaled child is hit at its painted position", () =>
+    {
+        using var engine = new XenoEngine();
+        int target = -1, taps = 0;
+        engine.ReplaceTree(() => Compose.Column(
+            new XenoUI.Core.Compositor.Widgets.XenoComponent(target =
+                Compose.Box(20, 20).Clickable(() => taps++))));
+        using var bitmap = new SkiaSharp.SKBitmap(200, 100);
+        using var canvas = new SkiaSharp.SKCanvas(bitmap);
+        engine.Refresh(canvas, 200, 100);
+        ref var visual = ref engine.XenoUICacheMemory.Visuals.Get(target);
+        visual.TranslationX = 80;
+        visual.ScaleX = 2;
+        engine.HandlePointerDown(90, 10);
+        engine.HandlePointerUp(90, 10);
+        Equal(1, taps);
+        engine.HandlePointerDown(10, 10);
+        engine.HandlePointerUp(10, 10);
+        Equal(1, taps);
+    }),
+    ("Bounded cache evicts the least recent resource and allocates nothing on hits", () =>
+    {
+        var cache = new BoundedResourceCache<int, SkiaSharp.SKPaint>(2);
+        var first = new SkiaSharp.SKPaint();
+        var second = new SkiaSharp.SKPaint();
+        var third = new SkiaSharp.SKPaint();
+        try
+        {
+            cache.Add(1, first);
+            cache.Add(2, second);
+            Equal(true, cache.TryGetValue(1, out _));
+            cache.Add(3, third);
+            Equal(2, cache.Count);
+            Equal(IntPtr.Zero, second.Handle);
+            Equal(false, cache.TryGetValue(2, out _));
+            for (int i = 0; i < 1000; i++) cache.TryGetValue(1, out _);
+            long start = GC.GetAllocatedBytesForCurrentThread();
+            for (int i = 0; i < 10000; i++) cache.TryGetValue(1, out _);
+            Equal(0L, GC.GetAllocatedBytesForCurrentThread() - start);
+            cache.Clear();
+            Equal(0, cache.Count);
+            Equal(IntPtr.Zero, first.Handle);
+            Equal(IntPtr.Zero, third.Handle);
+        }
+        finally { cache.Clear(); first.Dispose(); second.Dispose(); third.Dispose(); }
+    }),
+    ("Shadow cache distinguishes colors with different alpha", () =>
+    {
+        using var engine = new XenoEngine();
+        engine.ReplaceTree(() => Compose.Row(
+            Compose.Box(40, 40).Background(0xFFFFFFFF).Shadow(0, 2, 4, 0x20000000),
+            Compose.Box(40, 40).Background(0xFFFFFFFF).Shadow(0, 2, 4, 0xE0000000)));
+        using var bitmap = new SkiaSharp.SKBitmap(120, 60);
+        using var canvas = new SkiaSharp.SKCanvas(bitmap);
+        engine.Refresh(canvas, 120, 60);
+        Equal(2, engine.RenderSystem.CacheCounts.Shadows);
+    }),
+    ("Low memory clears render caches and the next frame rebuilds them", () =>
+    {
+        using var engine = new XenoEngine();
+        engine.ReplaceTree(() => Compose.Text("trim"));
+        using var bitmap = new SkiaSharp.SKBitmap(100, 60);
+        using var canvas = new SkiaSharp.SKCanvas(bitmap);
+        engine.Refresh(canvas, 100, 60);
+        engine.TrimRenderCaches();
+        Equal((0, 0, 0), engine.RenderSystem.CacheCounts);
+        engine.Refresh(canvas, 100, 60);
+        Equal(1, engine.RenderSystem.CacheCounts.Texts);
+    }),
+    ("Scroll integrates the same distance at 60 and 120 Hz", () =>
+    {
+        var sixty = new ScrollState();
+        var oneTwenty = new ScrollState();
+        sixty.UpdateMetrics(100000, 200);
+        oneTwenty.UpdateMetrics(100000, 200);
+        sixty.Offset = oneTwenty.Offset = -5000;
+        sixty.Velocity = oneTwenty.Velocity = -1800;
+        for (int i = 0; i < 60; i++) sixty.AdvancePhysics(1f / 60, out _);
+        for (int i = 0; i < 120; i++) oneTwenty.AdvancePhysics(1f / 120, out _);
+        Equal(true, MathF.Abs(sixty.Offset - oneTwenty.Offset) < 0.1f);
+    }),
+    ("Lazy window preserves the identity of overlapping items", () =>
+    {
+        using var engine = new XenoEngine();
+        var state = new LazyListState();
+        int root = engine.ReplaceTree(() => Compose.LazyColumn(
+            Enumerable.Range(0, 1000).ToArray(), item => Compose.Box(100, 20),
+            state: state).Size(100, 200));
+        using var bitmap = new SkiaSharp.SKBitmap(100, 200);
+        using var canvas = new SkiaSharp.SKCanvas(bitmap);
+        engine.Refresh(canvas, 100, 200);
+        var before = engine.XenoUICacheMemory.LazyLists.Get(root)!.Items.ToArray();
+        state.Scroll.Offset = -120;
+        engine.Refresh(canvas, 100, 200);
+        var after = engine.XenoUICacheMemory.LazyLists.Get(root)!.Items;
+        int overlap = 0;
+        foreach (var previous in before)
+            foreach (var current in after)
+                if (previous.Index == current.Index)
+                {
+                    Equal(previous.EntityId, current.EntityId);
+                    overlap++;
+                }
+        Equal(true, overlap > 0);
+    }),
+    ("Recycled lazy items keep scene ownership dense and scene lookup direct", () =>
+    {
+        using var engine = new XenoEngine();
+        var state = new LazyListState();
+        int root = engine.ReplaceTree(() => Compose.LazyColumn(
+            Enumerable.Range(0, 10000).ToArray(), item => Compose.Box(100, 20),
+            state: state).Size(100, 200));
+        using var bitmap = new SkiaSharp.SKBitmap(100, 200);
+        using var canvas = new SkiaSharp.SKCanvas(bitmap);
+        for (int jump = 0; jump < 30; jump++)
+        {
+            state.Scroll.Offset = -jump * 3000;
+            engine.Refresh(canvas, 100, 200);
+            var rootState = engine.XenoUICacheMemory.EntityStates.Get(root);
+            var slots = new HashSet<int>();
+            for (int id = 0; id < engine.XenoUICacheMemory.EntityCount; id++)
+            {
+                var entity = engine.XenoUICacheMemory.EntityStates.Get(id);
+                if (!entity.IsAlive || entity.SceneId != rootState.SceneId) continue;
+                Equal(rootState.SceneRecordIndex, entity.SceneRecordIndex);
+                Equal(true, slots.Add(entity.SceneOwnershipIndex));
+                Equal(true, engine.IsEntityInteractive(id));
+            }
+            for (int slot = 0; slot < slots.Count; slot++) Equal(true, slots.Contains(slot));
+        }
+    }),
+    ("Lazy builder failure rolls back partial entities and keeps the published window", () =>
+    {
+        using var engine = new XenoEngine();
+        var state = new LazyListState();
+        bool fail = false;
+        int partial = -1;
+        int root = engine.ReplaceTree(() => Compose.LazyColumn(
+            Enumerable.Range(0, 1000).ToArray(), item =>
+            {
+                if (fail)
+                {
+                    partial = Compose.Text("partial").Clickable(() => { });
+                    throw new InvalidOperationException("builder failed");
+                }
+                return Compose.Box(100, 20);
+            }, state: state).Size(100, 200));
+        using var bitmap = new SkiaSharp.SKBitmap(100, 200);
+        using var canvas = new SkiaSharp.SKCanvas(bitmap);
+        engine.Refresh(canvas, 100, 200);
+        var node = engine.XenoUICacheMemory.LazyLists.Get(root)!;
+        var before = node.Items.ToArray();
+        int strings = engine.XenoUICacheMemory.Strings.Count;
+        int callbacks = engine.XenoUICacheMemory.Callbacks.Count;
+        fail = true;
+        state.Scroll.Offset = -4000;
+        Throws<InvalidOperationException>(() => engine.Refresh(canvas, 100, 200));
+        Equal(false, engine.XenoUICacheMemory.EntityStates.Get(partial).IsAlive);
+        Equal(strings, engine.XenoUICacheMemory.Strings.Count);
+        Equal(callbacks, engine.XenoUICacheMemory.Callbacks.Count);
+        Equal(before.Length, node.Items.Count);
+        for (int i = 0; i < before.Length; i++)
+        {
+            Equal(before[i].EntityId, node.Items[i].EntityId);
+            Equal(true, engine.XenoUICacheMemory.EntityStates.Get(before[i].EntityId).IsAlive);
+        }
+        fail = false;
+        engine.Refresh(canvas, 100, 200);
+        Equal(true, node.Items.Count > 0);
+    }),
+    ("Clean descendants relayout after a viewport shrink", () =>
+    {
+        using var engine = new XenoEngine();
+        int leaf = -1;
+        engine.ReplaceTree(() => Compose.Column(
+            Compose.Column(new XenoUI.Core.Compositor.Widgets.XenoComponent(
+                leaf = Compose.Box(20, 20))).FlexGrow(1)
+                .CrossAxis(CrossAxisAlignment.End)).CrossAxis(CrossAxisAlignment.Stretch));
+        using var bitmap = new SkiaSharp.SKBitmap(800, 800);
+        using var canvas = new SkiaSharp.SKCanvas(bitmap);
+        engine.Refresh(canvas, 800, 400);
+        Equal(780f, engine.XenoUICacheMemory.Transforms.Get(leaf).X);
+        engine.Refresh(canvas, 400, 800);
+        Equal(380f, engine.XenoUICacheMemory.Transforms.Get(leaf).X);
+    }),
+    ("Reactive text keeps one string slot and requests redraw", () =>
+    {
+        using var engine = new XenoEngine();
+        var state = new State<int>(0);
+        engine.ReplaceTree(() => Compose.Text(state));
+        int redraws = 0;
+        engine.RedrawRequested += () => redraws++;
+        for (int i = 1; i <= 10000; i++) state.Value = i;
+        Equal(1, engine.XenoUICacheMemory.Strings.Count);
+        Equal(10000, redraws);
+    }),
+    ("Late reactive callback cannot update a recycled slot or disposed engine", () =>
+    {
+        using var engine = new XenoEngine();
+        int root = engine.ReplaceTree(() => Compose.Box(30, 30));
+        int updates = 0;
+        Action? queued = null;
+        engine.Subscribe(root, callback => queued = callback, _ => { }, () => updates++);
+        var original = engine.GetEntityHandle(root);
+        engine.DestroyEntity(root);
+        int replacement = engine.CreateEntity(default, default);
+        Equal(root, replacement);
+        queued!();
+        Equal(0, updates);
+        Equal(false, engine.IsAlive(original));
+        var current = engine.GetEntityHandle(replacement);
+        engine.Dispose();
+        queued();
+        Equal(0, updates);
+        Equal(false, engine.IsAlive(current));
+    }),
+    ("Repeated Clickable registration releases the old callback", () =>
+    {
+        using var engine = new XenoEngine();
+        engine.ReplaceTree(() => Compose.Box(30, 30).Clickable(() => { }).Clickable(() => { }));
+        Equal(1, engine.XenoUICacheMemory.Callbacks.Count);
+    }),
+    ("Hit test selects child before its clickable parent and invokes outside the lock", () =>
+    {
+        using var engine = new XenoEngine();
+        int parentTaps = 0, childTaps = 0;
+        engine.ReplaceTree(() => Compose.Box(100, 100,
+            Compose.Box(40, 40).Clickable(() =>
+            {
+                childTaps++;
+                // A second thread must be able to enter the engine during the callback.
+                var task = Task.Run(() => engine.SynchronizeTree(() => true));
+                Equal(true, task.Wait(TimeSpan.FromSeconds(2)));
+            })).Clickable(() => parentTaps++));
+        using var bitmap = new SkiaSharp.SKBitmap(100, 100);
+        using var canvas = new SkiaSharp.SKCanvas(bitmap);
+        engine.Refresh(canvas, 100, 100);
+        engine.HandlePointerDown(20, 20);
+        engine.HandlePointerUp(20, 20);
+        Equal(1, childTaps);
+        Equal(0, parentTaps);
+    }),
+    ("Text resource cache remains bounded across changing values", () =>
+    {
+        using var engine = new XenoEngine();
+        var state = new State<int>(0);
+        engine.ReplaceTree(() => Compose.Text(state));
+        using var bitmap = new SkiaSharp.SKBitmap(200, 60);
+        using var canvas = new SkiaSharp.SKCanvas(bitmap);
+        for (int i = 0; i < 700; i++)
+        {
+            state.Value = i;
+            engine.Refresh(canvas, 200, 60);
+        }
+        Equal(true, engine.RenderSystem.CacheCounts.Texts <= 512);
+        Equal(1, engine.XenoUICacheMemory.Strings.Count);
+    }),
     ("Paragraph shares shaping geometry with paint and hit testing", () =>
     {
         var paragraph = new TextParagraph("A😀B hello world", 18, 100, 0xFF111827);
@@ -827,7 +1148,7 @@ var tests = new (string Name, Action Run)[]
         var scroll = new ScrollState();
         scroll.UpdateMetrics(1000, 200);
         scroll.Offset = -790;
-        scroll.Velocity = -50;
+        scroll.Velocity = -3000;
         Equal(false, scroll.AdvancePhysics(out bool changed));
         Equal(true, changed);
         Equal(-800f, scroll.CurrentOffset);

@@ -256,6 +256,8 @@ public readonly partial struct XenoComponent
         if (IsNone) return this;
         int callbackId = Compose.Engine.XenoUICacheMemory.Callbacks.Add(onTap);
         ref var interaction = ref Compose.Engine.XenoUICacheMemory.Interactions.Get(Id);
+        if (interaction.TapCallbackId >= 0)
+            Compose.Engine.XenoUICacheMemory.Callbacks.Remove(interaction.TapCallbackId);
         interaction.TapCallbackId = callbackId;
         return this;
     }

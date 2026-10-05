@@ -41,7 +41,7 @@ public abstract class XenoApp
     private NavigationEntry? ActiveEntry => ActiveStack.Entries.Count == 0
         ? null : ActiveStack.Entries[^1];
     public XenoPage? ActivePage => ActiveStack.Entries.Count == 0 ? null : ActiveStack.Entries[^1].Page;
-    public bool CanGoBack => ActiveStack.Entries.Count > 1;
+    public bool CanGoBack => _scaffold?.IsDrawerOpen == true || ActiveStack.Entries.Count > 1;
 
     public virtual void OnStart() { }
     public virtual void OnForeground() { }
@@ -248,7 +248,12 @@ public abstract class XenoApp
         OnBackground();
     }
 
-    internal void HandleLowMemory() { if (!_disposed) OnLowMemory(); }
+    internal void HandleLowMemory()
+    {
+        if (_disposed) return;
+        Engine?.TrimRenderCaches();
+        OnLowMemory();
+    }
 
     internal void Detach()
     {

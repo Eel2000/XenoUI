@@ -69,6 +69,7 @@ Le projet d’exemple complet se trouve dans [`samples/SampleApp`](samples/Sampl
 | Comprendre le pont natif et la saisie de texte | [Architecture NativeTunnel et texte](docs/architecture/text-input-and-native.md) |
 | Comprendre le SDK, les IDE et les appareils | [Architecture tooling et plateformes](docs/architecture/tooling-and-platforms.md) |
 | Voir les décisions, limites et priorités V1 | [Décisions et trajectoire V1](docs/architecture/decisions-v1.md) |
+| Consulter les mesures et reproduire le benchmark sur téléphone | [Benchmark Samsung A15](docs/runtime-benchmark-a15.md) |
 
 ## Capacités actuelles
 
@@ -88,14 +89,29 @@ Le projet d’exemple complet se trouve dans [`samples/SampleApp`](samples/Sampl
 
 ## Limites à connaître
 
-- la virtualisation reconstruit actuellement la fenêtre d’overscan entière à son déplacement ; les clés conservent les mesures, mais pas encore les sous-arbres d’items ;
+- la virtualisation conserve les items communs entre fenêtres par clé/index, mais la matérialisation des nouveaux items alloue encore ;
 - une reconstruction structurelle remplace la scène active, sans diff keyed ; les transitions conservent temporairement deux scènes ECS ;
 - le moteur de layout actuel est interne, pas Yoga ;
 - le SDK est importé depuis ce dépôt et n’est pas encore distribué comme SDK/NuGet stable ;
 - l’outillage `xeno` ne découvre et ne lance actuellement que les cibles Android ;
 - l’accessibilité ne dispose pas encore d’un arbre sémantique complet ;
 - le geste Retour iOS n’est pas intégré comme le bouton Retour Android ;
-- les promesses de performance « zero-GC » ne sont pas encore garanties sur tout le chemin chaud et doivent être mesurées avant V1.
+- les frames stabilisées des scénarios mesurés n’allouent aucun octet managé sur le thread testé ; cela ne garantit pas zéro allocation pendant tout scroll ou toute composition, ni les FPS sur mobile.
+
+## Mesures de performance
+
+Référence mobile du 5 octobre 2026 : Samsung A15 SM-A155F, Android 16, .NET 10.0.12, Release sans AOT/trimming. Sur la surface OpenGL 1080 × 2340, chaque scénario comporte 300 frames mesurées après 120 frames de warm-up. Les temps sont ceux de `Refresh` côté CPU, pas des timings GPU.
+
+| Scénario | Temps p95 par opération | Allocation managée moyenne |
+|---|---:|---:|
+| Rendu stable, 100 textes | 1,626 ms | 0 octet |
+| Transition à mi-parcours, deux scènes de 100 textes | 8,602 ms | 0 octet |
+| Lazy 10 000 items, fenêtre immobile | 0,731 ms | 0 octet |
+| Scroll progressif, 16 dp/frame, nouveaux textes | 0,920 ms | 80 octets |
+| Scroll progressif, libellé préparé constant | 0,924 ms | 0 octet |
+| Sauts alternés, libellé préparé constant | 1,836 ms | 0 octet |
+
+Le journal Lazy et la police de mesure sont maintenant réutilisés. Le scroll à nouveaux textes passe de 146,67 à 80 B/frame ; les sauts CPU de 11 365,94 à 4 880,30 B/op, sans GC dans la nouvelle fenêtre mesurée. Le zéro-allocation du diagnostic à libellé constant ne garantit pas celui de builders arbitraires ; les sauts aléatoires CPU de ce diagnostic gardent 0,73 B/op inexpliqué. Le mode d’écran observé est 90 Hz ; les intervalles entre callbacks GL ne garantissent **pas** les FPS réellement présentés. Voir le [rapport A15, startup, limites et reproduction](docs/runtime-benchmark-a15.md). La [baseline PC](docs/runtime-benchmark.md) reste disponible à titre comparatif.
 
 ## Vérification du dépôt
 

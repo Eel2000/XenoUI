@@ -16,4 +16,9 @@ public struct LayoutCache
     /// </summary>
     public float DesiredHeight;
 
+    public float LastMeasureMaxWidth;
+    public float LastMeasureMaxHeight;
+    public bool HasMeasureCache;
+    public bool HasArrangeCache;
+
 }

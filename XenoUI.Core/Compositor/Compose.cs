@@ -161,9 +161,8 @@ public static partial class Compose
         {
             if (engine.XenoUICacheMemory.EntityStates.Get(entityId).IsAlive)
             {
-                int newStringId = engine.XenoUICacheMemory.Strings.Add(textState.Value);
                 ref var textComp = ref engine.XenoUICacheMemory.Texts.Get(entityId);
-                textComp.StringId = newStringId;
+                engine.XenoUICacheMemory.Strings.Set(textComp.StringId, textState.Value);
                 engine.MarkDirty(entityId, LayoutDirtyFlags.Measure | LayoutDirtyFlags.Arrange | LayoutDirtyFlags.Visual);
             }
         });
@@ -185,9 +184,8 @@ public static partial class Compose
         {
             if (engine.XenoUICacheMemory.EntityStates.Get(entityId).IsAlive)
             {
-                int newStringId = engine.XenoUICacheMemory.Strings.Add(state.Value?.ToString() ?? "");
                 ref var textComp = ref engine.XenoUICacheMemory.Texts.Get(entityId);
-                textComp.StringId = newStringId;
+                engine.XenoUICacheMemory.Strings.Set(textComp.StringId, state.Value?.ToString() ?? "");
                 engine.MarkDirty(entityId, LayoutDirtyFlags.Measure | LayoutDirtyFlags.Arrange | LayoutDirtyFlags.Visual);
             }
         });
@@ -209,9 +207,8 @@ public static partial class Compose
         {
             if (engine.XenoUICacheMemory.EntityStates.Get(entityId).IsAlive)
             {
-                int newStringId = engine.XenoUICacheMemory.Strings.Add(textHandler.GetText());
                 ref var textComp = ref engine.XenoUICacheMemory.Texts.Get(entityId);
-                textComp.StringId = newStringId;
+                engine.XenoUICacheMemory.Strings.Set(textComp.StringId, textHandler.GetText());
                 engine.MarkDirty(entityId, LayoutDirtyFlags.Measure | LayoutDirtyFlags.Arrange | LayoutDirtyFlags.Visual);
             }
         });
