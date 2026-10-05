@@ -17,6 +17,10 @@ namespace XenoUI.Android.Xeno
         private readonly WindowMetricsCapability _windowMetrics;
         private NativeTextInputGeometry? _lastTextGeometry;
         private int _activePointerId = -1;
+        private readonly global::Android.Graphics.Rect _drawerGestureRect = new();
+        private readonly global::Android.Graphics.Rect[] _drawerGestureRects;
+        private NativeDrawerGesturePolicy _lastDrawerGesturePolicy;
+        private int _lastGestureWidth = -1, _lastGestureHeight = -1;
 
         /// <summary>
         /// Raised when navigation changes whether XenoUI can consume a native
@@ -30,6 +34,7 @@ namespace XenoUI.Android.Xeno
 
         public XenoView(Context context) : base(context)
         {
+            _drawerGestureRects = new[] { _drawerGestureRect };
             _engine = new XenoEngine();
 
             float density = context.Resources?.DisplayMetrics?.Density ?? 1f;
@@ -55,6 +60,7 @@ namespace XenoUI.Android.Xeno
             _app.OnRebuildRequested = () =>
             {
                 CanGoBackChanged?.Invoke(_app.CanGoBack);
+                UpdateDrawerGestureExclusion();
                 Invalidate();
             };
 
@@ -121,6 +127,7 @@ namespace XenoUI.Android.Xeno
                 int systemBottom = insets.GetInsets(WindowInsets.Type.SystemBars()).Bottom;
                 _engine.SetViewportBottomInset(Math.Max(imeBottom, systemBottom) /
                     Math.Max(density, 1f), insets.IsVisible(WindowInsets.Type.Ime()));
+                UpdateDrawerGestureExclusion();
                 Invalidate();
             }
             return applied;
@@ -162,7 +169,11 @@ namespace XenoUI.Android.Xeno
         /// </summary>
         public bool HandleBackPressed() => _app.TryGoBack();
 
-        public void HandleForeground() => _app.HandleForeground();
+        public void HandleForeground()
+        {
+            _app.HandleForeground();
+            UpdateDrawerGestureExclusion();
+        }
         public void HandleBackground() => _app.HandleBackground();
         public void HandleLowMemory() => _app.HandleLowMemory();
 
@@ -171,6 +182,36 @@ namespace XenoUI.Android.Xeno
             base.OnSizeChanged(w, h, oldw, oldh);
             float density = Math.Max(_engine.ScreenDensity, 1f);
             _windowMetrics.Update(w / density, h / density, density);
+            UpdateDrawerGestureExclusion();
+        }
+
+        // Cold path only: Android limits edge exclusions to 200dp vertically.
+        // Preserve system Back outside this centered region and never exclude Home.
+        private void UpdateDrawerGestureExclusion()
+        {
+            if (global::Android.OS.Looper.MyLooper() != global::Android.OS.Looper.MainLooper)
+            {
+                Post(UpdateDrawerGestureExclusion);
+                return;
+            }
+            if (!OperatingSystem.IsAndroidVersionAtLeast(29) || Width <= 0 || Height <= 0) return;
+            var policy = _engine.DrawerGesturePolicy;
+            if (policy == _lastDrawerGesturePolicy && Width == _lastGestureWidth && Height == _lastGestureHeight) return;
+            _lastDrawerGesturePolicy = policy;
+            _lastGestureWidth = Width;
+            _lastGestureHeight = Height;
+            if (!policy.Enabled)
+            {
+                SystemGestureExclusionRects = Array.Empty<global::Android.Graphics.Rect>();
+                return;
+            }
+            float density = Math.Max(1, _engine.ScreenDensity);
+            int edge = Math.Min(Width, (int)Math.Ceiling(policy.EdgeWidth * density));
+            int extent = Math.Min(Height, (int)(200 * density));
+            int top = (Height - extent) / 2;
+            _drawerGestureRect.Set(policy.FromRight ? Width - edge : 0, top,
+                policy.FromRight ? Width : edge, top + extent);
+            SystemGestureExclusionRects = _drawerGestureRects;
         }
 
         protected override void OnPaintSurface(SKPaintGLSurfaceEventArgs e)
@@ -207,6 +248,7 @@ namespace XenoUI.Android.Xeno
                 CanGoBackChanged = null;
                 _app.Detach();
                 _engine.Dispose();
+                _drawerGestureRect.Dispose();
             }
             base.Dispose(disposing);
         }

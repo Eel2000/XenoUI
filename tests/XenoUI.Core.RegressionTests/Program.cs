@@ -27,6 +27,106 @@ if (args.Contains("--benchmark"))
 
 var tests = new (string Name, Action Run)[]
 {
+    ("Right drawer drag allocates zero bytes after acquisition and disabled gestures leave it closed", () =>
+    {
+        using var engine = new XenoEngine();
+        var app = new ScaffoldTestApp(modalDrawer: true, drawerDirection: DrawerSlideDirection.FromRight) { Engine = engine };
+        app.InitialBuild();
+        Equal(new NativeDrawerGesturePolicy(true, 24, true), engine.DrawerGesturePolicy);
+        using var bitmap = new SkiaSharp.SKBitmap(360, 800);
+        using var canvas = new SkiaSharp.SKCanvas(bitmap);
+        engine.Refresh(canvas, 360, 800);
+        engine.HandlePointerDown(355, 400);
+        engine.HandlePointerMove(300, 400);
+        engine.Refresh(canvas, 360, 800);
+        for (int i = 0; i < 100; i++) engine.HandlePointerMove(250 + i % 2, 400);
+        long before = GC.GetAllocatedBytesForCurrentThread();
+        for (int i = 0; i < 1000; i++) engine.HandlePointerMove(200 + i % 2, 400);
+        Equal(0L, GC.GetAllocatedBytesForCurrentThread() - before);
+        for (int i = 0; i < 100; i++) engine.Refresh(canvas, 360, 800);
+        before = GC.GetAllocatedBytesForCurrentThread();
+        for (int i = 0; i < 200; i++) engine.Refresh(canvas, 360, 800);
+        Equal(0L, GC.GetAllocatedBytesForCurrentThread() - before);
+        engine.HandlePointerUp(100, 400);
+        Thread.Sleep(350);
+        engine.Refresh(canvas, 360, 800);
+        Equal(true, app.Navigation.IsDrawerOpen);
+        engine.HandlePointerDown(150, 400);
+        engine.HandlePointerMove(350, 400);
+        engine.HandlePointerUp(350, 400);
+        engine.Refresh(canvas, 360, 800);
+        Equal(false, app.Navigation.IsDrawerOpen);
+        using var disabledEngine = new XenoEngine();
+        var disabled = new ScaffoldTestApp(modalDrawer: true, drawerGestures: false) { Engine = disabledEngine };
+        disabled.InitialBuild();
+        Equal(false, disabledEngine.DrawerGesturePolicy.Enabled);
+        disabledEngine.Refresh(canvas, 360, 800);
+        disabledEngine.HandlePointerDown(5, 400);
+        disabledEngine.HandlePointerMove(240, 400);
+        disabledEngine.HandlePointerUp(240, 400);
+        Equal(false, disabled.Navigation.IsDrawerOpen);
+    }),
+    ("Drawer selection waits for close and configured delay; Back cancels pending navigation", () =>
+    {
+        using var engine = new XenoEngine();
+        var app = new ScaffoldTestApp(modalDrawer: true, drawerDelay: 30, drawerCloseDuration: 10) { Engine = engine };
+        app.InitialBuild();
+        using var bitmap = new SkiaSharp.SKBitmap(360, 800);
+        using var canvas = new SkiaSharp.SKCanvas(bitmap);
+        engine.Refresh(canvas, 360, 800);
+        app.OpenNavigationDrawer();
+        app.Navigation.SelectDestination(1);
+        Equal(0, app.Navigation.SelectedIndex);
+        Equal(false, engine.DrawerGesturePolicy.Enabled);
+        Equal(true, app.CanGoBack);
+        Thread.Sleep(20);
+        engine.Refresh(canvas, 360, 800);
+        Equal(0, app.Navigation.SelectedIndex);
+        Thread.Sleep(40);
+        engine.Refresh(canvas, 360, 800);
+        Equal(1, app.Navigation.SelectedIndex);
+        app.OpenNavigationDrawer();
+        app.Navigation.SelectDestination(0);
+        Equal(true, app.TryGoBack());
+        Thread.Sleep(80);
+        engine.Refresh(canvas, 360, 800);
+        Equal(1, app.Navigation.SelectedIndex);
+    }),
+    ("Drawer edge drag follows finger, settles and cancels without rebuilding destination", () =>
+    {
+        using var engine = new XenoEngine();
+        var app = new ScaffoldTestApp(modalDrawer: true) { Engine = engine };
+        app.InitialBuild();
+        using var bitmap = new SkiaSharp.SKBitmap(360, 800);
+        using var canvas = new SkiaSharp.SKCanvas(bitmap);
+        engine.Refresh(canvas, 360, 800);
+        var root = app.SceneRoot(0);
+        engine.HandlePointerDown(5, 400);
+        engine.HandlePointerMove(210, 402);
+        engine.Refresh(canvas, 360, 800);
+        Equal(true, app.Navigation.IsDrawerOpen);
+        engine.HandlePointerUp(210, 402);
+        Thread.Sleep(250);
+        engine.Refresh(canvas, 360, 800);
+        Equal(true, app.Navigation.IsDrawerOpen);
+        engine.HandlePointerDown(230, 400);
+        engine.HandlePointerMove(15, 401);
+        engine.HandlePointerUp(15, 401);
+        Thread.Sleep(250);
+        engine.Refresh(canvas, 360, 800);
+        Equal(false, app.Navigation.IsDrawerOpen);
+        Equal(root, app.SceneRoot(0));
+        engine.HandlePointerDown(5, 400);
+        engine.HandlePointerMove(70, 400);
+        engine.HandlePointerCancel();
+        Thread.Sleep(250);
+        engine.Refresh(canvas, 360, 800);
+        Equal(false, app.Navigation.IsDrawerOpen);
+        engine.HandlePointerDown(5, 400);
+        engine.HandlePointerMove(6, 460);
+        engine.HandlePointerUp(6, 460);
+        Equal(false, app.Navigation.IsDrawerOpen);
+    }),
     ("Modal drawer painted destination accepts input at its visible position", () =>
     {
         using var engine = new XenoEngine();
@@ -2228,7 +2328,8 @@ sealed class ScaffoldTestApp : XenoApp
 
     public ScaffoldTestApp(NavigationMode mode = NavigationMode.Automatic,
         NavigationRootBackBehavior rootBack = NavigationRootBackBehavior.PlatformDefault, int initialIndex = 0,
-        bool modalDrawer = false,
+        bool modalDrawer = false, int drawerDelay = 0, int drawerCloseDuration = 0,
+        DrawerSlideDirection drawerDirection = DrawerSlideDirection.FromLeft, bool drawerGestures = true,
         Func<NavigationPresentationContext, XenoUI.Core.Compositor.Widgets.XenoComponent>? drawer = null)
     {
         Navigation = new(
@@ -2236,6 +2337,9 @@ sealed class ScaffoldTestApp : XenoApp
         NavigationDestination.For<ScaffoldSecondPage>("Second", new IconDef("S", Font)))
         { Transition = NavTransitions.None, Mode = mode, RootBackBehavior = rootBack, EnableModalDrawer = modalDrawer,
             InitialDestinationIndex = initialIndex, Drawer = drawer,
+            DrawerNavigationDelay = TimeSpan.FromMilliseconds(drawerDelay),
+            DrawerDirection = drawerDirection, DrawerGesturesEnabled = drawerGestures,
+            DrawerCloseTransition = DrawerTransitions.Close(duration: drawerCloseDuration),
             DrawerOpenTransition = drawer == null ? DrawerTransitions.Open() : NavTransitions.None };
     }
 

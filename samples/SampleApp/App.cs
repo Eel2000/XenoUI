@@ -15,6 +15,9 @@ public class App : XenoApp
     {
         Mode = NavigationMode.Automatic,
         EnableModalDrawer = true,
+        DrawerNavigationDelay = TimeSpan.FromMilliseconds(90),
+        DrawerGesturesEnabled = true,
+        DrawerDirection = DrawerSlideDirection.FromLeft,
         DestinationTransition = NavTransitions.SlideHorizontal(300),
         ChromeTransition = NavTransition.Create()
             .Enter(x => x.Opacity(0, 1).Scale(0.965f, 1))

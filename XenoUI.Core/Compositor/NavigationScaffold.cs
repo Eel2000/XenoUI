@@ -153,6 +153,15 @@ public sealed class NavigationScaffoldState
     private readonly List<int> _destinationHistory = new();
     private NavigationRootBackBehavior _platformRootBackBehavior = NavigationRootBackBehavior.Exit;
     private bool _isDrawerOpen;
+    private int _pendingDestination = -1;
+    private NavigationReselectionBehavior _pendingBehavior;
+    private long _selectionReadyAt;
+    internal bool HasPendingDrawerNavigation => _pendingDestination >= 0;
+    public bool DrawerGesturesEnabled { get; init; } = true;
+    public DrawerSlideDirection DrawerDirection { get; init; } = DrawerSlideDirection.FromLeft;
+    public float DrawerEdgeWidth { get; init; } = 24;
+    /// <summary>Pause after the closing animation, before committing a menu selection.</summary>
+    public TimeSpan DrawerNavigationDelay { get; init; } = TimeSpan.FromMilliseconds(80);
     private WindowSizeClass _windowSizeClass = WindowSizeClass.Compact;
     private NavTransition _destinationTransition = NavTransitions.FadeThrough();
     private NavTransition _chromeTransition = NavTransitions.ScaleFade(180);
@@ -254,22 +263,78 @@ public sealed class NavigationScaffoldState
         NavigationReselectionBehavior behavior = NavigationReselectionBehavior.PreserveStack)
     {
         if (_app == null) throw new InvalidOperationException("NavigationScaffold is not attached.");
-        _app.SelectScaffoldDestination(index, behavior);
-        CloseDrawer();
+        SelectFromChrome(index, behavior);
     }
 
-    public void OpenDrawer() => SetDrawerOpen(true);
+    public void OpenDrawer()
+    {
+        CancelPendingDrawerNavigation();
+        SetDrawerOpen(true);
+    }
     public void CloseDrawer() => SetDrawerOpen(false);
-    public void ToggleDrawer() => SetDrawerOpen(!_isDrawerOpen);
+    public void ToggleDrawer()
+    {
+        if (_isDrawerOpen) CloseDrawer(); else OpenDrawer();
+    }
 
     internal void SelectFromChrome(int index, NavigationReselectionBehavior behavior)
     {
+        if ((uint)index >= (uint)_destinations.Length) throw new ArgumentOutOfRangeException(nameof(index));
+        if (HasPendingDrawerNavigation) return;
+        if (_isDrawerOpen)
+        {
+            _pendingDestination = index;
+            _pendingBehavior = behavior;
+            _selectionReadyAt = 0;
+            CloseDrawer();
+            if (_app!.Engine?.IsChromeTransitionActive != true && DrawerNavigationDelay == TimeSpan.Zero)
+                CommitPendingDrawerNavigation();
+            return;
+        }
         _app!.SelectScaffoldDestination(index, behavior);
-        CloseDrawer();
+    }
+
+    internal void AdvancePendingDrawerNavigation(long now, bool closing)
+    {
+        if (!HasPendingDrawerNavigation || closing) return;
+        if (_selectionReadyAt == 0)
+            _selectionReadyAt = now + (long)(DrawerNavigationDelay.TotalSeconds * System.Diagnostics.Stopwatch.Frequency);
+        if (now >= _selectionReadyAt) CommitPendingDrawerNavigation();
+    }
+
+    private void CommitPendingDrawerNavigation()
+    {
+        int index = _pendingDestination;
+        var behavior = _pendingBehavior;
+        CancelPendingDrawerNavigation();
+        if (_app?.Engine != null)
+        {
+            _app.SelectScaffoldDestination(index, behavior);
+            _app.NotifyScaffoldControlStateChanged();
+        }
+    }
+
+    internal void CancelPendingDrawerNavigation() { _pendingDestination = -1; _selectionReadyAt = 0; }
+    internal void OpenDrawerForGesture()
+    {
+        CancelPendingDrawerNavigation();
+        _isDrawerOpen = true;
+        _app?.RebuildScaffoldChrome(NavTransitions.None);
+    }
+    internal void CloseDrawerAfterGesture()
+    {
+        _isDrawerOpen = false;
+        _app?.RebuildScaffoldChrome(NavTransitions.None);
     }
 
     internal bool TryCloseDrawer()
     {
+        if (HasPendingDrawerNavigation)
+        {
+            CancelPendingDrawerNavigation();
+            _app?.NotifyScaffoldControlStateChanged();
+            return true;
+        }
         if (!_isDrawerOpen) return false;
         CloseDrawer();
         return true;
@@ -324,6 +389,9 @@ public sealed class NavigationScaffoldState
 
     internal void Attach(XenoApp app, Func<Type, object> createStack, Func<Type, XenoPage> resolvePage)
     {
+        if (DrawerNavigationDelay < TimeSpan.Zero) throw new ArgumentOutOfRangeException(nameof(DrawerNavigationDelay));
+        if (!float.IsFinite(DrawerEdgeWidth) || DrawerEdgeWidth <= 0) throw new ArgumentOutOfRangeException(nameof(DrawerEdgeWidth));
+        if (!Enum.IsDefined(DrawerDirection)) throw new ArgumentOutOfRangeException(nameof(DrawerDirection));
         if ((uint)InitialDestinationIndex >= (uint)_destinations.Length)
             throw new ArgumentOutOfRangeException(nameof(InitialDestinationIndex));
         if (!Enum.IsDefined(RootBackBehavior))
@@ -407,6 +475,7 @@ public sealed class NavigationScaffoldState
     internal XenoComponent BuildChrome()
     {
         var app = _app ?? throw new InvalidOperationException("NavigationScaffold is not attached.");
+        app.Engine!.ConfigureDrawer(this);
         app.Engine!.ConfigureScaffoldKeyboardChrome(
             HideBottomBarWhenKeyboardVisible && EffectiveMode == NavigationMode.BottomBar && !_isDrawerOpen);
         ClearChromeRegistrations();
@@ -579,9 +648,12 @@ public sealed class NavigationScaffoldState
 
         var scrim = Compose.Box().Background(0x66000000).Clickable(CloseDrawer)
             .AlignSelf(CrossAxisAlignment.Stretch);
-        var drawerLayer = Compose.Row(BuildDrawer(context), Compose.Spacer())
+        var panel = BuildDrawer(context);
+        var drawerLayer = (DrawerDirection == DrawerSlideDirection.FromRight
+                ? Compose.Row(Compose.Spacer(), panel) : Compose.Row(panel, Compose.Spacer()))
             .CrossAxis(CrossAxisAlignment.Stretch)
             .AlignSelf(CrossAxisAlignment.Stretch);
+        _app!.Engine!.RegisterDrawerVisuals(panel, scrim);
         return Compose.ZStack(scrim, drawerLayer)
             .CrossAxis(CrossAxisAlignment.Stretch);
     }

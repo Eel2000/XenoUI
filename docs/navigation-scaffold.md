@@ -86,7 +86,7 @@ private readonly NavigationScaffoldState _navigation = new(...)
 
 Les alternatives explicites sont `Exit`, `ReturnToInitialDestination` et `PreviousDestination`. Cette dernière conserve un historique MRU sans doublons, borné au nombre de destinations : Retour consomme cet historique sans y enregistrer son propre changement. Un changement d'onglet n'ajoute jamais une page dans une pile de détails. `CanGoBack` inclut la politique de racine, afin que le host Android enregistre son callback au bon moment.
 
-Une sélection via le chrome **ou** `SelectDestination()` ferme le drawer modal, y compris lors de la resélection. Les animations interactives de bord, le predictive Back complet, le drawer permanent et le pont d'accessibilité de navigation ne sont pas encore implémentés ; les transitions actuelles sont temporelles, non pilotées par un geste. Le bouton hamburger ☰ est le déclencheur du drawer, pas une destination de navigation.
+Une sélection via le chrome **ou** `SelectDestination()` ferme le drawer modal avant d'activer la destination, y compris lors de la resélection. Les gestes horizontaux de bord et de fermeture sont disponibles (voir « Drawer : gestes et sélection différée »). Le predictive Back complet, le drawer permanent et le pont d'accessibilité de navigation ne sont pas encore implémentés. Le bouton hamburger ☰ est le déclencheur du drawer, pas une destination de navigation.
 
 ### Hamburger avec navigation par onglets
 
@@ -222,4 +222,30 @@ Les slots sont appelés uniquement sur le cold path initial ou lors d’un chang
 
 ## Limites V1
 
-Le Drawer est permanent. Ne sont pas encore fournis : drawer modal gestuel, predictive back complet, deep links, restauration après terminaison du processus, shared elements, résultats typés, multi-pane, Snackbar, dialogs et bottom sheets. L’animation chorégraphiée des éléments d’une page est une dette séparée ; elle réutilisera l’horloge et les tracks sans entrer dans le moteur de navigation V1.
+Le Drawer est un overlay modal, y compris avec BottomBar/Rail lorsque `EnableModalDrawer = true`. Ne sont pas encore fournis : predictive back complet, deep links, restauration après terminaison du processus, shared elements, résultats typés, multi-pane, Snackbar, dialogs et bottom sheets. L’animation chorégraphiée des éléments d’une page est une dette séparée ; elle réutilisera l’horloge et les tracks sans entrer dans le moteur de navigation V1.
+
+## Drawer : gestes et sélection différée
+
+```csharp
+EnableModalDrawer = true,
+DrawerGesturesEnabled = true,
+DrawerDirection = DrawerSlideDirection.FromLeft,
+DrawerEdgeWidth = 24, // dp
+DrawerNavigationDelay = TimeSpan.FromMilliseconds(90),
+DrawerOpenTransition = DrawerTransitions.Open(DrawerSlideDirection.FromLeft, 340),
+DrawerCloseTransition = DrawerTransitions.Close(DrawerSlideDirection.FromLeft, 280),
+```
+
+Une sélection depuis le drawer ferme d'abord le menu, attend la fin réelle de la transition du chrome, puis le délai configuré (80 ms par défaut), et active enfin la destination. La page et son lifecycle ne changent pas pendant la fermeture. Les taps supplémentaires sont ignorés pendant cette transaction ; Retour l'annule. Un délai nul supprime seulement la pause, pas l'attente de fermeture. Le passage en arrière-plan, le reset et la destruction annulent une sélection encore en attente.
+
+L'ouverture gestuelle commence dans la bande du bord configuré ; la fermeture commence sur le panneau. Après un seuil de 8 dp, seul un mouvement horizontal dominant capture le geste et annule le tap/scroll précédent. Le panneau suit le doigt, le scrim reste fixe et son opacité suit la progression. Au relâchement, une vitesse supérieure à 400 dp/s choisit l'ancrage ; sinon le seuil est 50 %. Une annulation système revient à l'ancrage de départ. Les durées de stabilisation proviennent des transitions configurées et respectent `ReducedMotion`.
+
+Les gestes sont disponibles pour `FromLeft` et `FromRight` ; régler la direction et les deux transitions de façon cohérente. Les transitions programmatiques personnalisées restent disponibles. Le settlement gestuel utilise un easing numérique ease-out, sans rappeler les delegates des transitions. Les gestes verticaux de drawer restent à traiter.
+
+Sur Android 10+, le contrat `NativeDrawerGesturePolicy` est traduit en une exclusion du geste Retour limitée à une bande centrale de 200 dp de hauteur sur le bord du drawer. Le système conserve Retour ailleurs, et Home n'est pas exclu. La région se met à jour sur le thread UI lors des changements structurels, du viewport ou du clavier, jamais dans les frames de drag. Elle disparaît lorsque les gestes sont désactivés, le clavier masque le chrome ou une sélection est en attente. Cette limite suit les [règles Android de coexistence des gestes](https://developer.android.com/develop/ui/views/touch-and-input/gestures/gesturenav).
+
+La composition du chrome se produit une seule fois lors de l'acquisition/fermeture, jamais pendant le drag. Le hot path modifie seulement les valeurs ECS du panneau/scrim et l'horloge de stabilisation. La publication d'une navigation différée est exécutée à la frontière cold path après le rendu, hors du verrou du moteur. Ce modèle reprend les interactions du [drawer modal Android](https://developer.android.com/develop/ui/compose/components/drawer), sans utiliser de vue native ni prétendre implémenter predictive back.
+
+Validation du 2026-10-05 : 111 tests Core Release, dont le délai après fermeture, l'annulation par Retour, les gestes gauche/droit, l'annulation de pointer, l'arbitrage vertical et les gestes désactivés. Après acquisition/warm-up : 1 000 mises à jour de drag et 200 frames de rendu testées à 0 octet managé alloué. Ce résultat ne concerne pas les allocations de composition du chrome.
+
+Parcours physique vérifié sur Galaxy Note20 SM-N981B (`RFCR91ELK6Y`, navigation système gestuelle) : ouverture depuis le bord dans la région réservée, fermeture en tirant le panneau, ouverture hamburger puis sélection Gallery, et Retour système hors région réservée ramenant à Home. Le conflit initial avec Retour système a été reproduit puis corrigé par l'exclusion bornée. Aucun crash AndroidRuntime observé sur ce parcours. Aucun nouveau test physique iOS, tablette ou A15 n'est revendiqué.

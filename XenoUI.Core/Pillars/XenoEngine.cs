@@ -11,7 +11,7 @@ using XenoUI.Core.Memory;
 
 namespace XenoUI.Core.Pillars;
 
-public class XenoEngine : IDisposable
+public partial class XenoEngine : IDisposable
 {
     private bool _disposed;
     private readonly object _syncRoot = new();
@@ -1439,6 +1439,7 @@ public class XenoEngine : IDisposable
     /// </summary>
     public void HandlePointerDown(float logicalX, float logicalY)
     {
+        if (DrawerPointerDown(logicalX, logicalY)) return;
         lock (_syncRoot)
         {
             InputSystem.OnPointerDown(logicalX, logicalY, XenoUICacheMemory, this);
@@ -1452,6 +1453,7 @@ public class XenoEngine : IDisposable
     /// </summary>
     public void HandlePointerUp(float logicalX, float logicalY)
     {
+        if (DrawerPointerUp(logicalX, logicalY, cancelled: false)) return;
         InputSystem.TapDispatch dispatch;
         lock (_syncRoot)
         {
@@ -1475,6 +1477,7 @@ public class XenoEngine : IDisposable
     /// </summary>
     public void HandlePointerMove(float logicalX, float logicalY)
     {
+        if (DrawerPointerMove(logicalX, logicalY)) return;
         lock (_syncRoot)
         {
             InputSystem.OnPointerMove(logicalX, logicalY, XenoUICacheMemory, this);
@@ -1487,6 +1490,7 @@ public class XenoEngine : IDisposable
     /// </summary>
     public void HandlePointerCancel()
     {
+        if (DrawerPointerUp(0, 0, cancelled: true)) return;
         lock (_syncRoot)
             InputSystem.OnPointerCancel(XenoUICacheMemory, this);
     }
@@ -1588,8 +1592,12 @@ public class XenoEngine : IDisposable
                 RefreshCore(canvas, width, height, _rootEntityId, identity);
             }
             RenderScaffoldChrome(canvas, width, height);
+            NeedsAnimationFrame |= _drawerState?.HasPendingDrawerNavigation == true;
         }
         completed?.Invoke();
+        // Structural completion is a cold-path boundary, outside rendering and the engine lock.
+        CompleteDrawerOperation();
+        _drawerState?.AdvancePendingDrawerNavigation(Stopwatch.GetTimestamp(), IsChromeTransitionActive);
     }
 
     /// <summary>
@@ -1918,6 +1926,7 @@ public class XenoEngine : IDisposable
             return;
         }
         EnsureRootLayout(_scaffoldChrome.Root.Id, 0, logicalWidth, logicalHeight, force: false);
+        AdvanceDrawerVisuals(Stopwatch.GetTimestamp());
         var identity = SceneVisualState.Identity;
         RenderSystem.RenderScene(canvas, XenoUICacheMemory, _scaffoldChrome.Root.Id,
             ScreenDensity, logicalWidth, logicalHeight, identity,
@@ -2139,6 +2148,7 @@ public class XenoEngine : IDisposable
 
     private void ResetCore()
     {
+        ResetDrawerRuntime();
         InputSystem.OnPointerCancel(XenoUICacheMemory, this);
         _navigationTransition = default;
         ReleaseSubscriptions();

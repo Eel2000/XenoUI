@@ -41,7 +41,7 @@ public abstract class XenoApp
     private NavigationEntry? ActiveEntry => ActiveStack.Entries.Count == 0
         ? null : ActiveStack.Entries[^1];
     public XenoPage? ActivePage => ActiveStack.Entries.Count == 0 ? null : ActiveStack.Entries[^1].Page;
-    public bool CanGoBack => _scaffold?.IsDrawerOpen == true || ActiveStack.Entries.Count > 1
+    public bool CanGoBack => _scaffold?.IsDrawerOpen == true || _scaffold?.HasPendingDrawerNavigation == true || ActiveStack.Entries.Count > 1
         || _scaffold?.CanGoBackAtRoot == true;
 
     public virtual void OnStart() { }
@@ -233,6 +233,8 @@ public abstract class XenoApp
         OnRebuildRequested?.Invoke();
     }
 
+    internal void NotifyScaffoldControlStateChanged() => OnRebuildRequested?.Invoke();
+
     private void OnWindowMetricsChanged(XenoUI.Core.NativeTunnel.NativeWindowMetrics metrics) =>
         SetWindowWidth(metrics.Width);
 
@@ -246,6 +248,8 @@ public abstract class XenoApp
     internal void HandleBackground()
     {
         if (_disposed || !_foreground) return;
+        _scaffold?.CancelPendingDrawerNavigation();
+        Engine?.HandlePointerCancel();
         _foreground = false;
         OnBackground();
     }
@@ -260,6 +264,7 @@ public abstract class XenoApp
     internal void Detach()
     {
         if (_disposed) return;
+        _scaffold?.CancelPendingDrawerNavigation();
         if (_foreground) HandleBackground();
         _committedPage?.OnDeactivated();
         foreach (var page in _pages.Values) page.OnDestroy();
