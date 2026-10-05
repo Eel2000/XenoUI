@@ -31,6 +31,13 @@ public struct TextComponent
     public TextAlignment Alignment;
 
     /// <summary>
+    /// Glyph advance measured during the cold layout pass, in logical units.
+    /// Rendering uses this value for horizontal alignment so layout and paint
+    /// share the same typographic contract on every platform font backend.
+    /// </summary>
+    public float MeasuredAdvance;
+
+    /// <summary>
     /// Index into FontTable. -1 = system default typeface.
     /// >= 0 = custom typeface (icon font, branded font, etc.)
     /// </summary>

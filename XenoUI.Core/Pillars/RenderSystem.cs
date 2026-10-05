@@ -284,19 +284,21 @@ public class RenderSystem : IDisposable
 
                 var blob = GetOrCreateTextBlob(text, physicalFontSize,
                     textComp.TypefaceId, font);
-                var blobBounds = blob.Bounds;
+                // Align by typographic advance, exactly as the cold layout pass
+                // measured the entity. Ink bounds include device/font-specific
+                // side bearings and must not be used as the layout width.
+                float advance = textComp.MeasuredAdvance * density;
                 float textX;
                 switch (textComp.Alignment)
                 {
                     case TextAlignment.Center:
-                        textX = (contentLeft + contentRight -
-                            blobBounds.Left - blobBounds.Right) / 2f;
+                        textX = (contentLeft + contentRight - advance) / 2f;
                         break;
                     case TextAlignment.End:
-                        textX = contentRight - blobBounds.Right;
+                        textX = contentRight - advance;
                         break;
                     default:
-                        textX = contentLeft - blobBounds.Left;
+                        textX = contentLeft;
                         break;
                 }
 

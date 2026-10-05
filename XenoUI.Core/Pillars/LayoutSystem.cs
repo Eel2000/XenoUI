@@ -69,6 +69,7 @@ public class LayoutSystem
             {
                 string text = cacheMemory.Strings.Get(textComp.StringId);
                 var (tw, th) = TextMeasurer(text, textComp.FontSize, textComp.TypefaceId);
+                textComp.MeasuredAdvance = tw;
 
                 ref var textCache = ref cacheMemory.LayoutCache.Get(id);
                 textCache.DesiredWidth = style.Width > 0 ? style.Width : tw + paddingH;
