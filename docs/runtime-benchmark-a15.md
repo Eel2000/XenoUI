@@ -2,7 +2,7 @@
 
 [Index](README.md) · [Runtime](architecture/runtime.md) · [Comparaison PC](runtime-benchmark.md)
 
-Ces mesures ont été exécutées **sur le téléphone**, pas extrapolées depuis le PC. Elles constituent la référence mobile de ce checkpoint non commité, sur `codex/runtime-critical-stabilization`. Les sections 1 et 2 conservent la baseline initiale ; la section 6 donne la nouvelle série après correction des allocations.
+Ces mesures ont été exécutées **sur le téléphone**, pas extrapolées depuis le PC. Elles constituent la référence mobile sur `codex/runtime-critical-stabilization` (correctifs et premières mesures commités dans `5f50e38`). Les sections 1 et 2 conservent la baseline initiale ; la section 6 donne la nouvelle série après correction des allocations.
 
 ## Conditions
 
@@ -132,6 +132,49 @@ SampleApp corrigée reconstruite intégralement et réinstallée sur l'A15 : Hom
 
 Les prochains correctifs exigent un profiling attribué des misses Skia, du résidu des sauts aléatoires, des arbres d'items complexes (collections enfants, callbacks, abonnements) et une politique de recyclage bornée. Le contrat zéro-allocation ne peut pas inclure arbitrairement un builder développeur créant des chaînes ou closures à chaque entrée d'item. Les allocations natives restent à mesurer séparément.
 
+## 7. Collections GC soutenues sur la surface GL A15
+
+Le mode dédié `gc-stress` exécute directement le banc GL, sans passer par le benchmark CPU. Il ne contient aucun appel à `GC.Collect()` ni attente de finalizers. Le runtime Core/Android/iOS n'en contient pas non plus ; le benchmark CPU comparatif en utilise avant chaque fenêtre, hors compteurs publiés.
+
+Par scénario : 120 frames de warm-up puis 2 700 frames mesurées, trois scénarios successifs dans le même processus. Les compteurs `GC.CollectionCount(0/1/2)` sont capturés immédiatement après la dernière frame, **avant** le tri, la création des statistiques et la sérialisation. La construction, le warm-up, la destruction et les statistiques sont hors de chaque fenêtre. Aucune collection forcée entre scénarios ; le remplissage du heap précédent peut donc influencer le suivant.
+
+Les allocations `Refresh` sont comptées sur le thread GL. Le delta `GC.GetTotalAllocatedBytes(false)` concerne approximativement **tout le processus**, y compris callbacks natifs/SkiaSharp et autres threads ; il n'est pas une mesure de mémoire retenue. Les compteurs GC concernent aussi le processus, pas seulement `Refresh`. Les colonnes par génération ne doivent pas être additionnées comme un nombre de pauses indépendantes.
+
+Ce test compte les collections, mais ne mesure pas leur durée de pause et ne distingue pas précisément leur origine. Le temps CPU d'une frame ou son maximum n'est pas une durée de GC. ART/Java, allocations natives et présentation SurfaceFlinger ne sont pas couverts par les compteurs .NET.
+
+Résultats A15, Release JIT, surface 1080 × 2340, densité 2,8125 :
+
+| Scénario | Fenêtre | Items construits | B/Refresh | Allocation Refresh totale | Gen0 | Gen1 |
+|---|---:|---:|---:|---:|---:|---:|
+| Scroll progressif, nouveaux textes | 29,963 s | 900 | 80,01 | 216 040 B | 0 | 0 |
+| Sauts aléatoires, nouveaux textes | 29,970 s | 143 062 | 5 040,11 | 13 608 288 B | **3** | 0 |
+| Sauts alternés, libellé constant préparé | 29,963 s | 143 100 | 0 | 0 B | 0 | 0 |
+
+`GC.MaxGeneration = 1` sur ce runtime Mono : Gen1 est la génération maximale exposée. La valeur Gen2 conservée dans le JSON n'est pas une troisième génération supportée et n'est pas utilisée pour la conclusion. Les trois collections Gen0 des sauts correspondent à environ 6 collections/minute **sur cette fenêtre**, pas une prédiction de fréquence sur toute session.
+
+| Scénario | CPU Refresh p95 | p99 | Maximum |
+|---|---:|---:|---:|
+| Scroll progressif | 1,173 ms | 1,573 ms | 3,903 ms |
+| Sauts aléatoires, nouveaux textes | 1,942 ms | 2,489 ms | 26,749 ms |
+| Sauts alternés, libellé préparé | 2,025 ms | 2,344 ms | 4,968 ms |
+
+Le maximum de 26,749 ms et l'intervalle maximal entre callbacks de 31,448 ms dans le scénario allouant sont préoccupants, mais aucune trace ne permet de les attribuer à un GC particulier. Ce n'est pas une mesure de durée de pause GC ni de frame effectivement présentée.
+
+Le compteur global approximatif renvoie 0 pour le scroll malgré 216 040 B comptés sur le thread, et 13 255 208 B pour les sauts. Il est donc insuffisamment précis sur ces fenêtres pour quantifier les allocations hors `Refresh` ; ses zéros ne signifient pas absence d'allocation du processus. Il reste un diagnostic brut, pas une métrique d'acceptation.
+
+État thermique Android 3 avant/pendant, 2 après ; relevés finaux AP 45,5 °C et SKIN 41,9 °C, toujours en charge USB. Une seule série, appareil chaud. Le banc a été arrêté après récupération du rapport, puis SampleApp remise au premier plan. Aucune erreur AndroidRuntime du PID du banc dans le log consulté. Données locales : `artifacts/a15-gc-stress.json`.
+
+Reproduction après reconstruction/installation du benchmark :
+
+```powershell
+adb -s R58X70F8NPN shell am force-stop com.xenoui.benchmarks
+adb -s R58X70F8NPN shell am start -W -n com.xenoui.benchmarks/com.xenoui.benchmarks.MainActivity --ez gc-stress true
+# Attendre XenoBenchmark: GC_COMPLETE, puis récupérer le rapport.
+adb -s R58X70F8NPN pull /sdcard/Android/data/com.xenoui.benchmarks/files/gc-stress.json artifacts/a15-gc-stress.json
+```
+
 ## Conclusion
 
 Le zéro-allocation est confirmé sur les frames stabilisées **testées**, et après correction sur la matérialisation GL à libellé constant préparé. Le scénario avec nouveaux textes reste allouant ; les grands sauts avaient provoqué trois GC Gen0 dans la baseline, aucun dans la nouvelle fenêtre courte. Le résidu des sauts aléatoires, les traces de présentation/jank, TTFD, mémoire native soutenue et packaging de production restent ouverts.
+
+Le test soutenu de la section 7 montre toutefois **trois GC Gen0 sur 2 700 grands sauts GL à nouveaux textes** : l'absence de GC dans une fenêtre courte ne valide pas l'objectif zéro pression GC pendant toute l'interaction.

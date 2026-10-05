@@ -12,6 +12,11 @@ public sealed class MainActivity : Activity
         var status = new TextView(this) { Text = "XenoUI device benchmark running…" };
         SetContentView(status);
         string directory = GetExternalFilesDir(null)!.AbsolutePath;
+        if (Intent?.GetBooleanExtra("gc-stress", false) == true)
+        {
+            SetContentView(new DeviceFrameBenchmarkView(this, directory, gcStress: true));
+            return;
+        }
         _ = Task.Run(() =>
         {
             try

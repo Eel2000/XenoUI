@@ -82,7 +82,7 @@ Ce document transforme l’audit du dépôt en décisions explicites. Il ne remp
 | P0 | absence CI/runtime iOS validé | promesse multiplateforme fragile | build + tests + smoke iOS macOS |
 | P0 | accessibilité sémantique absente | application non inclusive/non publiable | arbre sémantique TalkBack/VoiceOver testé |
 | P0 | APIs/ressources natives et callbacks tardifs | crash/UAF navigation ou teardown | tests génération, dispose et stress back |
-| P1 | matérialisation lazy avec nouveaux textes encore allouante | après réutilisation du journal/police sur A15 : 80 B/op progressif, 4 880,30 B/saut CPU ; libellé constant à 0 B sur GL mais 0,73 B/saut aléatoire CPU inexpliqué | profiling attribué des misses/arbres complexes + tests soutenus et traces de présentation |
+| P1 | matérialisation lazy avec nouveaux textes encore allouante | A15 : environ 80 B/frame progressif ; stress GL 2 700 sauts : 5 040,11 B/frame et 3 GC Gen0 en ~30 s ; libellé constant à 0 B/GC sur sauts alternés GL mais 0,73 B/saut aléatoire CPU inexpliqué | profiling attribué des misses/arbres complexes + traces de pauses GC et présentation |
 | P1 | composition statique globale | multi-engine non sûr | contexte explicite ou contrainte enforceable |
 | P1 | reconstruction totale | coût et churn grands écrans | métriques + stratégie keyed/subtree sûre |
 | P1 | style TextInput limité | API peu flexible | objet de style/thème documenté |
