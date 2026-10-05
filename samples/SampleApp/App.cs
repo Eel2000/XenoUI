@@ -49,10 +49,12 @@ public class App : XenoApp
                 .Opacity(0.7f, 1))
             .Fab(x => x.Opacity(0, 1).Scale(0.8f, 1))
             .Duration(250).Easing(NavEasing.Emphasized).Build(),
+        DrawerOpenTransition = DrawerTransitions.Open(DrawerSlideDirection.FromLeft, 340),
+        DrawerCloseTransition = DrawerTransitions.Close(DrawerSlideDirection.FromLeft, 280),
         ReselectionBehavior = NavigationReselectionBehavior.PreserveStack,
         BottomBar = ShowcaseChrome.BottomBar,
         NavigationRail = ShowcaseChrome.Rail,
-        PermanentDrawer = ShowcaseChrome.Drawer,
+        Drawer = ShowcaseChrome.Drawer,
         FloatingActionButton = ShowcaseChrome.Fab,
         FabPlacement = FloatingActionButtonPlacement.BottomEnd
     };
@@ -67,16 +69,16 @@ public class App : XenoApp
         Page<TextInputPage>();
         _navigation.TransitionFromTo<HomePage, ShowcasePage>(
             NavTransitions.SlideHorizontal(280),
-            NavTransitions.SlideHorizontalBack(260));
+            NavTransitions.SlideHorizontalBack(280));
         _navigation.TransitionFromTo<ShowcasePage, ContactsPage>(
             NavTransitions.SlideHorizontal(280),
-            NavTransitions.SlideHorizontalBack(260));
+            NavTransitions.SlideHorizontalBack(280));
         //_navigation.TransitionFromTo<ShowcasePage, ContactsPage>(
         //    NavTransitions.FadeThrough(280),
         //    NavTransitions.FadeThrough(250));
         _navigation.TransitionFromTo<ContactsPage, LabPage>(
             NavTransitions.SlideHorizontal(300),
-            NavTransitions.SlideHorizontalBack(260));
+            NavTransitions.SlideHorizontalBack(280));
         TransitionFromTo<HomePage, TextInputPage>(NavTransitions.SlideVertical());
         UseNavigationScaffold(_navigation);
     }

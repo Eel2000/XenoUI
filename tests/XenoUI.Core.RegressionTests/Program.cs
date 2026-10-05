@@ -1279,6 +1279,12 @@ var tests = new (string Name, Action Run)[]
         Equal(NavigationMode.Drawer, app.Navigation.EffectiveMode);
         Equal(detailRoot, app.SceneRoot(0));
         Equal(secondRoot, app.SceneRoot(1));
+        Equal(false, app.Navigation.IsDrawerOpen);
+        app.Navigation.OpenDrawer();
+        Equal(true, app.Navigation.IsDrawerOpen);
+        Equal(0f, engine.XenoUICacheMemory.Transforms.Get(app.RootEntityId).X);
+        Equal(true, app.TryGoBack());
+        Equal(false, app.Navigation.IsDrawerOpen);
         app.Navigation.SelectDestination(0);
         Equal(typeof(ScaffoldDetailsPage), app.ActivePage?.GetType());
         Equal(true, app.CanGoBack);
@@ -1403,6 +1409,7 @@ var tests = new (string Name, Action Run)[]
         ref var textData = ref engine.XenoUICacheMemory.Texts.Get(text);
         ref var textLayout = ref engine.XenoUICacheMemory.LayoutCache.Get(text);
         Equal(TextAlignment.Center, textData.Alignment);
+        Equal(40f, textData.MeasuredAdvance);
         Equal(60f, textLayout.DesiredWidth);
         Equal(30f, textLayout.DesiredHeight);
     }),

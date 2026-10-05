@@ -8,6 +8,40 @@ public enum NavigationMode : byte { Automatic, BottomBar, Rail, Drawer }
 public enum WindowSizeClass : byte { Compact, Medium, Expanded }
 public enum NavigationReselectionBehavior : byte { PreserveStack, PopToRoot }
 public enum FloatingActionButtonPlacement : byte { BottomEnd, BottomCenter }
+public enum DrawerSlideDirection : byte { FromLeft, FromRight, FromTop, FromBottom }
+
+public static class DrawerTransitions
+{
+    public static NavTransition Open(DrawerSlideDirection direction = DrawerSlideDirection.FromLeft,
+        int duration = 300)
+    {
+        var (x, y) = Offset(direction);
+        return NavTransition.Create()
+            .Enter(scene => scene.TranslateX(x, 0, NavEasing.Emphasized)
+                .TranslateY(y, 0, NavEasing.Emphasized).Opacity(0.72f, 1, NavEasing.EaseOut))
+            .Exit(scene => scene.Opacity(1, 0, NavEasing.EaseOut))
+            .Duration(duration).Build();
+    }
+
+    public static NavTransition Close(DrawerSlideDirection direction = DrawerSlideDirection.FromLeft,
+        int duration = 260)
+    {
+        var (x, y) = Offset(direction);
+        return NavTransition.Create()
+            .Enter(scene => scene.Opacity(0, 1, NavEasing.EaseOut))
+            .Exit(scene => scene.TranslateX(0, x, NavEasing.Emphasized)
+                .TranslateY(0, y, NavEasing.Emphasized).Opacity(1, 0.72f, NavEasing.EaseIn))
+            .Duration(duration).Build();
+    }
+
+    private static (float X, float Y) Offset(DrawerSlideDirection direction) => direction switch
+    {
+        DrawerSlideDirection.FromRight => (1, 0),
+        DrawerSlideDirection.FromTop => (0, -1),
+        DrawerSlideDirection.FromBottom => (0, 1),
+        _ => (-1, 0)
+    };
+}
 
 public static class NavigationFab
 {
@@ -65,7 +99,12 @@ public readonly struct NavigationPresentationContext
     }
 
     public void Select(int index, NavigationReselectionBehavior behavior = NavigationReselectionBehavior.PreserveStack) =>
-        _app.SelectScaffoldDestination(index, behavior);
+        _state.SelectFromChrome(index, behavior);
+
+    public bool IsDrawerOpen => _state.IsDrawerOpen;
+    public void OpenDrawer() => _state.OpenDrawer();
+    public void CloseDrawer() => _state.CloseDrawer();
+    public void ToggleDrawer() => _state.ToggleDrawer();
 
     public XenoComponent RegisterItem(int index, XenoComponent surface,
         XenoComponent icon = default, XenoComponent label = default,
@@ -110,11 +149,15 @@ public sealed class NavigationScaffoldState
     private Func<Type, object>? _createStack;
     private XenoApp? _app;
     private int _selectedIndex;
+    private bool _isDrawerOpen;
     private WindowSizeClass _windowSizeClass = WindowSizeClass.Compact;
     private NavTransition _destinationTransition = NavTransitions.FadeThrough();
     private NavTransition _chromeTransition = NavTransitions.ScaleFade(180);
     private NavigationSelectionTransition _selectionTransition =
         NavigationSelectionTransitions.FadeScale();
+    private Func<NavigationPresentationContext, XenoComponent>? _drawer;
+    private NavTransition _drawerOpenTransition = DrawerTransitions.Open();
+    private NavTransition _drawerCloseTransition = DrawerTransitions.Close();
 
     public NavigationScaffoldState(params NavigationDestination[] destinations)
     {
@@ -127,6 +170,7 @@ public sealed class NavigationScaffoldState
 
     public IReadOnlyList<NavigationDestination> Destinations => _destinations;
     public int SelectedIndex => _selectedIndex;
+    public bool IsDrawerOpen => _isDrawerOpen;
     public NavigationMode Mode { get; init; } = NavigationMode.Automatic;
     public NavigationReselectionBehavior ReselectionBehavior { get; init; } = NavigationReselectionBehavior.PreserveStack;
     public NavTransition DestinationTransition
@@ -158,10 +202,30 @@ public sealed class NavigationScaffoldState
     public NavigationSelectionTransition? BottomBarSelectionTransition { get; init; }
     public NavigationSelectionTransition? RailSelectionTransition { get; init; }
     public NavigationSelectionTransition? DrawerSelectionTransition { get; init; }
+    public NavTransition DrawerOpenTransition
+    {
+        get => _drawerOpenTransition;
+        init => _drawerOpenTransition = value ?? throw new ArgumentNullException(nameof(value));
+    }
+    public NavTransition DrawerCloseTransition
+    {
+        get => _drawerCloseTransition;
+        init => _drawerCloseTransition = value ?? throw new ArgumentNullException(nameof(value));
+    }
     public bool ReducedMotion { get; set; }
     public Func<NavigationPresentationContext, XenoComponent>? BottomBar { get; init; }
     public Func<NavigationPresentationContext, XenoComponent>? NavigationRail { get; init; }
-    public Func<NavigationPresentationContext, XenoComponent>? PermanentDrawer { get; init; }
+    public Func<NavigationPresentationContext, XenoComponent>? Drawer
+    {
+        get => _drawer;
+        init => _drawer = value;
+    }
+    /// <summary>Compatibility alias. Drawers are modal overlays in V1.</summary>
+    public Func<NavigationPresentationContext, XenoComponent>? PermanentDrawer
+    {
+        get => _drawer;
+        init => _drawer = value;
+    }
     public Func<NavigationPresentationContext, XenoComponent>? FloatingActionButton { get; init; }
     public FloatingActionButtonPlacement FabPlacement { get; init; } =
         FloatingActionButtonPlacement.BottomEnd;
@@ -182,6 +246,23 @@ public sealed class NavigationScaffoldState
     {
         if (_app == null) throw new InvalidOperationException("NavigationScaffold is not attached.");
         _app.SelectScaffoldDestination(index, behavior);
+    }
+
+    public void OpenDrawer() => SetDrawerOpen(true);
+    public void CloseDrawer() => SetDrawerOpen(false);
+    public void ToggleDrawer() => SetDrawerOpen(!_isDrawerOpen);
+
+    internal void SelectFromChrome(int index, NavigationReselectionBehavior behavior)
+    {
+        _app!.SelectScaffoldDestination(index, behavior);
+        if (EffectiveMode == NavigationMode.Drawer) CloseDrawer();
+    }
+
+    internal bool TryCloseDrawer()
+    {
+        if (EffectiveMode != NavigationMode.Drawer || !_isDrawerOpen) return false;
+        CloseDrawer();
+        return true;
     }
 
     /// <summary>Overrides the primary-navigation transition for one ordered pair.</summary>
@@ -260,13 +341,13 @@ public sealed class NavigationScaffoldState
         if (next == _windowSizeClass) return false;
         var before = EffectiveMode;
         _windowSizeClass = next;
+        if (EffectiveMode != NavigationMode.Drawer) _isDrawerOpen = false;
         return before != EffectiveMode;
     }
 
     internal float ContentInset => EffectiveMode switch
     {
         NavigationMode.Rail => 92,
-        NavigationMode.Drawer => 280,
         _ => 0
     };
     internal XenoComponent BuildChrome()
@@ -279,8 +360,7 @@ public sealed class NavigationScaffoldState
         {
             NavigationMode.Rail => Compose.Row(BuildRail(context), Compose.Spacer())
                 .CrossAxis(CrossAxisAlignment.Stretch),
-            NavigationMode.Drawer => Compose.Row(BuildDrawer(context), Compose.Spacer())
-                .CrossAxis(CrossAxisAlignment.Stretch),
+            NavigationMode.Drawer => BuildDrawerOverlay(context),
             _ => Compose.Column(Compose.Spacer(), BuildBottomBar(context))
                 .CrossAxis(CrossAxisAlignment.Stretch)
         };
@@ -412,7 +492,7 @@ public sealed class NavigationScaffoldState
 
     private XenoComponent BuildDrawer(in NavigationPresentationContext context)
     {
-        if (PermanentDrawer != null) return PermanentDrawer(context);
+        if (_drawer != null) return _drawer(context);
         var items = new XenoComponent[_destinations.Length + 1];
         items[0] = Compose.Column(
             Compose.Text("XenoUI", 22).TextColor(0xFF211047),
@@ -422,6 +502,38 @@ public sealed class NavigationScaffoldState
             items[i + 1] = BuildItem(i, vertical: false, drawer: true, expand: false);
         return Compose.Column(items).Width(280).Padding(18, 24).Gap(8)
             .Background(0xFFF8F7FC).CrossAxis(CrossAxisAlignment.Stretch);
+    }
+
+    private XenoComponent BuildDrawerOverlay(in NavigationPresentationContext context)
+    {
+        if (!_isDrawerOpen)
+        {
+            var menu = Compose.Box(48, 48,
+                    Compose.Icon(new IconDef("\uf0c9", DefaultIconFont), 20)
+                        .TextColor(0xFFFFFFFF))
+                .Background(0xFF211047).CornerRadius(15).Elevation(6)
+                .CenterContent().Clickable(ToggleDrawer);
+            return Compose.Column(
+                    Compose.Row(menu, Compose.Spacer()),
+                    Compose.Spacer())
+                .Padding(Spacing.Only(left: 16, top: 16))
+                .CrossAxis(CrossAxisAlignment.Stretch);
+        }
+
+        var scrim = Compose.Box().Background(0x66000000).Clickable(CloseDrawer)
+            .AlignSelf(CrossAxisAlignment.Stretch);
+        var drawerLayer = Compose.Row(BuildDrawer(context), Compose.Spacer())
+            .CrossAxis(CrossAxisAlignment.Stretch)
+            .AlignSelf(CrossAxisAlignment.Stretch);
+        return Compose.ZStack(scrim, drawerLayer)
+            .CrossAxis(CrossAxisAlignment.Stretch);
+    }
+
+    private void SetDrawerOpen(bool open)
+    {
+        if (EffectiveMode != NavigationMode.Drawer || _isDrawerOpen == open) return;
+        _isDrawerOpen = open;
+        _app?.RebuildScaffoldChrome(open ? _drawerOpenTransition : _drawerCloseTransition);
     }
 
     private XenoComponent BuildItem(int index, bool vertical, bool drawer, bool expand)
@@ -440,7 +552,7 @@ public sealed class NavigationScaffoldState
                 .Gap(12).CrossAxis(CrossAxisAlignment.Center);
         var surface = content.FlexGrow(expand ? 1 : 0).Padding(drawer ? 14 : 7, drawer ? 12 : 5)
             .Background(selected ? 0xFFEDE9FE : 0x00FFFFFF).CornerRadius(16)
-            .Clickable(() => _app!.SelectScaffoldDestination(index, ReselectionBehavior));
+            .Clickable(() => SelectFromChrome(index, ReselectionBehavior));
         var engine = _app?.Engine;
         if (engine != null && _chromeItems != null)
             _chromeItems[index] = new NavigationChromeItemHandles(

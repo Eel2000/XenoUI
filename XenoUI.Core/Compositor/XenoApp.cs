@@ -111,6 +111,7 @@ public abstract class XenoApp
 
     public bool TryGoBack()
     {
+        if (_scaffold?.TryCloseDrawer() == true) return true;
         var stack = ActiveStack;
         if (stack.Entries.Count <= 1) return false;
         var outgoing = stack.Entries[^1];
@@ -218,6 +219,16 @@ public abstract class XenoApp
             _scaffold.InitializeChromeSelection();
             OnRebuildRequested?.Invoke();
         }
+    }
+
+    internal void RebuildScaffoldChrome(NavTransition? transition = null)
+    {
+        if (_scaffold == null || !_started || Engine == null) return;
+        var chrome = Engine.ReplaceScaffoldChrome(() => _scaffold.BuildChrome(),
+            _scaffold.ContentInset, transition ?? _scaffold.ChromeTransition);
+        _scaffold.SetChromeScene(chrome);
+        _scaffold.InitializeChromeSelection();
+        OnRebuildRequested?.Invoke();
     }
 
     private void OnWindowMetricsChanged(XenoUI.Core.NativeTunnel.NativeWindowMetrics metrics) =>

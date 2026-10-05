@@ -44,7 +44,12 @@ internal static class ShowcaseChrome
                 .Background(ShowcaseTheme.White).CornerRadius(15).CenterContent(),
             Column(Text("Xeno Studio", 18).TextColor(ShowcaseTheme.White),
                 Text("Framework gallery", 11).TextColor(0xFFAEB8D4)).Gap(2)
-                .Margin(Spacing.Only(left: 12)))
+                .Margin(Spacing.Only(left: 12)),
+            Spacer(),
+            Box(38, 38, Icon(new IconDef("\uf00d", "Font Awesome 5 Free-Solid-900"), 16)
+                    .TextColor(ShowcaseTheme.White))
+                .Background(ShowcaseTheme.NightSoft).CornerRadius(12).CenterContent()
+                .Clickable(context.CloseDrawer))
             .CrossAxis(CrossAxisAlignment.Center).Margin(Spacing.Only(bottom: 18));
         items[1] = Text("WORKSPACE", 10).TextColor(0xFF818AA7)
             .Margin(Spacing.Only(left: 8, bottom: 4));
