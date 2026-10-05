@@ -7,6 +7,7 @@ namespace XenoUI.Core.Compositor;
 public enum NavigationMode : byte { Automatic, BottomBar, Rail, Drawer }
 public enum WindowSizeClass : byte { Compact, Medium, Expanded }
 public enum NavigationReselectionBehavior : byte { PreserveStack, PopToRoot }
+public enum NavigationRootBackBehavior : byte { PlatformDefault, Exit, ReturnToInitialDestination, PreviousDestination }
 public enum FloatingActionButtonPlacement : byte { BottomEnd, BottomCenter }
 public enum DrawerSlideDirection : byte { FromLeft, FromRight, FromTop, FromBottom }
 
@@ -149,6 +150,8 @@ public sealed class NavigationScaffoldState
     private Func<Type, object>? _createStack;
     private XenoApp? _app;
     private int _selectedIndex;
+    private readonly List<int> _destinationHistory = new();
+    private NavigationRootBackBehavior _platformRootBackBehavior = NavigationRootBackBehavior.Exit;
     private bool _isDrawerOpen;
     private WindowSizeClass _windowSizeClass = WindowSizeClass.Compact;
     private NavTransition _destinationTransition = NavTransitions.FadeThrough();
@@ -172,6 +175,8 @@ public sealed class NavigationScaffoldState
     public int SelectedIndex => _selectedIndex;
     public bool IsDrawerOpen => _isDrawerOpen;
     public NavigationMode Mode { get; init; } = NavigationMode.Automatic;
+    public int InitialDestinationIndex { get; init; }
+    public NavigationRootBackBehavior RootBackBehavior { get; init; } = NavigationRootBackBehavior.PlatformDefault;
     public NavigationReselectionBehavior ReselectionBehavior { get; init; } = NavigationReselectionBehavior.PreserveStack;
     public NavTransition DestinationTransition
     {
@@ -213,6 +218,8 @@ public sealed class NavigationScaffoldState
         init => _drawerCloseTransition = value ?? throw new ArgumentNullException(nameof(value));
     }
     public bool ReducedMotion { get; set; }
+    /// <summary>Hides bottom navigation and its FAB while IME is visible, without rebuilding either scene.</summary>
+    public bool HideBottomBarWhenKeyboardVisible { get; init; } = true;
     public Func<NavigationPresentationContext, XenoComponent>? BottomBar { get; init; }
     public Func<NavigationPresentationContext, XenoComponent>? NavigationRail { get; init; }
     public Func<NavigationPresentationContext, XenoComponent>? Drawer
@@ -246,6 +253,7 @@ public sealed class NavigationScaffoldState
     {
         if (_app == null) throw new InvalidOperationException("NavigationScaffold is not attached.");
         _app.SelectScaffoldDestination(index, behavior);
+        if (EffectiveMode == NavigationMode.Drawer) CloseDrawer();
     }
 
     public void OpenDrawer() => SetDrawerOpen(true);
@@ -264,6 +272,35 @@ public sealed class NavigationScaffoldState
         CloseDrawer();
         return true;
     }
+
+    private NavigationRootBackBehavior EffectiveRootBackBehavior =>
+        RootBackBehavior != NavigationRootBackBehavior.PlatformDefault ? RootBackBehavior :
+        _platformRootBackBehavior;
+
+    internal bool CanGoBackAtRoot => EffectiveRootBackBehavior switch
+    {
+        NavigationRootBackBehavior.ReturnToInitialDestination => _selectedIndex != InitialDestinationIndex,
+        NavigationRootBackBehavior.PreviousDestination => _destinationHistory.Count > 0,
+        _ => false
+    };
+
+    internal bool TryGoBackAtRoot()
+    {
+        if (!CanGoBackAtRoot) return false;
+        int target = InitialDestinationIndex;
+        if (EffectiveRootBackBehavior == NavigationRootBackBehavior.PreviousDestination)
+        {
+            target = _destinationHistory[^1];
+            _destinationHistory.RemoveAt(_destinationHistory.Count - 1);
+        }
+        // Back consumes history rather than recording another forward selection.
+        _returningToDestination = true;
+        try { _app!.SelectScaffoldDestination(target, NavigationReselectionBehavior.PreserveStack); }
+        finally { _returningToDestination = false; }
+        return true;
+    }
+
+    private bool _returningToDestination;
 
     /// <summary>Overrides the primary-navigation transition for one ordered pair.</summary>
     public void TransitionFromTo<TFrom, TTo>(NavTransition forward, NavTransition backward)
@@ -285,9 +322,17 @@ public sealed class NavigationScaffoldState
 
     internal void Attach(XenoApp app, Func<Type, object> createStack, Func<Type, XenoPage> resolvePage)
     {
+        if ((uint)InitialDestinationIndex >= (uint)_destinations.Length)
+            throw new ArgumentOutOfRangeException(nameof(InitialDestinationIndex));
+        if (!Enum.IsDefined(RootBackBehavior))
+            throw new ArgumentOutOfRangeException(nameof(RootBackBehavior));
         if (_app != null && !ReferenceEquals(_app, app))
             throw new InvalidOperationException("This NavigationScaffoldState is already attached to another app.");
+        if (_app == null) _selectedIndex = InitialDestinationIndex;
         _app = app;
+        _platformRootBackBehavior = app.Native.Get<XenoUI.Core.NativeTunnel.INavigationPlatformCapability>()?
+            .ReturnsToInitialDestination == true
+            ? NavigationRootBackBehavior.ReturnToInitialDestination : NavigationRootBackBehavior.Exit;
         _createStack = createStack;
         _stacks ??= new object[_destinations.Length];
         _host ??= new ScaffoldSceneHost(Enumerable.Range(0, _destinations.Length)
@@ -315,6 +360,13 @@ public sealed class NavigationScaffoldState
             return true;
         }
         EnsureStack(index);
+        if (!_returningToDestination && EffectiveRootBackBehavior == NavigationRootBackBehavior.PreviousDestination)
+        {
+            // Unique MRU history is bounded by destination count, never by tap count.
+            _destinationHistory.Remove(index);
+            _destinationHistory.Remove(previousIndex);
+            _destinationHistory.Add(previousIndex);
+        }
         _selectedIndex = index;
         _host!.PreviousDestinationId = previousIndex;
         _host.ActiveDestinationId = index;
@@ -353,6 +405,8 @@ public sealed class NavigationScaffoldState
     internal XenoComponent BuildChrome()
     {
         var app = _app ?? throw new InvalidOperationException("NavigationScaffold is not attached.");
+        app.Engine!.ConfigureScaffoldKeyboardChrome(
+            HideBottomBarWhenKeyboardVisible && EffectiveMode == NavigationMode.BottomBar);
         ClearChromeRegistrations();
         var context = new NavigationPresentationContext(app, this, _destinations,
             _selectedIndex, EffectiveMode, _windowSizeClass, app.ActivePage!);

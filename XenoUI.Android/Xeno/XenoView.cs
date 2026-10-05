@@ -38,6 +38,7 @@ namespace XenoUI.Android.Xeno
             // Discover the developer's XenoApp subclass
             _app = XenoAppDiscovery.Find();
             _app.Engine = _engine;
+            _app.Native.Register<INavigationPlatformCapability>(new NavigationPlatformCapability(true));
             _app.Native.Register<ITextInputCapability>(new AndroidTextInputCapability(this));
             _app.Native.Register<IClipboardCapability>(new AndroidClipboardCapability(context));
             float animatorScale = global::Android.Provider.Settings.Global.GetFloat(
@@ -119,7 +120,7 @@ namespace XenoUI.Android.Xeno
                 int imeBottom = insets.GetInsets(WindowInsets.Type.Ime()).Bottom;
                 int systemBottom = insets.GetInsets(WindowInsets.Type.SystemBars()).Bottom;
                 _engine.SetViewportBottomInset(Math.Max(imeBottom, systemBottom) /
-                    Math.Max(density, 1f));
+                    Math.Max(density, 1f), insets.IsVisible(WindowInsets.Type.Ime()));
                 Invalidate();
             }
             return applied;

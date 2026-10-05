@@ -40,6 +40,10 @@ public class XenoEngine : IDisposable
     private RetainedSceneHandle _scaffoldChrome = RetainedSceneHandle.None;
     private bool _usesScaffoldHost;
     private float _scaffoldContentInset;
+    private bool _keyboardVisible;
+    private bool _hideScaffoldChromeForKeyboard;
+    internal bool IsScaffoldChromeHidden => _keyboardVisible && _hideScaffoldChromeForKeyboard;
+    internal void ConfigureScaffoldKeyboardChrome(bool hide) => _hideScaffoldChromeForKeyboard = hide;
     private TextEditController? _activeTextController;
     private bool _revealFocusedEditor;
     private Timer? _caretBlinkTimer;
@@ -650,13 +654,28 @@ public class XenoEngine : IDisposable
 
     /// <summary>Area covered by the on-screen keyboard, in logical units.</summary>
     public void SetViewportBottomInset(float inset)
+        => SetViewportBottomInset(inset, keyboardVisible: inset > 0);
+
+    /// <summary>Separates IME visibility from safe-area/system-bar insets.</summary>
+    public void SetViewportBottomInset(float inset, bool keyboardVisible)
     {
         if (!float.IsFinite(inset) || inset < 0)
             throw new ArgumentOutOfRangeException(nameof(inset));
         lock (_syncRoot)
         {
-            if (Math.Abs(_viewportBottomInset - inset) < 0.5f) return;
+            if (Math.Abs(_viewportBottomInset - inset) < 0.5f && _keyboardVisible == keyboardVisible) return;
             _viewportBottomInset = inset;
+            _keyboardVisible = keyboardVisible;
+            if (IsScaffoldChromeHidden)
+            {
+                InputSystem.OnPointerCancel(XenoUICacheMemory, this);
+                CompleteChromeTransitionCore();
+                if (_selectionTransition.IsActive)
+                {
+                    ApplyNavigationSelectionProgress(1);
+                    _selectionTransition = default;
+                }
+            }
             RedrawRequested?.Invoke();
         }
     }
@@ -710,6 +729,7 @@ public class XenoEngine : IDisposable
         if ((uint)id >= (uint)XenoUICacheMemory.EntityCount) return false;
         ref var state = ref XenoUICacheMemory.EntityStates.Get(id);
         if (!state.IsAlive) return false;
+        if (IsScaffoldChromeHidden && state.SceneId == _scaffoldChrome.SceneId) return false;
         // Low-level hosts created through Compose.Mount intentionally have no
         // scene owner and remain interactive for backwards compatibility.
         if (state.SceneId == 0) return true;
@@ -1873,7 +1893,7 @@ public class XenoEngine : IDisposable
 
     private void RenderScaffoldChrome(SKCanvas canvas, float width, float height)
     {
-        if (!_usesScaffoldHost || !_scaffoldChrome.IsValid ||
+        if (IsScaffoldChromeHidden || !_usesScaffoldHost || !_scaffoldChrome.IsValid ||
             !IsAlive(_scaffoldChrome.Root)) return;
         EvaluateNavigationSelectionCore(Stopwatch.GetTimestamp(), stopAfterEvaluation: false);
         float safeDensity = ScreenDensity <= 0f ? 1f : ScreenDensity;

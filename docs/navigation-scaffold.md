@@ -32,7 +32,7 @@ public sealed class App : XenoApp
 }
 ```
 
-Il n’est pas nécessaire d’appeler `Navigate<HomePage>()` : la première destination devient la racine initiale. `Automatic` choisit BottomBar sous 600 dp, Rail de 600 à 839 dp et Drawer permanent à partir de 840 dp. Changer de classe de fenêtre recompose uniquement le chrome et relayout les roots si leur viewport utile change ; aucune destination n’est recomposée.
+Il n’est pas nécessaire d’appeler `Navigate<HomePage>()` : `InitialDestinationIndex` (0 par défaut) désigne la destination initiale. `Automatic` choisit BottomBar sous 600 dp, Rail de 600 à 839 dp et Drawer modal à partir de 840 dp. Changer de classe de fenêtre recompose uniquement le chrome et relayout les roots si leur viewport utile change ; aucune destination n’est recomposée.
 
 Une destination est composée paresseusement lors de sa première sélection. Une fois montée, elle conserve exactement le même root ECS, ses handles, son scroll, sa fenêtre lazy et ses contrôleurs texte. Revenir sur une destination déjà visitée ne rappelle pas `Body()`.
 
@@ -65,6 +65,28 @@ bool consumed = TryGoBack();
 ```
 
 Depuis une page, `Navigate<DetailsPage>()` pousse le détail dans la pile de la destination active. Android délègue au système uniquement lorsque `TryGoBack()` retourne `false`.
+
+### Retour à la racine : conventions de plateforme
+
+`RootBackBehavior` vaut `PlatformDefault`. Le host fournit la convention via `INavigationPlatformCapability` dans NativeTunnel, sans types Android/UIKit dans Core :
+
+- Android : fermer le drawer modal, dépiler les détails, puis revenir à la destination initiale avant de déléguer la sortie au système.
+- iOS : fermer le drawer ou dépiler les détails ; une racine ne déclenche pas de changement d'onglet ni de sortie simulée.
+- Host sans capacité : comportement `Exit` (le framework retourne `false`, il ne ferme pas lui-même l'application).
+
+Le clavier reste géré par l'IME natif avant le callback de navigation Android. Le retour vers la destination initiale restaure sa pile existante, y compris un détail encore ouvert, sans la vider ni recomposer sa page.
+
+```csharp
+private readonly NavigationScaffoldState _navigation = new(...)
+{
+    InitialDestinationIndex = 0,
+    RootBackBehavior = NavigationRootBackBehavior.PlatformDefault
+};
+```
+
+Les alternatives explicites sont `Exit`, `ReturnToInitialDestination` et `PreviousDestination`. Cette dernière conserve un historique MRU sans doublons, borné au nombre de destinations : Retour consomme cet historique sans y enregistrer son propre changement. Un changement d'onglet n'ajoute jamais une page dans une pile de détails. `CanGoBack` inclut la politique de racine, afin que le host Android enregistre son callback au bon moment.
+
+Une sélection via le chrome **ou** `SelectDestination()` ferme le drawer modal, y compris lors de la resélection. Les animations interactives de bord, le predictive Back complet, le drawer permanent et le pont d'accessibilité de navigation ne sont pas encore implémentés ; les transitions actuelles sont temporelles, non pilotées par un geste. Le bouton hamburger ☰ est le déclencheur du drawer, pas une destination de navigation.
 
 Une opération peut remplacer la transition :
 

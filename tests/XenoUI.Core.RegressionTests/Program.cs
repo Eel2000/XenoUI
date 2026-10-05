@@ -27,6 +27,117 @@ if (args.Contains("--benchmark"))
 
 var tests = new (string Name, Action Run)[]
 {
+    ("Android root Back returns to initial destination after drawer and details", () =>
+    {
+        using var engine = new XenoEngine();
+        var app = new ScaffoldTestApp(mode: NavigationMode.Drawer) { Engine = engine };
+        app.Native.Register<INavigationPlatformCapability>(new NavigationPlatformCapability(true));
+        app.InitialBuild();
+        var root = app.SceneRoot(0);
+        app.Navigation.SelectDestination(1);
+        app.OpenDetails();
+        app.Navigation.OpenDrawer();
+        Equal(true, app.TryGoBack());
+        Equal(false, app.Navigation.IsDrawerOpen);
+        Equal(typeof(ScaffoldDetailsPage), app.ActivePage!.GetType());
+        Equal(true, app.TryGoBack());
+        Equal(1, app.Navigation.SelectedIndex);
+        Equal(true, app.CanGoBack);
+        Equal(true, app.TryGoBack());
+        Equal(0, app.Navigation.SelectedIndex);
+        Equal(root, app.SceneRoot(0));
+        Equal(false, app.CanGoBack);
+        Equal(false, app.TryGoBack());
+    }),
+    ("iOS default does not create cross-tab Back and explicit policy can override Android", () =>
+    {
+        foreach (bool android in new[] { false, true })
+        {
+            using var engine = new XenoEngine();
+            var app = new ScaffoldTestApp(rootBack: android ? NavigationRootBackBehavior.Exit :
+                NavigationRootBackBehavior.PlatformDefault) { Engine = engine };
+            app.Native.Register<INavigationPlatformCapability>(new NavigationPlatformCapability(android));
+            app.InitialBuild();
+            app.Navigation.SelectDestination(1);
+            Equal(false, app.CanGoBack);
+            Equal(false, app.TryGoBack());
+            Equal(1, app.Navigation.SelectedIndex);
+        }
+    }),
+    ("Primary history consumes Back without cycles and preserves detail stacks", () =>
+    {
+        using var engine = new XenoEngine();
+        var app = new ScaffoldTestApp(rootBack: NavigationRootBackBehavior.PreviousDestination) { Engine = engine };
+        app.InitialBuild();
+        app.OpenDetails();
+        var detailRoot = app.SceneRoot(0);
+        app.Navigation.SelectDestination(1);
+        app.Navigation.SelectDestination(0);
+        app.Navigation.SelectDestination(1);
+        Equal(true, app.TryGoBack());
+        Equal(0, app.Navigation.SelectedIndex);
+        Equal(typeof(ScaffoldDetailsPage), app.ActivePage!.GetType());
+        Equal(detailRoot, app.SceneRoot(0));
+        Equal(true, app.TryGoBack());
+        Equal(false, app.TryGoBack());
+    }),
+    ("Configured initial destination and programmatic drawer selection", () =>
+    {
+        using var engine = new XenoEngine();
+        var app = new ScaffoldTestApp(mode: NavigationMode.Drawer, initialIndex: 1,
+            rootBack: NavigationRootBackBehavior.ReturnToInitialDestination) { Engine = engine };
+        app.InitialBuild();
+        Equal(1, app.Navigation.SelectedIndex);
+        app.Navigation.OpenDrawer();
+        app.Navigation.SelectDestination(0);
+        Equal(false, app.Navigation.IsDrawerOpen);
+        Equal(true, app.TryGoBack());
+        Equal(1, app.Navigation.SelectedIndex);
+        Equal(false, app.TryGoBack());
+    }),
+    ("IME hides retained bottom chrome without reconstruction or ghost input", () =>
+    {
+        using var engine = new XenoEngine();
+        var app = new PersistentChromeTestApp { Engine = engine };
+        app.InitialBuild();
+        using var bitmap = new SkiaSharp.SKBitmap(360, 800);
+        using var canvas = new SkiaSharp.SKCanvas(bitmap);
+        engine.Refresh(canvas, 360, 800);
+        var chrome = engine.ScaffoldChromeRoot;
+        engine.SetViewportBottomInset(24, keyboardVisible: false);
+        Equal(false, engine.IsScaffoldChromeHidden);
+        engine.SetViewportBottomInset(300, keyboardVisible: true);
+        Equal(true, engine.IsScaffoldChromeHidden);
+        Equal(false, engine.IsEntityInteractive(app.SurfaceIds[1]));
+        for (int i = 0; i < 20; i++) engine.Refresh(canvas, 360, 800);
+        long beforeBytes = GC.GetAllocatedBytesForCurrentThread();
+        for (int i = 0; i < 100; i++) engine.Refresh(canvas, 360, 800);
+        Equal(0L, GC.GetAllocatedBytesForCurrentThread() - beforeBytes);
+        Equal(1, app.BottomBarCalls);
+        Equal(chrome, engine.ScaffoldChromeRoot);
+        engine.SetViewportBottomInset(24, keyboardVisible: false);
+        engine.Refresh(canvas, 360, 800);
+        Equal(false, engine.IsScaffoldChromeHidden);
+        Equal(true, engine.IsEntityInteractive(app.SurfaceIds[1]));
+        Equal(1, app.BottomBarCalls);
+        Equal(chrome, engine.ScaffoldChromeRoot);
+    }),
+    ("Selecting primary tabs alone creates no detail back entries", () =>
+    {
+        using var engine = new XenoEngine();
+        var app = new ScaffoldTestApp { Engine = engine };
+        app.InitialBuild();
+        app.Navigation.SelectDestination(1);
+        app.Navigation.SelectDestination(0);
+        app.Navigation.SelectDestination(1);
+        Equal(false, app.CanGoBack);
+        Equal(false, app.TryGoBack());
+        Equal(1, app.Navigation.SelectedIndex);
+        app.OpenDetails();
+        Equal(true, app.TryGoBack());
+        Equal(1, app.Navigation.SelectedIndex);
+        Equal(typeof(ScaffoldSecondPage), app.ActivePage!.GetType());
+    }),
     ("Warmed Lazy materialization with constant text allocates zero managed bytes", () =>
     {
         using var engine = new XenoEngine();
@@ -2064,10 +2175,17 @@ sealed class ScaffoldTestApp : XenoApp
     private const string Font = "test";
     public static readonly NavTransition ForwardDestination = NavTransitions.SlideHorizontal(30_000);
     public static readonly NavTransition BackwardDestination = NavTransitions.SlideHorizontalBack(30_000);
-    public NavigationScaffoldState Navigation { get; } = new(
+    public NavigationScaffoldState Navigation { get; }
+
+    public ScaffoldTestApp(NavigationMode mode = NavigationMode.Automatic,
+        NavigationRootBackBehavior rootBack = NavigationRootBackBehavior.PlatformDefault, int initialIndex = 0)
+    {
+        Navigation = new(
         NavigationDestination.For<ScaffoldRootPage>("Root", new IconDef("R", Font)),
         NavigationDestination.For<ScaffoldSecondPage>("Second", new IconDef("S", Font)))
-    { Transition = NavTransitions.None };
+        { Transition = NavTransitions.None, Mode = mode, RootBackBehavior = rootBack,
+            InitialDestinationIndex = initialIndex };
+    }
 
     public override void OnStart()
     {

@@ -5,6 +5,18 @@ namespace XenoUI.Core.NativeTunnel;
 /// <summary>Marker for a platform-provided, typed native capability.</summary>
 public interface INativeCapability;
 
+/// <summary>Host navigation convention, independent of native UI types.</summary>
+public interface INavigationPlatformCapability : INativeCapability
+{
+    bool ReturnsToInitialDestination { get; }
+}
+
+public sealed class NavigationPlatformCapability(bool returnsToInitialDestination)
+    : INavigationPlatformCapability
+{
+    public bool ReturnsToInitialDestination { get; } = returnsToInitialDestination;
+}
+
 /// <summary>
 /// Per-host registry. Platform hosts register capabilities at startup; callers
 /// depend on typed contracts rather than platform assemblies or string commands.

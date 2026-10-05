@@ -19,7 +19,7 @@ Branch: `codex/runtime-critical-stabilization`.
 - Lazy build journals retain their capacity between window mutations and are returned even after a failed builder. Text measurement reuses an engine-owned font, preserving exact sizes and explicitly resetting the typeface between calls.
 - Scene ownership uses dense swap-removal, and entity metadata stores a direct scene-record index for input/layout lookup.
 - Native text geometry is posted only when changed; Android/iOS follow the primary touch.
-- Drawer openness contributes to CanGoBack.
+- Drawer openness and the configured primary-destination root Back policy contribute to CanGoBack. Android returns to the initial destination before platform fallback; iOS retains independent tabs. An optional bounded MRU history does not create detail entries.
 
 ## Remaining work before declaring the full plan complete
 
@@ -36,7 +36,7 @@ The checkpoint is not a statement that every frame of arbitrary developer conten
 
 Physical phone reference: [Samsung A15 CPU/GL/startup benchmark](runtime-benchmark-a15.md). The [desktop benchmark](runtime-benchmark.md) is comparative only.
 
-- Core executable regression suite: 100/100 passed, including rollback, dense ownership after 30 long jumps, stale callbacks, LRU disposal, shadow alpha keys, warmed zero-allocation navigation frames, repeated text measurement and disjoint Lazy windows with a cached constant label.
+- Core executable regression suite: 106/106 passed, including rollback, dense ownership after 30 long jumps, stale callbacks, LRU disposal, shadow alpha keys, warmed zero-allocation navigation frames, repeated text measurement, IME chrome visibility, Android/iOS root Back policies, bounded primary history, configured initial destination and drawer/detail Back priority.
 - Android tooling regression suite: passed.
 - SampleApp Android build: passed; standalone APK installed on SM-A155F (A15).
 - SampleApp iOS simulator compile: passed, with existing OpenGL deprecation warnings; this is not a physical iOS runtime test.
@@ -44,6 +44,7 @@ Physical phone reference: [Samsung A15 CPU/GL/startup benchmark](runtime-benchma
 - Latest standalone APK: Gallery → Input Lab → native Back was rechecked with a screenshot at each step; Runtime Lab scrolling and PID-filtered AndroidRuntime log were also checked successfully.
 - An unattended repeated-Back loop ended on the Android launcher without a fatal error. It is inconclusive, not a passed stress gate; replace it with a state-verified journey before accepting repeated-navigation stress.
 - Screenshots are local ignored artifacts, not benchmark evidence. Refresh-rate, tablet and physical iOS gates remain open.
+- Android deployment caveat: an incremental package built after a full build produced `UnsatisfiedLinkError` for `MainActivity.n_onCreate`, before engine startup. Use a full `Rebuild` for the physical validation package; do not interpret build success or deployment activation alone as a successful runtime launch. The incremental-binding issue remains separate tooling debt.
 
 ## Next implementation checkpoints
 

@@ -2,6 +2,20 @@
 
 [Architecture](README.md) · [Runtime](runtime.md) · [API NavigationScaffold](../navigation-scaffold.md) · [Décisions V1](decisions-v1.md)
 
+## Clavier et chrome retained
+
+En mode BottomBar, `HideBottomBarWhenKeyboardVisible` vaut `true` par défaut : la barre et son FAB sont masqués et exclus du hit-testing tant que l'IME est visible. Les scènes restent montées, sans rappel des slots ni de `Body()` par frame, puis redeviennent visibles à la fermeture. `false` conserve le chrome au-dessus du clavier. Rail et Drawer ne sont pas masqués par cette option.
+
+Le host Android transmet séparément la visibilité IME et l'inset du viewport : un inset de barre système seul ne signifie pas que le clavier est ouvert. Les hosts peuvent utiliser `SetViewportBottomInset(inset, keyboardVisible)` ; l'ancienne surcharge à un argument reste disponible pour les hosts dont l'inset ne représente que le clavier (iOS).
+
+### Validation physique — Galaxy A15, 5 octobre 2026
+
+SampleApp Release déployée sur Samsung SM-A155F (Android 16). Le parcours Gallery → TextInput a confirmé le masquage de la BottomBar pendant la saisie, la conservation de `XenoIMEtest`, puis sa restauration au premier Retour natif (fermeture du clavier). Le second Retour dépile TextInput et retrouve Gallery. Aucun message `AndroidRuntime:E` relevé pour le processus testé. Les 102 tests Core passaient avant l'ajout de la politique de racine ; cette validation physique ne couvre pas iOS.
+
+Le comportement initialement observé (sortie depuis Lab après plusieurs sélections) est remplacé par `RootBackBehavior.PlatformDefault` : Android restaure la destination initiale avant la sortie, iOS ne parcourt pas les onglets au Retour. Les sélections ne deviennent pas des entrées de détail. La politique et l'historique optionnel sont traités sur le cold path ; la présentation réutilise les scènes retained et les tracks compilés.
+
+La validation A15 du paquet Release entièrement régénéré confirme Gallery → People → Lab → Retour → Home → Retour → launcher, puis Gallery → TextInput → ouverture IME → Retour (IME fermée, détail conservé) → Retour (Gallery) → Retour (Home). Le processus testé (PID 10308) n'a aucun message `AndroidRuntime:E`. Les 106 tests Core passent, dont la priorité drawer/détail/racine et les conventions Android/iOS ; le drawer n'a pas été testé physiquement sur ce téléphone en mode BottomBar, et iOS reste validé uniquement au niveau du contrat Core.
+
 ## Invariant central
 
 Une transition ne recompose pas les pages à chaque frame. Pour la navigation principale, le cold path construit une destination uniquement lors de sa première ouverture, puis les sélections suivantes publient deux roots déjà montés. Le hot path ne fait qu’évaluer des valeurs et dessiner les deux scènes.
