@@ -109,6 +109,7 @@ public abstract class XenoApp
     }
 
     public void GoBack() => TryGoBack();
+    public void OpenNavigationDrawer() => _scaffold?.OpenDrawer();
 
     public bool TryGoBack()
     {

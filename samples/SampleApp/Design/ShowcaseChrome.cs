@@ -6,6 +6,12 @@ namespace SampleApp.Design;
 
 internal static class ShowcaseChrome
 {
+    internal static XenoComponent MenuButton(Action open) =>
+        Box(44, 44, Icon(new IconDef("\uf0c9", ShowcaseTheme.Fa), 19)
+                .TextColor(ShowcaseTheme.White))
+            .Background(0x28FFFFFF).CornerRadius(14).CenterContent()
+            .Clickable(open);
+
     internal static XenoComponent BottomBar(NavigationPresentationContext context)
     {
         var items = new XenoComponent[context.Destinations.Count];
@@ -60,7 +66,8 @@ internal static class ShowcaseChrome
             Text("V1 PRESSURE BUILD", 10).TextColor(0xFFC4B5FD),
             Text("Adaptive · Retained · Native", 11).TextColor(0xFFAEB8D4))
             .Gap(3).Padding(14).Background(ShowcaseTheme.NightSoft).CornerRadius(16);
-        return Column(items).Width(280).Gap(7).Padding(18, 24)
+        return Column(items).Width(280).Gap(7)
+            .Padding(Spacing.Only(left: 18, top: 42, right: 18, bottom: 24))
             .Background(ShowcaseTheme.Night).CrossAxis(CrossAxisAlignment.Stretch);
     }
 

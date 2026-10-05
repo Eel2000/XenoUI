@@ -175,6 +175,8 @@ public sealed class NavigationScaffoldState
     public int SelectedIndex => _selectedIndex;
     public bool IsDrawerOpen => _isDrawerOpen;
     public NavigationMode Mode { get; init; } = NavigationMode.Automatic;
+    /// <summary>Allows a modal drawer opened explicitly alongside BottomBar or Rail.</summary>
+    public bool EnableModalDrawer { get; init; }
     public int InitialDestinationIndex { get; init; }
     public NavigationRootBackBehavior RootBackBehavior { get; init; } = NavigationRootBackBehavior.PlatformDefault;
     public NavigationReselectionBehavior ReselectionBehavior { get; init; } = NavigationReselectionBehavior.PreserveStack;
@@ -253,7 +255,7 @@ public sealed class NavigationScaffoldState
     {
         if (_app == null) throw new InvalidOperationException("NavigationScaffold is not attached.");
         _app.SelectScaffoldDestination(index, behavior);
-        if (EffectiveMode == NavigationMode.Drawer) CloseDrawer();
+        CloseDrawer();
     }
 
     public void OpenDrawer() => SetDrawerOpen(true);
@@ -263,12 +265,12 @@ public sealed class NavigationScaffoldState
     internal void SelectFromChrome(int index, NavigationReselectionBehavior behavior)
     {
         _app!.SelectScaffoldDestination(index, behavior);
-        if (EffectiveMode == NavigationMode.Drawer) CloseDrawer();
+        CloseDrawer();
     }
 
     internal bool TryCloseDrawer()
     {
-        if (EffectiveMode != NavigationMode.Drawer || !_isDrawerOpen) return false;
+        if (!_isDrawerOpen) return false;
         CloseDrawer();
         return true;
     }
@@ -393,7 +395,7 @@ public sealed class NavigationScaffoldState
         if (next == _windowSizeClass) return false;
         var before = EffectiveMode;
         _windowSizeClass = next;
-        if (EffectiveMode != NavigationMode.Drawer) _isDrawerOpen = false;
+        if (EffectiveMode != NavigationMode.Drawer && !EnableModalDrawer) _isDrawerOpen = false;
         return before != EffectiveMode;
     }
 
@@ -406,10 +408,11 @@ public sealed class NavigationScaffoldState
     {
         var app = _app ?? throw new InvalidOperationException("NavigationScaffold is not attached.");
         app.Engine!.ConfigureScaffoldKeyboardChrome(
-            HideBottomBarWhenKeyboardVisible && EffectiveMode == NavigationMode.BottomBar);
+            HideBottomBarWhenKeyboardVisible && EffectiveMode == NavigationMode.BottomBar && !_isDrawerOpen);
         ClearChromeRegistrations();
         var context = new NavigationPresentationContext(app, this, _destinations,
-            _selectedIndex, EffectiveMode, _windowSizeClass, app.ActivePage!);
+            _selectedIndex, _isDrawerOpen ? NavigationMode.Drawer : EffectiveMode, _windowSizeClass, app.ActivePage!);
+        if (_isDrawerOpen) return BuildDrawerOverlay(context);
         XenoComponent body = EffectiveMode switch
         {
             NavigationMode.Rail => Compose.Row(BuildRail(context), Compose.Spacer())
@@ -462,7 +465,7 @@ public sealed class NavigationScaffoldState
         Type target = _destinations[to].PageType;
         if (_selectionTransitions.TryGetValue((source, target), out var pair)) return pair;
         if (_destinations[to].SelectionTransition is { } destination) return destination;
-        return EffectiveMode switch
+        return (_isDrawerOpen ? NavigationMode.Drawer : EffectiveMode) switch
         {
             NavigationMode.BottomBar when BottomBarSelectionTransition != null =>
                 BottomBarSelectionTransition,
@@ -585,7 +588,7 @@ public sealed class NavigationScaffoldState
 
     private void SetDrawerOpen(bool open)
     {
-        if (EffectiveMode != NavigationMode.Drawer || _isDrawerOpen == open) return;
+        if ((EffectiveMode != NavigationMode.Drawer && !EnableModalDrawer) || _isDrawerOpen == open) return;
         _isDrawerOpen = open;
         _app?.RebuildScaffoldChrome(open ? _drawerOpenTransition : _drawerCloseTransition);
     }

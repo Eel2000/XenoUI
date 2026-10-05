@@ -122,6 +122,8 @@ public class HomePage : XenoPage
     private XenoComponent Hero() =>
         Column(
             Row(
+                SampleApp.Design.ShowcaseChrome.MenuButton(OpenNavigationDrawer)
+                    .Margin(Spacing.Only(right: 10)),
                 Row(
                     Box(46, 46,
                         Image("xeno_logo_1")

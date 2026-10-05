@@ -27,6 +27,55 @@ if (args.Contains("--benchmark"))
 
 var tests = new (string Name, Action Run)[]
 {
+    ("Modal drawer painted destination accepts input at its visible position", () =>
+    {
+        using var engine = new XenoEngine();
+        var app = new ScaffoldTestApp(mode: NavigationMode.BottomBar, modalDrawer: true,
+            drawer: context => Compose.Column(
+                Compose.Box(244, 48), Compose.Text("WORKSPACE", 10),
+                Compose.Box(244, 54).Background(0xFFFF0000).Clickable(() => context.Select(0)),
+                Compose.Box(244, 54).Background(0xFF0000FF).Clickable(() => context.Select(1)),
+                Compose.Spacer(), Compose.Box(244, 55))
+                .Width(280).Gap(7).Padding(18, 24)
+                .Background(0xFF11152A).CrossAxis(CrossAxisAlignment.Stretch)) { Engine = engine };
+        app.InitialBuild();
+        using var bitmap = new SkiaSharp.SKBitmap(360, 800);
+        using var canvas = new SkiaSharp.SKCanvas(bitmap);
+        engine.Refresh(canvas, 360, 800);
+        app.OpenNavigationDrawer();
+        engine.Refresh(canvas, 360, 800);
+        int top = -1, bottom = -1;
+        for (int y = 0; y < 800; y++)
+        {
+            var pixel = bitmap.GetPixel(100, y);
+            if (pixel.Blue > 150 && pixel.Red < 80) { if (top < 0) top = y; bottom = y; }
+        }
+        Equal(true, top >= 0);
+        engine.HandlePointerDown(100, (top + bottom) / 2f);
+        engine.HandlePointerUp(100, (top + bottom) / 2f);
+        Equal(1, app.Navigation.SelectedIndex);
+        Equal(false, app.Navigation.IsDrawerOpen);
+    }),
+    ("Hamburger drawer opens over BottomBar without rebuilding content or adding a back entry", () =>
+    {
+        using var engine = new XenoEngine();
+        var app = new ScaffoldTestApp(mode: NavigationMode.BottomBar, modalDrawer: true) { Engine = engine };
+        app.InitialBuild();
+        var root = app.SceneRoot(0);
+        app.OpenNavigationDrawer();
+        Equal(true, app.Navigation.IsDrawerOpen);
+        Equal(true, app.CanGoBack);
+        Equal(root, app.SceneRoot(0));
+        Equal(true, app.TryGoBack());
+        Equal(false, app.Navigation.IsDrawerOpen);
+        Equal(false, app.CanGoBack);
+        Equal(root, app.SceneRoot(0));
+        app.OpenNavigationDrawer();
+        app.Navigation.SelectDestination(1);
+        Equal(false, app.Navigation.IsDrawerOpen);
+        Equal(1, app.Navigation.SelectedIndex);
+        Equal(false, app.CanGoBack);
+    }),
     ("Android root Back returns to initial destination after drawer and details", () =>
     {
         using var engine = new XenoEngine();
@@ -2178,13 +2227,16 @@ sealed class ScaffoldTestApp : XenoApp
     public NavigationScaffoldState Navigation { get; }
 
     public ScaffoldTestApp(NavigationMode mode = NavigationMode.Automatic,
-        NavigationRootBackBehavior rootBack = NavigationRootBackBehavior.PlatformDefault, int initialIndex = 0)
+        NavigationRootBackBehavior rootBack = NavigationRootBackBehavior.PlatformDefault, int initialIndex = 0,
+        bool modalDrawer = false,
+        Func<NavigationPresentationContext, XenoUI.Core.Compositor.Widgets.XenoComponent>? drawer = null)
     {
         Navigation = new(
         NavigationDestination.For<ScaffoldRootPage>("Root", new IconDef("R", Font)),
         NavigationDestination.For<ScaffoldSecondPage>("Second", new IconDef("S", Font)))
-        { Transition = NavTransitions.None, Mode = mode, RootBackBehavior = rootBack,
-            InitialDestinationIndex = initialIndex };
+        { Transition = NavTransitions.None, Mode = mode, RootBackBehavior = rootBack, EnableModalDrawer = modalDrawer,
+            InitialDestinationIndex = initialIndex, Drawer = drawer,
+            DrawerOpenTransition = drawer == null ? DrawerTransitions.Open() : NavTransitions.None };
     }
 
     public override void OnStart()

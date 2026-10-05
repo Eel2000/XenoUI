@@ -40,10 +40,9 @@ public sealed class LabPage : XenoPage
         )
         .Background(ShowcaseTheme.Canvas).CrossAxis(CrossAxisAlignment.Stretch);
 
-    private static XenoComponent Header() =>
+    private XenoComponent Header() =>
         Column(
-            Row(Box(42, 42, Icon("\uf0c3", ShowcaseTheme.Fa, 17).TextColor(ShowcaseTheme.White))
-                    .Background(0x28FFFFFF).CornerRadius(14).CenterContent(),
+            Row(ShowcaseChrome.MenuButton(OpenNavigationDrawer),
                 Column(Text("Runtime lab", 20).TextColor(ShowcaseTheme.White),
                     Text("Retained state under pressure", 11).TextColor(0xFFC7D2FE)).Gap(2)
                     .Margin(Spacing.Only(left: 12))).CrossAxis(CrossAxisAlignment.Center),

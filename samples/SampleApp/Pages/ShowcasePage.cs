@@ -36,7 +36,7 @@ public sealed class ShowcasePage : XenoPage
                     LazyRow(Chips, FeatureChip, key: item => item).Height(72).Gap(9)),
                 Section("08 · TEXT INPUT", "Single line, multiline, password, IME and Unicode",
                     InputSpec()),
-                Section("09 · ADAPTIVE NAVIGATION", "Bottom bar, rail and permanent drawer",
+                Section("09 · ADAPTIVE NAVIGATION", "Bottom bar, rail and hamburger drawer",
                     AdaptiveSpec()),
                 Section("10 · TRANSITIONS", "Compiled tracks: slide, fade, scale and pop",
                     TransitionSpec()),
@@ -60,11 +60,10 @@ public sealed class ShowcasePage : XenoPage
         .Scrollable(_scroll);
     }
 
-    private static XenoComponent Hero() =>
+    private XenoComponent Hero() =>
         Column(
             Row(
-                Box(44, 44, Icon("\uf00a", ShowcaseTheme.Fa, 18).TextColor(ShowcaseTheme.White))
-                    .Background(0x30FFFFFF).CornerRadius(14).CenterContent(),
+                ShowcaseChrome.MenuButton(OpenNavigationDrawer),
                 Column(Text("Control gallery", 20).TextColor(ShowcaseTheme.White),
                     Text("15 families · one retained scene", 11).TextColor(0xFFC7D2FE))
                     .Gap(2).Margin(Spacing.Only(left: 12)),

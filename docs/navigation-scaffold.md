@@ -88,6 +88,27 @@ Les alternatives explicites sont `Exit`, `ReturnToInitialDestination` et `Previo
 
 Une sélection via le chrome **ou** `SelectDestination()` ferme le drawer modal, y compris lors de la resélection. Les animations interactives de bord, le predictive Back complet, le drawer permanent et le pont d'accessibilité de navigation ne sont pas encore implémentés ; les transitions actuelles sont temporelles, non pilotées par un geste. Le bouton hamburger ☰ est le déclencheur du drawer, pas une destination de navigation.
 
+### Hamburger avec navigation par onglets
+
+`EnableModalDrawer = true` permet d'ouvrir le drawer explicitement en mode BottomBar ou Rail. Depuis une `XenoPage`, relier le bouton ☰ à `OpenNavigationDrawer()` ; depuis l'application, la même méthode publique est disponible. Le panneau modal remplace temporairement le chrome interactif, recouvre le contenu et masque le FAB. La fermeture restaure la présentation adaptative ; la page et sa pile ne sont pas reconstruites. Les slots du chrome peuvent être recomposés à l'ouverture/fermeture, sur le cold path uniquement.
+
+```csharp
+private readonly NavigationScaffoldState _navigation = new(...)
+{
+    EnableModalDrawer = true,
+    DrawerOpenTransition = DrawerTransitions.Open(DrawerSlideDirection.FromLeft),
+    DrawerCloseTransition = DrawerTransitions.Close(DrawerSlideDirection.FromLeft)
+};
+
+// Dans Body() d'une page :
+Compose.Box(44, 44, Compose.Icon(new IconDef("\uf0c9", iconFont), 19))
+    .CenterContent().Clickable(OpenNavigationDrawer);
+```
+
+Le SampleApp montre ce parcours dans les en-têtes Home, Gallery, People et Lab : ☰ → panneau « Xeno Studio » → sélection d'une destination ou fermeture par croix, tap extérieur ou Retour Android. Le drawer conserve les mêmes destinations que la BottomBar.
+
+Validation du 5 octobre 2026 : 108/108 tests Core passent, dont un test pixel → hit-testing sur une destination du drawer. Le SampleApp Release compile sans avertissement ni erreur et a été déployé sur le Galaxy A15 : ouverture depuis Home, sélection de Gallery, réouverture depuis Gallery et fermeture par Retour confirmées. Le paquet final corrige le dégagement de l'en-tête sous la barre système ; ouverture et fermeture par tap extérieur ont également été vérifiées visuellement. Ce parcours n'est pas une validation physique iOS/tablette ni des gestes de bord.
+
 Une opération peut remplacer la transition :
 
 ```csharp

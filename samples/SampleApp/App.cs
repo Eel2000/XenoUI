@@ -14,6 +14,7 @@ public class App : XenoApp
         NavigationDestination.For<LabPage>("Lab", new IconDef("\uf0c3", FA)))
     {
         Mode = NavigationMode.Automatic,
+        EnableModalDrawer = true,
         DestinationTransition = NavTransitions.SlideHorizontal(300),
         ChromeTransition = NavTransition.Create()
             .Enter(x => x.Opacity(0, 1).Scale(0.965f, 1))

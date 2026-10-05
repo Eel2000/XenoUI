@@ -15,4 +15,5 @@ public abstract class XenoPage
     protected void Navigate<TPage>(NavTransition transition) where TPage : XenoPage => App?.Navigate<TPage>(transition);
     protected void Navigate<TPage>(NavigationOptions options) where TPage : XenoPage => App?.Navigate<TPage>(options);
     protected void GoBack() => App?.GoBack();
+    protected void OpenNavigationDrawer() => App?.OpenNavigationDrawer();
 }
