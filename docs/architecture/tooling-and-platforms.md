@@ -8,7 +8,7 @@
 flowchart LR
     IDE[Visual Studio / VS Code]
     CLI[XenoUI.Tooling - xeno]
-    MSBuild[MSBuild + Sdk.props/targets]
+    MSBuild[MSBuild + Xeno.SDK NuGet]
     App[Application compilée]
     Host[Hôte XenoUI.Android / XenoUI.Ios]
     Tunnel[NativeTunnel runtime]
@@ -30,40 +30,39 @@ Le CLI ne doit pas être référencé par l’app. NativeTunnel ne doit pas exé
 
 ## 2. Évaluation MSBuild actuelle
 
-Le projet consommateur est un `Microsoft.NET.Sdk` classique qui importe des fichiers locaux :
+Le consommateur utilise `<Project Sdk="Xeno.SDK/0.1.0-preview.2">`, ou une version centralisée dans `global.json`. Le package importe le SDK .NET standard sans dépendre du checkout :
 
-1. `Sdk.props` avant les propriétés du consommateur ;
+1. `Sdk/Sdk.props` avant les propriétés du consommateur ;
 2. propriétés et TFM de l’application ;
-3. `Sdk.targets` après les propriétés.
+3. `Sdk/Sdk.targets` après les propriétés, avec sélection de l'hôte correspondant au TFM.
 
 ### `Sdk.props`
 
-- active nullable, implicit usings et langage latest ;
+- active nullable et implicit usings ;
 - marque `XenoUIProject` et la capacité IDE `XenoUI` ;
 - définit `OutputType=Exe` par défaut ;
-- référence Core, StandardLibrary et l’hôte correspondant au TFM ;
-- injecte les using globaux/factories ;
 - définit identifiant, nom et minimums OS par défaut ;
-- collecte `Assets/**/*` comme `XenoAsset` ;
-- fournit le manifest Android par défaut pour l’évaluation design-time.
 
 ### `Sdk.targets`
 
 - fixe tardivement `ApplicationId` et les minimums OS ;
+- référence les packages versionnés Core, StandardLibrary et l'hôte de la plateforme ;
+- injecte les using globaux/factories et collecte `Assets/**/*` comme `XenoAsset` ;
 - marque Android comme application ;
 - injecte `MainActivity.cs` ou `Main.cs` ;
 - fournit `Info.plist` iOS si absent ;
 - transforme `XenoAsset` en `EmbeddedResource` sous `XenoAsset/` ;
-- invoque la build task de manifests pour iOS.
+- fusionne les permissions Android/iOS dans des dérivés sous `obj`, sans modifier les sources ;
+- charge la tâche de build depuis `tools/netstandard2.0` du package, jamais depuis `bin/Debug`.
 
-### Incohérences actuelles
+### Distribution et validation
 
-- `XenoSdkTasksPath` vise le dossier `bin/Debug` du dépôt : impossible pour un package propre.
-- le target iOS peut écrire `Info.plist` dans le projet consommateur.
-- `GenerateManifests` produit des artefacts intermédiaires Android/iOS alors que seul le chemin iOS est appelé et que le plist généré n’est pas clairement la source finale.
-- l’import local n’est pas une expérience `Project Sdk="XenoUI.Sdk/..."` distribuable.
+- `tools/Pack-XenoSdk.ps1` produit un feed local SDK/runtime aligné ; la preview n'est pas publiée sur nuget.org.
+- `tools/Test-XenoSdk.ps1` vérifie un consommateur hors dépôt, sans `ProjectReference`, et compile un APK Android.
+- Le SampleApp utilise explicitement les références source pour contribuer au runtime ; ce réglage du dépôt n'est pas emballé.
+- Les anciens imports locaux restent disponibles pour compatibilité, pas pour les nouvelles applications.
 
-Avant V1, les props/targets/tasks doivent être packagés ensemble, versionnés et testés dans un projet consommateur hors dépôt.
+Voir [Xeno.SDK](../xeno-sdk.md) pour le bootstrap, les propriétés et les points d'extension. La publication, les templates et la validation IDE/macOS restent des étapes distinctes.
 
 ## 3. Hôte Android
 
@@ -93,7 +92,7 @@ Contraintes :
 
 - compilation/runtime sur macOS avec Xcode ;
 - signature/provisioning Apple pour appareils ;
-- `Info.plist` actuellement fourni/copié par le SDK si absent ;
+- `Info.plist` généré sous `obj` par le SDK si absent ; un plist personnalisé demeure prioritaire ;
 - pas de provider `xeno devices/run` iOS ;
 - pas encore d’intégration navigation controller/interactive back équivalente à Android.
 
@@ -185,11 +184,8 @@ La fréquence de refresh ne doit pas créer plusieurs processus concurrents ni m
 
 MSBuild embarque chaque `XenoAsset` avec un nom logique stable. Le runtime charge depuis les assemblies, puis met images/polices en cache.
 
-Le pipeline manifeste doit converger avant V1 vers :
+Le pipeline packagé assure la génération sous `obj`, la préservation des sources et la fusion des permissions. Les tests d'intégration vérifient ces contrats. Restent à renforcer avant V1 :
 
-- sources du consommateur jamais modifiées par un build ;
-- génération entièrement sous `obj/` ;
-- merge de permissions/capacités déterministe ;
 - inputs/outputs MSBuild déclarés pour incrémentalité ;
 - diagnostics avec fichier/propriété responsable ;
 - tests de package sur Windows/macOS.

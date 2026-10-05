@@ -1,0 +1,11 @@
+<Project Sdk="Xeno.SDK">
+  <PropertyGroup>
+    <TargetFramework>net10.0-android</TargetFramework>
+    <XenoAppId>com.xenoui.customprobe</XenoAppId>
+    <AndroidManifest>CustomAndroidManifest.xml</AndroidManifest>
+    <AppBundleManifest Condition="'$(TargetFramework)' == 'net10.0-ios'">CustomInfo.plist</AppBundleManifest>
+  </PropertyGroup>
+  <ItemGroup>
+    <XenoPermission Include="CAMERA" IosKey="NSCameraUsageDescription" Reason="SDK &amp; permission probe" />
+  </ItemGroup>
+</Project>

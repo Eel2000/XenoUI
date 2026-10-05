@@ -1,6 +1,6 @@
 # SDK System & Project Setup
 
-> **Référence ciblée en cours de transition.** Pour le parcours officiel et les commandes validées, commencez par le [guide développeur](developer-guide.md). Pour les responsabilités et dettes du SDK, voir [SDK, plateformes, appareils et IDE](architecture/tooling-and-platforms.md).
+> **Historique : SDK par imports locaux.** Le parcours actuel utilise `<Project Sdk="Xeno.SDK">` : voir [Xeno.SDK](xeno-sdk.md) et le [guide développeur](developer-guide.md). Les chemins et exemples d'imports ci-dessous décrivent l'ancien SDK et ne doivent pas être copiés dans une nouvelle application.
 
 This document explains how XenoUI's SDK system works — the build pipeline that allows consumer apps to build cross-platform with zero boilerplate.
 

@@ -30,6 +30,6 @@
       }
     }
   },
-  "scripts": { "package": "npx @vscode/vsce package" },
+  "scripts": { "test": "node --test project-detection.test.js", "package": "npx @vscode/vsce package" },
   "license": "MIT"
 }

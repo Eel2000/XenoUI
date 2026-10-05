@@ -1,4 +1,5 @@
 <Project>
+  <!-- Legacy only. Distributed SDK implementation: Xeno.SDK/Sdk/Sdk.targets. -->
 	<UsingTask TaskName="GenerateManifests" AssemblyFile="$(XenoSdkTasksPath)XenoUI.BuildTasks.dll" />
 
 	<Target Name="GenerateXenoManifests" BeforeTargets="BeforeBuild"

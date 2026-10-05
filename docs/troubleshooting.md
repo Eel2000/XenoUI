@@ -65,27 +65,25 @@ Vérifiez ensuite :
 
 ## Le build ne trouve pas `XenoUI.BuildTasks.dll`
 
-Le SDK local pointe encore vers `XenoUI.BuildTasks/bin/Debug/netstandard2.0`.
+Avec `Xeno.SDK`, cette DLL est embarquée dans le package sous `tools/netstandard2.0`. Vérifiez la version résolue et reconstruisez le feed local :
 
 ```powershell
-dotnet build XenoUI.BuildTasks/XenoUI.BuildTasks.csproj -c Debug
+./tools/Pack-XenoSdk.ps1 -SkipIos
 dotnet build samples/SampleApp/SampleApp.csproj -f net10.0-android
 ```
 
-Cette dépendance au chemin Debug est une dette de packaging pré-V1.
+Un chemin vers `bin/Debug` indique les anciens imports locaux : migrez vers [Xeno.SDK](xeno-sdk.md). Ne supprimez pas tout le cache NuGet ; consommez une nouvelle version si le package a changé.
 
 ## Le projet n’est pas reconnu comme application mobile
 
-Contrôlez l’ordre des imports :
+Contrôlez le SDK, le feed NuGet et le TFM :
 
 ```xml
-<Project Sdk="Microsoft.NET.Sdk">
-  <Import Project="../../Sdk.props" />
+<Project Sdk="Xeno.SDK/0.1.0-preview.2">
   <PropertyGroup>
     <TargetFrameworks>net10.0-android;net10.0-ios</TargetFrameworks>
     <OutputType>Exe</OutputType>
   </PropertyGroup>
-  <Import Project="../../Sdk.targets" />
 </Project>
 ```
 

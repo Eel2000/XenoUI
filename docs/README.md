@@ -12,6 +12,7 @@ Cet index est le point d’entrée officiel de la documentation du dépôt. Il d
 2. [Dépannage par symptôme](troubleshooting.md) : appareil absent, build, écran vide, scroll, clavier, assets et navigation.
 3. [Navigation et NavigationScaffold](navigation-scaffold.md) : piles, transitions, navigation adaptative et FAB.
 4. [`SampleApp`](../samples/SampleApp) : démonstration exécutable des capacités actuelles.
+5. [Xeno.SDK](xeno-sdk.md) : SDK NuGet, feed local, projet hors dépôt et personnalisation du build.
 
 ### Contributeur framework
 
@@ -29,13 +30,14 @@ Cet index est le point d’entrée officiel de la documentation du dépôt. Il d
 | Document | Statut | Rôle |
 |---|---|---|
 | [Guide développeur](developer-guide.md) | **Canonique** | Contrat d’usage public constaté dans le code actuel |
+| [Xeno.SDK](xeno-sdk.md) | **Canonique, preview locale** | Configuration et distribution du SDK MSBuild |
 | [Navigation et NavigationScaffold](navigation-scaffold.md) | **Canonique** | API de navigation, transitions, Scaffold et lifecycle |
 | [Dépannage](troubleshooting.md) | **Canonique** | Diagnostic opérationnel |
 | [Module d’architecture](architecture/README.md) | **Canonique** | Référence interne et guide de contribution |
 | [Benchmark runtime](runtime-benchmark.md) | Mesures locales datées | Baseline CPU/allocation du checkpoint testé ; pas une garantie mobile |
 | [Benchmark A15](runtime-benchmark-a15.md) | Référence mobile mesurée | CPU, thread OpenGL, startup et conditions thermiques sur SM-A155F |
 | [Stabilisation runtime](runtime-critical-stabilization.md) | Suivi du checkpoint | Tests, correctifs et travail restant avant validation complète |
-| [SDK et setup projet](sdk-and-project-setup.md) | Référence ciblée | Détails historiques et notes du SDK ; le guide canonique prévaut |
+| [SDK et setup projet](sdk-and-project-setup.md) | Historique | Anciens imports locaux ; utiliser le guide Xeno.SDK |
 | [Flutter-style text input](flutter-style-text-input.md) | Note de conception | Recherche ayant guidé le tunnel IME ; pas un contrat public |
 | [Plan text input](text-input-implementation.md) | Historique | Proposition antérieure à l’implémentation actuelle |
 | [Architecture historique](architecture.md) | Remplacé | Conservé pour traçabilité ; utiliser le module d’architecture |

@@ -2,7 +2,7 @@
 
 [Accueil](../README.md) · [Index docs](README.md) · [Dépannage](troubleshooting.md) · [Architecture](architecture/README.md)
 
-Ce guide décrit l’usage du code présent dans ce dépôt. Il s’adresse aux développeurs d’applications et aux contributeurs du framework. XenoUI étant pré-V1, les exemples utilisent les imports locaux `Sdk.props`/`Sdk.targets` : il n’existe pas encore de SDK publié et versionné à installer depuis NuGet.
+Ce guide décrit l’usage du code présent dans ce dépôt. Il s’adresse aux développeurs d’applications et aux contributeurs du framework. Les nouveaux projets utilisent `Xeno.SDK`, un SDK NuGet versionné en preview locale ; il n'est pas encore publié sur nuget.org. Voir [le guide SDK](xeno-sdk.md) pour produire le feed et créer une application hors dépôt.
 
 ## 1. Périmètre et maturité
 
@@ -54,6 +54,7 @@ Un téléphone `unauthorized` doit être déverrouillé ; acceptez ensuite l’e
 Depuis la racine :
 
 ```powershell
+./tools/Pack-XenoSdk.ps1 -SkipIos
 dotnet restore XenoUI.Core/XenoUI.Core.csproj
 dotnet restore XenoUI.BuildTasks/XenoUI.BuildTasks.csproj
 dotnet restore samples/SampleApp/SampleApp.csproj -p:TargetFramework=net10.0-android
@@ -66,11 +67,10 @@ Les suites de régression sont des exécutables console : utilisez `dotnet run`,
 
 ## 4. Créer une application dans le dépôt
 
-Le projet consommateur importe les deux fichiers SDK locaux. L’import de `Sdk.props` précède les propriétés et celui de `Sdk.targets` ferme le projet.
+Le projet consommateur utilise le SDK MSBuild `Xeno.SDK`. Le feed local doit être produit avant le premier restore. Voir [Xeno.SDK](xeno-sdk.md) pour créer un projet hors dépôt, configurer NuGet et centraliser la version.
 
 ```xml
-<Project Sdk="Microsoft.NET.Sdk">
-  <Import Project="../../Sdk.props" />
+<Project Sdk="Xeno.SDK/0.1.0-preview.2">
 
   <PropertyGroup>
     <TargetFrameworks>net10.0-android;net10.0-ios</TargetFrameworks>
@@ -81,11 +81,10 @@ Le projet consommateur importe les deux fichiers SDK locaux. L’import de `Sdk.
     <ApplicationDisplayVersion>1.0</ApplicationDisplayVersion>
   </PropertyGroup>
 
-  <Import Project="../../Sdk.targets" />
 </Project>
 ```
 
-Adaptez les chemins relatifs à l’emplacement de votre projet. Valeurs par défaut surchargeables :
+Aucun chemin relatif vers les sources du framework n'est requis. Dans le dépôt, le SampleApp utilise un mode source explicite pour développer le runtime ; les projets externes utilisent les packages NuGet. Valeurs par défaut surchargeables :
 
 | Propriété | Défaut | Rôle |
 |---|---:|---|
@@ -494,7 +493,7 @@ npm install
 npm run package
 ```
 
-Le `package.json` ne déclare actuellement ni compilation ni suite de tests dédiée : c’est une lacune à combler avant publication Marketplace.
+`npm test` vérifie la découverte des projets `Xeno.SDK` et la compatibilité avec les anciens imports. La validation de l'Extension Host, des appareils et du debugger reste distincte et nécessaire avant publication Marketplace.
 
 ## 15. Debugging
 

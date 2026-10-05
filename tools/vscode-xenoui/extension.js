@@ -2,6 +2,7 @@ const vscode = require('vscode');
 const cp = require('child_process');
 const fs = require('fs');
 const path = require('path');
+const { isXenoAndroidProject } = require('./project-detection');
 
 let selectedDevice;
 let devices = [];
@@ -116,8 +117,7 @@ async function findAndroidProjects() {
   const matches = [];
   for (const uri of files) {
     const content = fs.readFileSync(uri.fsPath, 'utf8');
-    if (/net\d+\.\d+-android/i.test(content) &&
-        (/XenoUI/i.test(content) || /Sdk\.props/i.test(content)))
+    if (isXenoAndroidProject(content))
       matches.push(uri.fsPath);
   }
   return matches;

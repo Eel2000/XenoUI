@@ -1,4 +1,6 @@
 <Project>
+  <!-- Legacy repository import. New apps and SampleApp use Project Sdk="Xeno.SDK".
+       Kept temporarily for existing consumers; not included in the NuGet SDK. -->
   <PropertyGroup>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>

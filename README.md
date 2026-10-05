@@ -10,6 +10,7 @@ Prérequis : SDK .NET 10, workload Android et un Android SDK fonctionnel. Pour i
 
 ```powershell
 dotnet workload install android
+./tools/Pack-XenoSdk.ps1 -SkipIos
 dotnet restore samples/SampleApp/SampleApp.csproj -p:TargetFramework=net10.0-android
 dotnet build samples/SampleApp/SampleApp.csproj -f net10.0-android
 dotnet run --project XenoUI.Tooling/XenoUI.Tooling.csproj -- devices
@@ -63,6 +64,7 @@ Le projet d’exemple complet se trouve dans [`samples/SampleApp`](samples/Sampl
 |---|---|
 | Choisir le bon document et connaître son statut | [Index de la documentation](docs/README.md) |
 | Installer, créer, coder, lancer et diagnostiquer une application | [Guide développeur](docs/developer-guide.md) |
+| Utiliser le SDK NuGet sans imports locaux | [Xeno.SDK](docs/xeno-sdk.md) |
 | Configurer piles, transitions, navigation adaptative et FAB | [Navigation et NavigationScaffold](docs/navigation-scaffold.md) |
 | Résoudre un problème par symptôme | [Dépannage](docs/troubleshooting.md) |
 | Comprendre le runtime et contribuer au framework | [Module d’architecture](docs/architecture/README.md) |
@@ -92,7 +94,7 @@ Le projet d’exemple complet se trouve dans [`samples/SampleApp`](samples/Sampl
 - la virtualisation conserve les items communs entre fenêtres par clé/index, mais la matérialisation des nouveaux items alloue encore ;
 - une reconstruction structurelle remplace la scène active, sans diff keyed ; les transitions conservent temporairement deux scènes ECS ;
 - le moteur de layout actuel est interne, pas Yoga ;
-- le SDK est importé depuis ce dépôt et n’est pas encore distribué comme SDK/NuGet stable ;
+- `Xeno.SDK` et ses runtimes sont packagés en previews locales ; ils ne sont pas encore publiés comme distribution NuGet stable ;
 - l’outillage `xeno` ne découvre et ne lance actuellement que les cibles Android ;
 - l’accessibilité ne dispose pas encore d’un arbre sémantique complet ;
 - le geste Retour iOS n’est pas intégré comme le bouton Retour Android ;

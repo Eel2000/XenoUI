@@ -1,0 +1,22 @@
+<Project>
+  <PropertyGroup>
+    <XenoPackageVersion Condition="'$(XenoPackageVersion)' == ''">0.1.0-preview.2</XenoPackageVersion>
+  </PropertyGroup>
+  <PropertyGroup Condition="'$(MSBuildProjectName)' == 'XenoUI.Core' or '$(MSBuildProjectName)' == 'XenoUI.StandardLibrary' or '$(MSBuildProjectName)' == 'XenoUI.Android' or '$(MSBuildProjectName)' == 'XenoUI.Ios' or '$(MSBuildProjectName)' == 'Xeno.SDK'">
+    <Version>$(XenoPackageVersion)</Version>
+    <PackageVersion>$(XenoPackageVersion)</PackageVersion>
+    <Authors>XenoUI contributors</Authors>
+    <RepositoryUrl>https://github.com/Eel2000/XenoUI</RepositoryUrl>
+    <RepositoryType>git</RepositoryType>
+    <PackageLicenseFile>LICENSE.txt</PackageLicenseFile>
+    <Description>XenoUI declarative mobile framework.</Description>
+  </PropertyGroup>
+  <ItemGroup Condition="'$(PackageLicenseFile)' == 'LICENSE.txt'">
+    <None Include="$(MSBuildThisFileDirectory)LICENSE.txt" Pack="true" PackagePath="/" />
+  </ItemGroup>
+  <!-- Repository development only. This file is never included in Xeno.SDK. -->
+  <PropertyGroup Condition="'$(MSBuildProjectName)' == 'SampleApp'">
+    <XenoUseProjectReferences Condition="'$(XenoUseProjectReferences)' == ''">true</XenoUseProjectReferences>
+    <XenoSourceRoot Condition="'$(XenoSourceRoot)' == ''">$(MSBuildThisFileDirectory)</XenoSourceRoot>
+  </PropertyGroup>
+</Project>

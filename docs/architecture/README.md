@@ -26,7 +26,7 @@ Ce module est la référence d’architecture du framework. Il décrit les front
 ```mermaid
 flowchart TB
     App[Application consommatrice]
-    SDK[Sdk.props / Sdk.targets]
+    SDK[Xeno.SDK NuGet - MSBuild]
     Core[XenoUI.Core]
     Std[XenoUI.StandardLibrary]
     Android[XenoUI.Android]
@@ -59,7 +59,7 @@ flowchart TB
 | `XenoUI.Android` | surface Skia, cycle Activity/View, IME/clipboard Android, back natif | politique applicative multiplateforme |
 | `XenoUI.Ios` | surface UIKit/Skia, cycle UIView, IME/clipboard iOS | politique applicative multiplateforme |
 | `XenoUI.BuildTasks` | génération MSBuild déterministe | détection d’appareils ou runtime UI |
-| `Sdk.props/targets` | expérience projet, références, points d’entrée, assets | logique runtime |
+| `Xeno.SDK` | expérience projet MSBuild, références NuGet, points d’entrée, assets | logique runtime |
 | `XenoUI.Tooling` | appareils et lancement hors processus | rendu ou état d’application |
 | `tools/vscode-xenoui` | UX VS Code, sélection et commandes | duplication de la logique ADB/build |
 

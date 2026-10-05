@@ -61,6 +61,8 @@ Ce document transforme l’audit du dépôt en décisions explicites. Il ne remp
 - le contrôleur texte valide sélection/composition et conserve undo/redo ;
 - Android choisit un RID selon ABI avant build/install ;
 - une cible non online n’est pas lancée.
+- `Xeno.SDK` se consomme hors dépôt via un feed NuGet local, sans imports relatifs ni références source ;
+- les manifests générés restent sous `obj` et les fichiers personnalisés sont préservés.
 
 ### Non-garanties pré-V1
 
@@ -70,7 +72,7 @@ Ce document transforme l’audit du dépôt en décisions explicites. Il ne remp
 - accessibilité complète ;
 - multi-window/multi-engine simultané ;
 - support CLI iOS ;
-- package SDK installable hors dépôt ;
+- SDK publié sur nuget.org et matrice IDE/macOS complète ;
 - comportement identique sur tous IME, langues et claviers matériels ;
 - stabilité des API NativeTunnel au-delà des contrats actuels.
 
@@ -78,7 +80,7 @@ Ce document transforme l’audit du dépôt en décisions explicites. Il ne remp
 
 | Priorité | Dette/risque | Impact | Critère de fermeture |
 |---|---|---|---|
-| P0 | packaging SDK local et BuildTasks `bin/Debug` | aucun consommateur externe reproductible | package versionné testé hors repo |
+| P0 | publication et validation macOS/IDE de Xeno.SDK | distribution publique pas encore disponible | preview locale packagée et consommateur Android hors dépôt validés ; finaliser la matrice et publier des versions immuables |
 | P0 | absence CI/runtime iOS validé | promesse multiplateforme fragile | build + tests + smoke iOS macOS |
 | P0 | accessibilité sémantique absente | application non inclusive/non publiable | arbre sémantique TalkBack/VoiceOver testé |
 | P0 | APIs/ressources natives et callbacks tardifs | crash/UAF navigation ou teardown | tests génération, dispose et stress back |
@@ -87,7 +89,7 @@ Ce document transforme l’audit du dépôt en décisions explicites. Il ne remp
 | P1 | reconstruction totale | coût et churn grands écrans | métriques + stratégie keyed/subtree sûre |
 | P1 | style TextInput limité | API peu flexible | objet de style/thème documenté |
 | P1 | CLI Android uniquement | iOS non intégré | provider iOS et contrat devices commun |
-| P1 | génération/copie plist confuse | build non pur | génération sous `obj`, aucun write source |
+| P1 | incrémentalité fine des manifests SDK | tâche XML réévaluée à chaque build | inputs/outputs et diagnostics enrichis ; génération sous `obj` et absence de modification source déjà couvertes |
 | P2 | moteur layout maison non conforme documenté | cas flex complexes | suite conformité + décision Yoga |
 | P2 | extension VS Code prototype | DX fragile | tests Extension Host, publication/versioning |
 | P2 | pas d’extension Visual Studio dédiée | tooling XenoUI non unifié | décision produit + prototype si nécessaire |
