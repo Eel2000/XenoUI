@@ -30,6 +30,7 @@ var tests = new (string Name, Action Run)[]
     ("Display paragraphs wrap, reflow and allocate zero bytes on stable frames", FrameworkContractsTests.Wrapping),
     ("Row text respects siblings, line limits, font bounds and newlines", FrameworkContractsTests.RowAndLimits),
     ("Measured custom bottom bar reserves content through resize and drawer opening", FrameworkContractsTests.ScaffoldInsets),
+    ("Configurable FAB gap follows custom bar heights and rejects invalid values", FrameworkContractsTests.FabSpacing),
     ("Typed navigation restores per-entry payloads on persistent pages", FrameworkContractsTests.TypedNavigation),
     ("Right drawer drag allocates zero bytes after acquisition and disabled gestures leave it closed", () =>
     {

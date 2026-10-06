@@ -181,6 +181,13 @@ FloatingActionButton = context =>
 
 `NavigationFab.Standard` et `NavigationFab.Extended` fournissent les deux présentations V1. `FabPlacement` choisit `BottomEnd` ou `BottomCenter`; un slot peut toujours remplacer entièrement le rendu.
 
+`FabBottomBarGap` configure l'espace vertical entre la rangée du FAB et le sommet du slot BottomBar (16 dp par défaut, valeur finie et positive ou nulle). Le positionnement suit la hauteur réelle du slot, sans offset absolu ni calcul par frame. Les marges et paddings supérieurs d'un slot personnalisé s'ajoutent à cet espace ; pour une pilule flottante, garder son wrapper transparent et sans padding supérieur. Cette option ne modifie pas les modes Rail/Drawer.
+
+```csharp
+FabPlacement = FloatingActionButtonPlacement.BottomEnd,
+FabBottomBarGap = 16
+```
+
 La transition de destination et celle de sélection sont indépendantes :
 
 ```csharp

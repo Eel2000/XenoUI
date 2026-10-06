@@ -247,6 +247,9 @@ public sealed class NavigationScaffoldState
     public Func<NavigationPresentationContext, XenoComponent>? FloatingActionButton { get; init; }
     public FloatingActionButtonPlacement FabPlacement { get; init; } =
         FloatingActionButtonPlacement.BottomEnd;
+    /// <summary>Gap in logical pixels between the FAB row and the top of the
+    /// bottom-bar slot, including its margins/padding. Applied only in BottomBar mode.</summary>
+    public float FabBottomBarGap { get; init; } = 16;
 
     internal object? ActiveStack => _stacks?[_selectedIndex];
     internal DestinationSceneRecord ActiveScene => _host!.Destinations[_selectedIndex];
@@ -389,6 +392,8 @@ public sealed class NavigationScaffoldState
 
     internal void Attach(XenoApp app, Func<Type, object> createStack, Func<Type, XenoPage> resolvePage)
     {
+        if (!float.IsFinite(FabBottomBarGap) || FabBottomBarGap < 0)
+            throw new ArgumentOutOfRangeException(nameof(FabBottomBarGap));
         if (DrawerNavigationDelay < TimeSpan.Zero) throw new ArgumentOutOfRangeException(nameof(DrawerNavigationDelay));
         if (!float.IsFinite(DrawerEdgeWidth) || DrawerEdgeWidth <= 0) throw new ArgumentOutOfRangeException(nameof(DrawerEdgeWidth));
         if (!Enum.IsDefined(DrawerDirection)) throw new ArgumentOutOfRangeException(nameof(DrawerDirection));
@@ -483,26 +488,37 @@ public sealed class NavigationScaffoldState
         var context = new NavigationPresentationContext(app, this, _destinations,
             _selectedIndex, _isDrawerOpen ? NavigationMode.Drawer : EffectiveMode, _windowSizeClass, app.ActivePage!);
         if (_isDrawerOpen) return BuildDrawerOverlay(context);
+        if (EffectiveMode == NavigationMode.BottomBar)
+        {
+            var bar = BuildContentBottomBar(context);
+            var row = FloatingActionButton == null ? XenoComponent.None :
+                BuildFabRow(context).Margin(Spacing.Only(right: 20, bottom: FabBottomBarGap));
+            return Compose.Column(Compose.Spacer(), row, bar)
+                .CrossAxis(CrossAxisAlignment.Stretch);
+        }
         XenoComponent body = EffectiveMode switch
         {
             NavigationMode.Rail => Compose.Row(BuildRail(context), Compose.Spacer())
                 .CrossAxis(CrossAxisAlignment.Stretch),
             NavigationMode.Drawer => BuildDrawerOverlay(context),
-            _ => Compose.Column(Compose.Spacer(), BuildContentBottomBar(context))
-                .CrossAxis(CrossAxisAlignment.Stretch)
+            _ => BuildDrawerOverlay(context)
         };
         if (FloatingActionButton == null) return body;
-        var fab = FloatingActionButton(context);
-        var fabRow = FabPlacement == FloatingActionButtonPlacement.BottomCenter
-            ? Compose.Row(Compose.Spacer(), fab, Compose.Spacer())
-            : Compose.Row(Compose.Spacer(), fab);
+        var fabRow = BuildFabRow(context);
         return Compose.ZStack(body, Compose.Column(
                 Compose.Spacer(),
                 fabRow.CrossAxis(CrossAxisAlignment.End))
-            .Padding(Spacing.Only(right: 20,
-                bottom: EffectiveMode == NavigationMode.BottomBar ? 94 : 20))
+            .Padding(Spacing.Only(right: 20, bottom: 20))
             .CrossAxis(CrossAxisAlignment.Stretch))
             .CrossAxis(CrossAxisAlignment.Stretch);
+    }
+
+    private XenoComponent BuildFabRow(in NavigationPresentationContext context)
+    {
+        var fab = FloatingActionButton!(context);
+        return (FabPlacement == FloatingActionButtonPlacement.BottomCenter
+            ? Compose.Row(Compose.Spacer(), fab, Compose.Spacer())
+            : Compose.Row(Compose.Spacer(), fab)).CrossAxis(CrossAxisAlignment.End);
     }
 
     /// <summary>Opt in to edge-to-edge content behind the bottom navigation bar.</summary>

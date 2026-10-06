@@ -91,6 +91,41 @@ internal static class FrameworkContractsTests
         Check(Math.Abs(engine.XenoUICacheMemory.Transforms.Get(root).Height - 485) < 0.01f, "Bar inset not restored after IME");
     }
 
+    internal static void FabSpacing()
+    {
+        foreach (float gap in new[] { 0f, 16f, 32f })
+        foreach (float barHeight in new[] { 64f, 104f })
+        foreach (var placement in new[] { FloatingActionButtonPlacement.BottomEnd, FloatingActionButtonPlacement.BottomCenter })
+        {
+            using var engine = new XenoEngine();
+            var app = new FabSpacingApp(gap, barHeight, placement) { Engine = engine };
+            app.InitialBuild();
+            using var bitmap = new SKBitmap(360, 800);
+            using var canvas = new SKCanvas(bitmap);
+            foreach (int height in new[] { 800, 600 })
+            {
+                engine.Refresh(canvas, 360, height);
+                var bar = engine.XenoUICacheMemory.Transforms.Get(app.BarId);
+                var fab = engine.XenoUICacheMemory.Transforms.Get(app.FabId);
+                Check(Math.Abs(bar.Y - fab.Y - fab.Height - gap) < 0.01f,
+                    "Configured FAB gap did not follow the measured bar height");
+            }
+            for (int i = 0; i < 30; i++) engine.Refresh(canvas, 360, 600);
+            long before = GC.GetAllocatedBytesForCurrentThread();
+            for (int i = 0; i < 200; i++) engine.Refresh(canvas, 360, 600);
+            Check(GC.GetAllocatedBytesForCurrentThread() == before, "FAB layout allocated on stable frames");
+        }
+        foreach (float invalid in new[] { -1f, float.NaN, float.PositiveInfinity })
+        {
+            using var engine = new XenoEngine();
+            var app = new FabSpacingApp(invalid, 76, FloatingActionButtonPlacement.BottomEnd) { Engine = engine };
+            bool rejected = false;
+            try { app.InitialBuild(); }
+            catch (ArgumentOutOfRangeException exception) { rejected = exception.ParamName == "FabBottomBarGap"; }
+            Check(rejected, "Invalid FAB gap was accepted");
+        }
+    }
+
     internal static void TypedNavigation()
     {
         using var engine = new XenoEngine();
@@ -122,6 +157,22 @@ internal static class FrameworkContractsTests
             Page<EmptyPage>(); Page<PayloadPage>();
             UseNavigationScaffold(new NavigationScaffoldState(NavigationDestination.For<EmptyPage>("Home", new IconDef("H", "test")))
                 { Mode = NavigationMode.BottomBar, DestinationTransition = NavTransitions.None });
+        }
+    }
+    private sealed class FabSpacingApp(float gap, float barHeight, FloatingActionButtonPlacement placement) : XenoApp
+    {
+        internal int BarId, FabId;
+        public override void OnStart()
+        {
+            Page<EmptyPage>();
+            UseNavigationScaffold(new NavigationScaffoldState(NavigationDestination.For<EmptyPage>("Home", new IconDef("H", "test")))
+            {
+                Mode = NavigationMode.BottomBar,
+                FabPlacement = placement, FabBottomBarGap = gap,
+                ContentOverlaysNavigationBar = true,
+                BottomBar = _ => Capture(Compose.Box(360, barHeight).Margin(Spacing.Only(bottom: 11)), out BarId),
+                FloatingActionButton = _ => Capture(Compose.Box(56, 56), out FabId)
+            });
         }
     }
     private sealed class InsetsApp : XenoApp

@@ -77,7 +77,8 @@ public class App : XenoApp
         NavigationRail = ShowcaseChrome.Rail,
         Drawer = ShowcaseChrome.Drawer,
         FloatingActionButton = ShowcaseChrome.Fab,
-        FabPlacement = FloatingActionButtonPlacement.BottomEnd
+        FabPlacement = FloatingActionButtonPlacement.BottomEnd,
+        FabBottomBarGap = 16
     };
 
     public override void OnStart()

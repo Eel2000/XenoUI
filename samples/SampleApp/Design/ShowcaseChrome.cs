@@ -28,7 +28,7 @@ internal static class ShowcaseChrome
             .CrossAxis(CrossAxisAlignment.Stretch);
 
         return Column(pill)
-            .Padding(Spacing.Only(left: 32, top: 12, right: 32, bottom: 20))
+            .Padding(Spacing.Only(left: 32, right: 32, bottom: 20))
             .CrossAxis(CrossAxisAlignment.Stretch);
     }
 
