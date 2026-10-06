@@ -1386,6 +1386,8 @@ public partial class XenoEngine : IDisposable
     {
         if (!XenoUICacheMemory.TextEditors.TryGetValue(entityId, out var node) ||
             !node.IsFocused) return;
+        // The paragraph may paint a placeholder, which is never selectable input.
+        if (node.Controller.Value.Text.Length == 0) return;
         int position = HitTestTextPosition(entityId, node, x, y);
         ref var transform = ref XenoUICacheMemory.Transforms.Get(entityId);
         ref var style = ref XenoUICacheMemory.Styles.Get(entityId);
@@ -1635,7 +1637,7 @@ public partial class XenoEngine : IDisposable
                 RenderSystem.RenderScene(canvas, XenoUICacheMemory,
                     _navigationTransition.OutgoingRoot, ScreenDensity,
                     logicalWidth, logicalHeight, _navigationTransition.OutgoingVisual,
-                    ShowDebugBounds, showTextCaret: false);
+                    ShowDebugBounds, showTextCaret: false, showTextSelectionToolbar: false);
                 RefreshCore(canvas, width, height, _rootEntityId,
                     _navigationTransition.IncomingVisual);
                 NeedsAnimationFrame = progress < 1 || NeedsAnimationFrame;
@@ -1974,10 +1976,10 @@ public partial class XenoEngine : IDisposable
             EnsureRootLayout(_chromeTransition.IncomingRoot, 0, logicalWidth, logicalHeight, force: false);
             RenderSystem.RenderScene(canvas, XenoUICacheMemory, _chromeTransition.OutgoingRoot,
                 ScreenDensity, logicalWidth, logicalHeight, _chromeTransition.OutgoingVisual,
-                ShowDebugBounds, showTextCaret: false);
+                ShowDebugBounds, showTextCaret: false, showTextSelectionToolbar: false);
             RenderSystem.RenderScene(canvas, XenoUICacheMemory, _chromeTransition.IncomingRoot,
                 ScreenDensity, logicalWidth, logicalHeight, _chromeTransition.IncomingVisual,
-                ShowDebugBounds, showTextCaret: false);
+                ShowDebugBounds, showTextCaret: false, showTextSelectionToolbar: false);
             NeedsAnimationFrame |= progress < 1;
             if (progress >= 1) CompleteChromeTransitionCore();
             return;
@@ -1987,7 +1989,7 @@ public partial class XenoEngine : IDisposable
         var identity = SceneVisualState.Identity;
         RenderSystem.RenderScene(canvas, XenoUICacheMemory, _scaffoldChrome.Root.Id,
             ScreenDensity, logicalWidth, logicalHeight, identity,
-            ShowDebugBounds, showTextCaret: false);
+            ShowDebugBounds, showTextCaret: false, showTextSelectionToolbar: false);
     }
 
     private int FindSceneRecordIndexByRoot(int rootEntityId)

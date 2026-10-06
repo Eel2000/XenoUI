@@ -3,12 +3,73 @@ using XenoUI.Core.Compositor;
 using XenoUI.Core.Compositor.Widgets;
 using XenoUI.Core.Components.Enums;
 using XenoUI.Core.Pillars;
+using XenoUI.Core.Text;
 
 internal static class FrameworkContractsTests
 {
     private const string LongText = "A long article title and its body must wrap automatically inside a narrow card, keeping every word visible.";
     private static void Check(bool condition, string message)
     { if (!condition) throw new InvalidOperationException(message); }
+
+    internal static void EmptyEditorLongPress()
+    {
+        foreach (bool multiline in new[] { false, true })
+        {
+            using var engine = new XenoEngine();
+            var controller = new TextEditController();
+            using var bitmap = new SKBitmap(300, 120);
+            using var canvas = new SKCanvas(bitmap);
+            engine.ReplaceTree(() => (multiline
+                ? Compose.TextArea(controller, placeholder: "Write a long message here")
+                : Compose.TextField(controller, placeholder: "name@example.com")).Size(280, 80));
+            engine.Refresh(canvas, 300, 120);
+            engine.HandlePointerDown(40, 30);
+            Thread.Sleep(520);
+            engine.HandlePointerUp(40, 30);
+            Check(controller.Value.Text.Length == 0 && controller.Value.Selection.IsCollapsed,
+                "Long press selected the placeholder of an empty editor");
+            // A subsequent double tap takes the same word-selection path.
+            engine.HandlePointerDown(40, 30); engine.HandlePointerUp(40, 30);
+            engine.HandlePointerDown(40, 30); engine.HandlePointerUp(40, 30);
+            Check(controller.Value.Selection == new TextSelection(0, 0), "Empty selection changed");
+        }
+    }
+
+    internal static void SelectionToolbarPaint()
+    {
+        using var engine = new XenoEngine();
+        var controller = new TextEditController("hello world");
+        int root = -1;
+        using var bitmap = new SKBitmap(300, 200);
+        using var canvas = new SKCanvas(bitmap);
+        engine.ReplaceTree(() => Capture(Compose.Column(Compose.Box(1, 60),
+            Compose.TextField(controller).Size(280, 55), Compose.Spacer()), out root));
+        engine.Refresh(canvas, 300, 200);
+        engine.HandlePointerDown(20, 85); engine.HandlePointerUp(20, 85);
+        controller.SetSelection(new TextSelection(0, 5));
+        Check(!engine.IsCaretVisible, "Selection must not paint a collapsed caret");
+        engine.Refresh(canvas, 300, 200);
+        Check(TextSelectionToolbar.TryGet(engine.XenoUICacheMemory, out var toolbar), "Missing selection toolbar");
+        var pixel = bitmap.GetPixel((int)toolbar.Bounds.Left + 10, (int)toolbar.Bounds.Top + 5);
+        Check(pixel.Alpha > 200 && pixel.Red < 80 && pixel.Blue < 80,
+            "Toolbar was hidden when the caret stopped blinking");
+        for (int i = 0; i < 30; i++) engine.Refresh(canvas, 300, 200);
+        long before = GC.GetAllocatedBytesForCurrentThread();
+        for (int i = 0; i < 200; i++) engine.Refresh(canvas, 300, 200);
+        Check(GC.GetAllocatedBytesForCurrentThread() == before, "Selection toolbar allocated on stable frames");
+        canvas.Clear(SKColors.Transparent);
+        engine.RenderSystem.RenderScene(canvas, engine.XenoUICacheMemory, root,
+            1, 300, 200, SceneVisualState.Identity,
+            showTextCaret: false, showTextSelectionToolbar: false);
+        Check(bitmap.GetPixel((int)toolbar.Bounds.Left + 10, (int)toolbar.Bounds.Top + 5).Alpha == 0,
+            "Non-interactive scene painted a toolbar");
+        var all = toolbar.ItemBounds(3);
+        Check(engine.TryHitTextSelectionToolbar(all.MidX, all.MidY, out var command) &&
+            command == TextEditingCommand.SelectAll, "Painted menu and hit test disagree");
+        engine.ExecuteTextEditingCommand(command);
+        Check(controller.Value.Selection == new TextSelection(0, controller.Value.Text.Length),
+            "Selection menu did not select the whole value");
+    }
 
     internal static void Wrapping()
     {

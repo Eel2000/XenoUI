@@ -97,7 +97,8 @@ public class RenderSystem : IDisposable
     /// <summary>Renders one navigation scene using post-layout visual transforms.</summary>
     public void RenderScene(SKCanvas canvas, XenoUICacheMemory cacheMemory, int rootEntityId,
         float density, float logicalWidth, float logicalHeight, in SceneVisualState visual,
-        bool showDebugBounds = false, bool showTextCaret = true)
+        bool showDebugBounds = false, bool showTextCaret = true,
+        bool showTextSelectionToolbar = true)
     {
         int saveCount = canvas.Save();
         float physicalWidth = logicalWidth * density;
@@ -138,7 +139,7 @@ public class RenderSystem : IDisposable
 
         RenderEntity(canvas, cacheMemory, rootEntityId, density,
             showDebugBounds, showTextCaret);
-        if (showTextCaret) DrawTextSelectionToolbar(canvas, cacheMemory, density);
+        if (showTextSelectionToolbar) DrawTextSelectionToolbar(canvas, cacheMemory, density);
         canvas.RestoreToCount(saveCount);
     }
 
@@ -165,7 +166,8 @@ public class RenderSystem : IDisposable
             float x = (item.Left + item.Right) * 0.5f * density;
             float y = (item.Top + item.Bottom) * 0.5f * density -
                 (font.Metrics.Ascent + font.Metrics.Descent) * 0.5f;
-            canvas.DrawText(label, x, y, SKTextAlign.Center, font, textPaint);
+            var blob = GetOrCreateTextBlob(label, 12f * density, -1, font);
+            canvas.DrawText(blob, x - blob.Bounds.MidX, y, textPaint);
         }
     }
 

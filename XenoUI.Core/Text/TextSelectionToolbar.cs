@@ -48,7 +48,8 @@ internal static class TextSelectionToolbar
     public static bool TryGet(XenoUICacheMemory cache,
         out TextSelectionToolbarGeometry geometry)
     {
-        foreach (var (entityId, node) in cache.TextEditors.Reverse())
+        // Only one editor is focused; no temporary Reverse buffer per frame.
+        foreach (var (entityId, node) in cache.TextEditors)
         {
             if (!node.IsFocused || node.Controller.Value.Selection.IsCollapsed)
                 continue;

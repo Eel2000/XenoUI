@@ -21,6 +21,11 @@ public sealed class TextParagraph : ITextParagraph, IDisposable
     private TextSelection _paintedSelection;
     private bool _hasPaintedSelection;
     private bool _disposed;
+    // Paragraph geometry is immutable. Retain both selection endpoints so the
+    // renderer does not allocate RichTextKit CaretInfo objects on every frame.
+    private int _caretOffset0 = -1, _caretOffset1 = -1;
+    private SKRect _caretRect0, _caretRect1;
+    private bool _replaceCaret1;
 
     public TextParagraph(string text, float fontSize, float maxWidth, uint textColor,
         bool multiline = true, bool obscureText = false)
@@ -50,11 +55,27 @@ public sealed class TextParagraph : ITextParagraph, IDisposable
 
     public SKRect GetCaretRect(int utf16Offset)
     {
+        if ((uint)utf16Offset > (uint)_text.Length)
+            throw new ArgumentOutOfRangeException(nameof(utf16Offset));
+        if (utf16Offset == _caretOffset0) return _caretRect0;
+        if (utf16Offset == _caretOffset1) return _caretRect1;
         int codePoint = ToCodePoint(utf16Offset);
         var caret = _block.GetCaretInfo(new CaretPosition(codePoint));
         var rect = caret.CaretRectangle;
-        return new SKRect(caret.CaretXCoord, rect.Top,
+        var result = new SKRect(caret.CaretXCoord, rect.Top,
             caret.CaretXCoord + 1, rect.Bottom);
+        if (_replaceCaret1)
+        {
+            _caretOffset1 = utf16Offset;
+            _caretRect1 = result;
+        }
+        else
+        {
+            _caretOffset0 = utf16Offset;
+            _caretRect0 = result;
+        }
+        _replaceCaret1 = !_replaceCaret1;
+        return result;
     }
 
     /// <summary>
