@@ -3,7 +3,8 @@ param(
     [string]$Version = '0.1.0-preview.2',
     [string]$OutputDirectory,
     [string]$PackageCache = (Join-Path ([Environment]::GetFolderPath('UserProfile')) '.nuget/packages'),
-    [switch]$SkipIos
+    [switch]$SkipIos,
+    [switch]$IncludeMedia
 )
 $ErrorActionPreference = 'Stop'
 $repo = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..'))
@@ -16,6 +17,7 @@ $previousTemp = $env:TEMP; $previousTmp = $env:TMP
 try {
     $env:TEMP = $taskTemp; $env:TMP = $taskTemp
     $projects = @('XenoUI.Core', 'XenoUI.StandardLibrary', 'XenoUI.Android')
+    if ($IncludeMedia) { $projects += @('XenoUI.Media', 'XenoUI.Media.Android') }
     if (!$SkipIos) { $projects += 'XenoUI.Ios' }
     $projects += 'Xeno.SDK'
     foreach ($name in $projects) {

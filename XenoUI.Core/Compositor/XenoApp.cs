@@ -225,7 +225,7 @@ public abstract class XenoApp
         _scaffold.AnimateChromeSelection(previousIndex, index);
         NavTransition transition = _scaffold.ResolveDestinationTransition(previousIndex, index);
         RootEntityId = Engine!.ActivateRetainedScene(outgoing.Scene, incoming.Scene,
-            transition, () => CommitNavigation(target));
+            transition, NavigationCommit(target));
         OnRebuildRequested?.Invoke();
     }
 
@@ -298,8 +298,7 @@ public abstract class XenoApp
     private void PresentNavigation(XenoPage target, NavTransition transition)
     {
         if (Engine == null) return;
-        RootEntityId = Engine.TransitionTo(() => Body(), transition, () =>
-            CommitNavigation(target));
+        RootEntityId = Engine.TransitionTo(() => Body(), transition, NavigationCommit(target));
         if (_scaffold != null)
         {
             ActiveEntry!.Scene = Engine.ActiveSceneHandle;
@@ -319,7 +318,7 @@ public abstract class XenoApp
             incomingEntry.Scene = Engine.MountRetainedScene(() => target.Body(), interactive: false);
         _scaffold.ActiveScene.Scene = incomingEntry.Scene;
         RootEntityId = Engine.ActivateRetainedScene(outgoing, incomingEntry.Scene,
-            transition, () => CommitNavigation(target), destroyOutgoing);
+            transition, NavigationCommit(target), destroyOutgoing);
         OnRebuildRequested?.Invoke();
     }
 
@@ -336,17 +335,29 @@ public abstract class XenoApp
         stack.Entries.RemoveRange(1, stack.Entries.Count - 1);
         _scaffold.ActiveScene.Scene = root.Scene;
         RootEntityId = Engine.ActivateRetainedScene(outgoing.Scene, root.Scene,
-            outgoing.PopTransition, () => CommitNavigation(root.Page), destroyOutgoing: true);
+            outgoing.PopTransition, NavigationCommit(root.Page), destroyOutgoing: true);
         OnRebuildRequested?.Invoke();
     }
 
     private void CommitNavigation(XenoPage target)
     {
+        if (_disposed || !ReferenceEquals(ActivePage, target)) return;
         if (ReferenceEquals(_committedPage, target) && ReferenceEquals(_committedEntry, ActiveEntry)) return;
         _committedPage?.OnDeactivated();
         target.OnActivated();
         _committedPage = target;
         _committedEntry = ActiveEntry;
+    }
+
+    private Action NavigationCommit(XenoPage target)
+    {
+        // Captured on the cold path. Deferred GL completions must not activate
+        // a popped entry, including two entries sharing one persistent page.
+        var entry = ActiveEntry;
+        return () =>
+        {
+            if (!_disposed && ReferenceEquals(ActiveEntry, entry)) CommitNavigation(target);
+        };
     }
 
     private NavTransition ResolveTransition(Type? source, Type target, NavTransition? operation)

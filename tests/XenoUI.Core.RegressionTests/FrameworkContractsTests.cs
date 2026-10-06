@@ -7,6 +7,83 @@ using XenoUI.Core.Text;
 
 internal static class FrameworkContractsTests
 {
+    internal static void NativeLifecycleDispatch()
+    {
+        var queue = new Queue<Action>();
+        using var engine = new XenoEngine
+        {
+            ControlDispatcher = new XenoUI.Core.NativeTunnel.UiDispatcherCapability(queue.Enqueue)
+        };
+        var app = new DispatchApp { Engine = engine }; app.InitialBuild();
+        int ownerThread = Environment.CurrentManagedThreadId;
+        app.OpenDetails(); RenderOnWorker(engine);
+        Check(queue.Count == 1 && app.Details.Activated == 0 && app.Root.Deactivated == 0,
+            "Renderer executed a public lifecycle");
+        queue.Dequeue()();
+        Check(app.Details.Activated == 1 && app.Root.Deactivated == 1 && app.Details.LastThread == ownerThread,
+            "Lifecycle did not run on the host control thread");
+        app.Detach();
+    }
+
+    internal static void StaleLifecycleDispatch()
+    {
+        var queue = new Queue<Action>();
+        using var engine = new XenoEngine
+        {
+            ControlDispatcher = new XenoUI.Core.NativeTunnel.UiDispatcherCapability(queue.Enqueue)
+        };
+        var app = new DispatchApp { Engine = engine }; app.InitialBuild();
+        app.OpenDetails(); RenderOnWorker(engine);
+        Check(app.TryGoBack(), "Back failed before queued commit");
+        while (queue.TryDequeue(out var action)) action();
+        Check(app.Details.Activated == 0 && app.Root.Deactivated == 0,
+            "A popped entry received a late activation");
+        app.OpenDetails(); RenderOnWorker(engine); app.Detach();
+        while (queue.TryDequeue(out var action)) action();
+        Check(app.Details.Activated == 0, "Disposed application received a queued activation");
+    }
+
+    private static void RenderOnWorker(XenoEngine engine)
+    {
+        Exception? failure = null;
+        Thread.Sleep(10); // Transition duration is 1ms; exercise the completion frame.
+        var thread = new Thread(() =>
+        {
+            try
+            {
+                using var bitmap = new SKBitmap(300, 300);
+                using var canvas = new SKCanvas(bitmap); engine.Refresh(canvas, 300, 300);
+            }
+            catch (Exception e) { failure = e; }
+        });
+        thread.Start(); thread.Join();
+        if (failure != null) throw new InvalidOperationException("Worker rendering failed", failure);
+    }
+
+    private sealed class DispatchApp : XenoApp
+    {
+        internal DispatchRoot Root = null!;
+        internal DispatchDetails Details = null!;
+        public override void OnStart()
+        {
+            Page<DispatchRoot>(); Page<DispatchDetails>(); Navigate<DispatchRoot>(NavTransitions.None);
+            Root = (DispatchRoot)ActivePage!;
+        }
+        internal void OpenDetails()
+        {
+            Navigate<DispatchDetails>(new NavigationOptions { Transition = NavTransitions.Fade(1), PopTransition = NavTransitions.None });
+            Details = (DispatchDetails)ActivePage!;
+        }
+    }
+    public class DispatchRoot : XenoPage
+    {
+        internal int Activated, Deactivated, LastThread;
+        public override void OnActivated() { Activated++; LastThread = Environment.CurrentManagedThreadId; }
+        public override void OnDeactivated() => Deactivated++;
+        public override XenoComponent Body() => Compose.Text("Control-thread lifecycle");
+    }
+    public sealed class DispatchDetails : DispatchRoot;
+
     private const string LongText = "A long article title and its body must wrap automatically inside a narrow card, keeping every word visible.";
     private static void Check(bool condition, string message)
     { if (!condition) throw new InvalidOperationException(message); }

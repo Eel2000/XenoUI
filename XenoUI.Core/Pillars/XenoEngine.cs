@@ -14,6 +14,9 @@ namespace XenoUI.Core.Pillars;
 public partial class XenoEngine : IDisposable
 {
     private bool _disposed;
+    internal IUiDispatcherCapability? ControlDispatcher { get; set; }
+    private readonly Action _drawerControlCompletion;
+    private int _drawerControlQueued;
     private readonly object _syncRoot = new();
     private int _rootEntityId = -1;
     private readonly HashSet<Action> _unsubscribe = new();
@@ -229,6 +232,7 @@ public partial class XenoEngine : IDisposable
 
     public XenoEngine()
     {
+        _drawerControlCompletion = CompleteDrawerOnControlThread;
         XenoUICacheMemory = new XenoUICacheMemory();
         LayoutSystem = new LayoutSystem();
         RenderSystem = new RenderSystem();
@@ -1652,10 +1656,31 @@ public partial class XenoEngine : IDisposable
             RenderScaffoldChrome(canvas, width, height);
             NeedsAnimationFrame |= _drawerState?.HasPendingDrawerNavigation == true;
         }
-        completed?.Invoke();
-        // Structural completion is a cold-path boundary, outside rendering and the engine lock.
-        CompleteDrawerOperation();
-        _drawerState?.AdvancePendingDrawerNavigation(Stopwatch.GetTimestamp(), IsChromeTransitionActive);
+        // A frame may finish on a GL thread. It must never run page lifecycles,
+        // native commands or drawer composition directly on that thread.
+        if (completed != null)
+        {
+            if (ControlDispatcher is { } dispatcher) dispatcher.Post(completed);
+            else completed(); // Single-threaded/headless hosts.
+        }
+        bool drawerReady = _drawerCommitClose ||
+            _drawerState?.IsPendingDrawerNavigationReady(Stopwatch.GetTimestamp(), IsChromeTransitionActive) == true;
+        if (drawerReady && Interlocked.CompareExchange(ref _drawerControlQueued, 1, 0) == 0)
+        {
+            if (ControlDispatcher is { } dispatcher) dispatcher.Post(_drawerControlCompletion);
+            else _drawerControlCompletion();
+        }
+    }
+
+    private void CompleteDrawerOnControlThread()
+    {
+        try
+        {
+            if (_disposed) return;
+            CompleteDrawerOperation();
+            _drawerState?.AdvancePendingDrawerNavigation(Stopwatch.GetTimestamp(), IsChromeTransitionActive);
+        }
+        finally { Volatile.Write(ref _drawerControlQueued, 0); }
     }
 
     /// <summary>

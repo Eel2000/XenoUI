@@ -26,6 +26,7 @@ Cet index est le point d’entrée officiel de la documentation du dépôt. Il d
 6. [Décisions, dette et trajectoire V1](architecture/decisions-v1.md).
 7. [Benchmark A15](runtime-benchmark-a15.md) : référence mobile Release, CPU/thread OpenGL, allocations et startup ; [baseline PC comparative](runtime-benchmark.md).
 8. [Suivi de stabilisation](runtime-critical-stabilization.md) : correctifs vérifiés et gates encore ouverts.
+9. [Plan lecteurs vidéo et audio](media-playback-implementation.md) : socle portable, audio foreground Android, interop GPU et gates préalables au feed Shorts. [Contrôleur média](media-controller.md) : API, SDK, threading et limites actuelles.
 
 ## Statut des documents
 
@@ -39,6 +40,7 @@ Cet index est le point d’entrée officiel de la documentation du dépôt. Il d
 | [Benchmark runtime](runtime-benchmark.md) | Mesures locales datées | Baseline CPU/allocation du checkpoint testé ; pas une garantie mobile |
 | [Benchmark A15](runtime-benchmark-a15.md) | Référence mobile mesurée | CPU, thread OpenGL, startup et conditions thermiques sur SM-A155F |
 | [Stabilisation runtime](runtime-critical-stabilization.md) | Suivi du checkpoint | Tests, correctifs et travail restant avant validation complète |
+| [Lecteurs vidéo et audio](media-playback-implementation.md) | Audio foreground Android en cours de validation | Architecture, phases et validation média avant la démo Shorts |
 | [SDK et setup projet](sdk-and-project-setup.md) | Historique | Anciens imports locaux ; utiliser le guide Xeno.SDK |
 | [Flutter-style text input](flutter-style-text-input.md) | Note de conception | Recherche ayant guidé le tunnel IME ; pas un contrat public |
 | [Plan text input](text-input-implementation.md) | Historique | Proposition antérieure à l’implémentation actuelle |

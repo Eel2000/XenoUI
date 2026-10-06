@@ -299,10 +299,16 @@ public sealed class NavigationScaffoldState
 
     internal void AdvancePendingDrawerNavigation(long now, bool closing)
     {
-        if (!HasPendingDrawerNavigation || closing) return;
+        if (IsPendingDrawerNavigationReady(now, closing)) CommitPendingDrawerNavigation();
+    }
+
+    // Numeric scheduler work only; structural navigation runs on the control thread.
+    internal bool IsPendingDrawerNavigationReady(long now, bool closing)
+    {
+        if (!HasPendingDrawerNavigation || closing) return false;
         if (_selectionReadyAt == 0)
             _selectionReadyAt = now + (long)(DrawerNavigationDelay.TotalSeconds * System.Diagnostics.Stopwatch.Frequency);
-        if (now >= _selectionReadyAt) CommitPendingDrawerNavigation();
+        return now >= _selectionReadyAt;
     }
 
     private void CommitPendingDrawerNavigation()

@@ -1,0 +1,64 @@
+# Contrôleur média — socle portable
+
+[Documentation](README.md) · [Plan et gates](media-playback-implementation.md)
+
+Checkpoint du 6 octobre 2026 : socle portable et adaptateur **audio foreground Android Media3 1.11.1**. Les sorties vidéo, AVPlayer iOS et services background ne sont pas implémentés. Créer un contrôleur sans `IMediaPlaybackCapability` échoue explicitement avec `NotSupportedException` ; ouvrir une session vidéo sur cet adaptateur échoue également, plutôt que de simuler un rendu.
+
+## Module optionnel
+
+Dans une application Xeno.SDK, `XenoEnableMedia=true` ajoute le module portable et, sur Android uniquement, `XenoUI.Media.Android`. L’Activity générée enregistre la capability avant `OnStart`. Une Activity personnalisée doit fournir cette registration via l’overload `XenoView(context, configureNative)` et relayer `HandleForeground`/`HandleBackground`, puis appeler `Shutdown()` à la destruction. Cette méthode arrête le thread GL et libère le runtime une seule fois, sans disposer prématurément le peer Java encore détenu par la fenêtre ; ne pas appeler `view.Dispose()` depuis `Activity.OnDestroy`. Aucun service Android ni autorisation background n’est ajouté. iOS reste sans capability native à ce checkpoint.
+
+Le mode source utilise les projets du dépôt ; le mode package nécessite de publier les deux modules avec la même version que le runtime SDK. Pour créer le feed **local** optionnel : `./tools/Pack-XenoSdk.ps1 -SkipIos -IncludeMedia`. Un SDK déjà installé n’est pas modifié par la seule édition du dépôt : réempaqueter et utiliser un cache d’évaluation neuf ou une nouvelle version avant de tester ses nouveaux targets.
+
+```xml
+<PropertyGroup>
+  <XenoEnableMedia>true</XenoEnableMedia>
+</PropertyGroup>
+```
+
+## Ownership et commandes
+
+Créer un `MediaController` sur le thread de contrôle du host, lors d’un lifecycle de création, pas dans `Body()`. Le conserver avec la page ou l’application ; une recomposition ne doit pas réouvrir de session. Appeler `Dispose()` dans le lifecycle de destruction de son propriétaire. Le contrôleur n’est pas thread-safe : toutes ses lectures et commandes appartiennent au même thread.
+
+Après enregistrement d’un backend conforme, la séquence sera :
+
+```csharp
+using XenoUI.Media;
+using XenoUI.Core.NativeTunnel;
+using MediaController = XenoUI.Media.MediaController; // évite Android.Widget.MediaController
+
+var player = new MediaController(nativeTunnel, MediaKind.Audio);
+player.Prepare(MediaSource.Https("https://example.org/track.mp3"));
+player.Play(); // intention de lecture, pas une garantie de son immédiat
+player.Suspend(); // conserve l’intention pour un retour éventuel
+player.Pause(); // annule l’intention même pendant une suspension
+player.Resume(); // ne relance pas après cette Pause
+player.Stop(); // nouvelle Prepare nécessaire avant Play
+player.Dispose();
+```
+
+`Prepare` remplace la source et annule l’intention Play précédente. `Seek` utilise une plage native connue et refuse une source non seekable ; une durée `-1` signifie inconnue. Volume : 0..1 ; vitesse demandée : 0,25..4, sous réserve des capacités du futur adaptateur. Une commande non supportée doit échouer explicitement.
+
+`MediaSource.Asset` accepte un chemin relatif sans traversal. Android résout la ressource `XenoAsset/<chemin>`, normalise les séparateurs Windows, puis l’extrait dans un cache privé à durée de vie host : au maximum huit assets, 16MiB par fichier et 32MiB au total. Cette extraction synchrone est un cold path audio ; elle ne constitue pas la stratégie de streaming/cache pour de grosses vidéos. `File` exige un chemin absolu, mais n’accorde aucun droit d’accès au fichier. `Https` refuse HTTP et les identifiants dans l’URL. Les options HTTP avancées et playlists ne sont pas encore implémentées.
+
+Media3 gère seul le focus Android via `SetAudioAttributes(..., true)` et l’événement audio-becoming-noisy. Le host borne les sessions à deux et retire l’intention native de l’autre session lorsqu’une lecture audible est demandée. `RequiresUserPlay` annule l’intention du contrôleur après perte permanente de focus, retrait d’écouteurs ou remplacement par un autre lecteur. Les interruptions transitoires conservent l’intention. Ces routes physiques restent à valider sur appareils avec accord de l’utilisateur.
+
+## Snapshot, threads et hot path
+
+`Synchronize()` est une opération du control path. Sur Android, une seule pompe host à 250ms lit les valeurs natives hors rendu et met en cache les snapshots. Les notifications `Changed` sont délivrées sur le thread principal lors d’un changement d’état ou de seconde affichée. Les handles et révisions obsolètes sont rejetés. `Snapshot` lit ensuite le cache du contrôleur sans rappeler l’adaptateur. Aucun timer par carte et aucune frame Skia pour entretenir le son.
+
+Le contrôleur ne publie pas encore de slab ECS. Ne pas le lire directement depuis un thread GL concurrent : le futur transport control → ECS devra publier les structs de façon cohérente. Aucun timer, subscription globale, frame UI ou `Body()` n’est créé automatiquement par ce module.
+
+Le contrat natif exige des snapshots cohérents, des commandes sur le thread approprié, des révisions capturées à l’origine de l’opération asynchrone et une destruction annulant les callbacks. L’adaptateur Android n’achemine aucun résultat asynchrone d’un ancien item : il arrête/retire la source précédente, puis lit l’état courant du player sur son thread propriétaire. `Stop` et `Dispose` sont directs et ne passent pas par une file susceptible de les perdre. Les leases et transports d’images vidéo restent à implémenter.
+
+## Vérification reproductible
+
+```powershell
+dotnet run --project tests/XenoUI.Media.RegressionTests -c Release -p:NuGetAudit=false
+dotnet run --project tests/XenoUI.Core.RegressionTests -c Release --no-restore
+./tests/XenoUI.Media.RegressionTests/TestSdkReferences.ps1
+```
+
+Résultats du checkpoint : 23/23 média, 122/122 Core, huit évaluations SDK et build SampleApp Android sans warning ni erreur. Après warm-up, la boucle de 100 000 synchronisations/lectures de snapshots avec backend simulé alloue 0 octet managé sur son thread. Ce test ne démontre pas zéro allocation des lecteurs natifs, du pump, des labels réactifs ou de la publication native d’un commit de navigation. Les interruptions physiques, le background-service, iOS et le benchmark complet restent à réaliser.
+
+Au relancement de la suite Core pendant cette validation, le test préexistant de cache a signalé une fois 12 336 octets sur sa boucle mesurée (121/122), puis la suite a repassé à 122/122 sans modification. Ce résultat intermittent reste à isoler dans une campagne dédiée ; le succès suivant ne le transforme pas en preuve de stabilité des allocations.

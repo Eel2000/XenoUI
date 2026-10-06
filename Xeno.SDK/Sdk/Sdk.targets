@@ -24,12 +24,16 @@
   <ItemGroup Condition="'$(TargetFramework)' != '' and '$(XenoUseProjectReferences)' != 'true'">
     <PackageReference Include="XenoUI.Core" Version="$(XenoRuntimeVersion)" />
     <PackageReference Include="XenoUI.StandardLibrary" Version="$(XenoRuntimeVersion)" />
+    <PackageReference Include="XenoUI.Media" Version="$(XenoRuntimeVersion)" Condition="'$(XenoEnableMedia)' == 'true'" />
+    <PackageReference Include="XenoUI.Media.Android" Version="$(XenoRuntimeVersion)" Condition="'$(XenoEnableMedia)' == 'true' and '$(_XenoPlatform)' == 'android'" />
     <PackageReference Include="XenoUI.Android" Version="$(XenoRuntimeVersion)" Condition="'$(_XenoPlatform)' == 'android'" />
     <PackageReference Include="XenoUI.Ios" Version="$(XenoRuntimeVersion)" Condition="'$(_XenoPlatform)' == 'ios'" />
   </ItemGroup>
   <ItemGroup Condition="'$(TargetFramework)' != '' and '$(XenoUseProjectReferences)' == 'true'">
     <ProjectReference Include="$(XenoSourceRoot)/XenoUI.Core/XenoUI.Core.csproj" />
     <ProjectReference Include="$(XenoSourceRoot)/XenoUI.StandardLibrary/XenoUI.StandardLibrary.csproj" />
+    <ProjectReference Include="$(XenoSourceRoot)/XenoUI.Media/XenoUI.Media.csproj" Condition="'$(XenoEnableMedia)' == 'true'" />
+    <ProjectReference Include="$(XenoSourceRoot)/XenoUI.Media.Android/XenoUI.Media.Android.csproj" Condition="'$(XenoEnableMedia)' == 'true' and '$(_XenoPlatform)' == 'android'" />
     <ProjectReference Include="$(XenoSourceRoot)/XenoUI.Android/XenoUI.Android.csproj" Condition="'$(_XenoPlatform)' == 'android'" />
     <ProjectReference Include="$(XenoSourceRoot)/XenoUI.Ios/XenoUI.Ios.csproj" Condition="'$(_XenoPlatform)' == 'ios'" />
   </ItemGroup>
@@ -43,6 +47,9 @@
     <Using Include="XenoUI.StandardLibrary.Controls.Widgets" Static="true" />
     <Using Include="XenoUI.Core.Compositor.ScrollState" Alias="ScrollState" Condition="'$(_XenoPlatform)' == 'android'" />
   </ItemGroup>
+  <PropertyGroup Condition="'$(XenoEnableMedia)' == 'true' and '$(_XenoPlatform)' == 'android'">
+    <DefineConstants>$(DefineConstants);XENO_MEDIA_ANDROID</DefineConstants>
+  </PropertyGroup>
   <ItemGroup Condition="'$(XenoGenerateEntryPoint)' == 'true'">
     <Compile Include="$(XenoSdkRoot)platforms/android/MainActivity.cs" Link="XenoGenerated/MainActivity.cs" Condition="'$(_XenoPlatform)' == 'android'" />
     <Compile Include="$(XenoSdkRoot)platforms/ios/Main.cs" Link="XenoGenerated/Main.cs" Condition="'$(_XenoPlatform)' == 'ios'" />

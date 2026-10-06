@@ -15,6 +15,7 @@
     <XenoGenerateEntryPoint Condition="'$(XenoGenerateEntryPoint)' == ''">true</XenoGenerateEntryPoint>
     <XenoEnableDefaultAssets Condition="'$(XenoEnableDefaultAssets)' == ''">true</XenoEnableDefaultAssets>
     <XenoEnableImplicitUsings Condition="'$(XenoEnableImplicitUsings)' == ''">true</XenoEnableImplicitUsings>
+    <XenoEnableMedia Condition="'$(XenoEnableMedia)' == ''">false</XenoEnableMedia>
   </PropertyGroup>
   <ItemGroup>
     <ProjectCapability Include="XenoUI" />

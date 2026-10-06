@@ -56,6 +56,8 @@ Les entités portent `SceneId` et `Generation`. Un `EntityHandle` associe l’in
 
 Une nouvelle sélection pendant une transition annule la présentation intermédiaire sans faux callback lifecycle. Les scènes de destination restent montées ; une entrée explicitement retirée de pile libère ses callbacks avec ses entités.
 
+Sur les hosts Android/iOS, la fin d’une transition publiée depuis un thread de rendu est dispatchée vers le thread de contrôle du host avant les callbacks publics `OnActivated`/`OnDeactivated`. Le commit capture l’identité de l’entrée de pile sur le cold path : un Back, une nouvelle navigation ou un dispose rejette l’ancien commit même si deux entrées partagent la même instance de page. Le scheduler drawer calcule seulement l’échéance dans la frame ; fermeture structurelle et sélection différée sont dispatchées une seule fois vers le contrôle. Deux tests dédiés couvrent le rendu sur un thread distinct et les commits tardifs invalidés.
+
 ## Cold path et hot path
 
 Cold path autorisé : `Body()`, slots Scaffold/FAB, validation, compilation des transitions, création de piles, entités, callbacks, paragraphes et chargement d’assets.

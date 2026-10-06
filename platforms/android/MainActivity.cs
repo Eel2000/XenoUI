@@ -18,7 +18,13 @@ public class MainActivity : Activity
     protected override void OnCreate(Bundle? savedInstanceState)
     {
         base.OnCreate(savedInstanceState);
+#if XENO_MEDIA_ANDROID
+        _xenoView = new Xeno.XenoView(this, app =>
+            app.Native.Register<XenoUI.Core.NativeTunnel.IMediaPlaybackCapability>(
+                new XenoUI.Media.Android.AndroidMediaPlaybackCapability(this, app.GetType().Assembly)));
+#else
         _xenoView = new Xeno.XenoView(this);
+#endif
         _xenoView.CanGoBackChanged += OnCanGoBackChanged;
         SetContentView(_xenoView);
 
@@ -55,6 +61,28 @@ public class MainActivity : Activity
         }
 
         base.OnDestroy();
+        // Window teardown can still call the Java View after OnDestroy returns.
+        // Release Xeno resources now, but let Android/GC retire the native peer.
+        _xenoView?.Shutdown();
+        _xenoView = null;
+    }
+
+    protected override void OnResume()
+    {
+        base.OnResume();
+        _xenoView?.HandleForeground();
+    }
+
+    protected override void OnPause()
+    {
+        _xenoView?.HandleBackground();
+        base.OnPause();
+    }
+
+    public override void OnLowMemory()
+    {
+        base.OnLowMemory();
+        _xenoView?.HandleLowMemory();
     }
 
     private bool HandleXenoBack() => _xenoView?.HandleBackPressed() == true;

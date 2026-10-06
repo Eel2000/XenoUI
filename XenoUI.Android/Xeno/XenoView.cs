@@ -15,6 +15,7 @@ namespace XenoUI.Android.Xeno
         private readonly XenoApp _app;
         private readonly TextInputCoordinator _textInput;
         private readonly WindowMetricsCapability _windowMetrics;
+        private readonly IMediaPlaybackHostLifecycle? _mediaLifecycle;
         private NativeTextInputGeometry? _lastTextGeometry;
         private int _activePointerId = -1;
         private readonly global::Android.Graphics.Rect _drawerGestureRect = new();
@@ -24,6 +25,7 @@ namespace XenoUI.Android.Xeno
         private readonly global::Android.Graphics.Rect _visibleWindowFrame = new();
         private readonly int[] _surfaceLocation = new int[2];
         private bool _observingWindowLayout;
+        private bool _runtimeReleased;
 
         /// <summary>
         /// Raised when navigation changes whether XenoUI can consume a native
@@ -35,7 +37,9 @@ namespace XenoUI.Android.Xeno
         /// <summary>Whether the XenoUI navigation stack has a previous page.</summary>
         public bool CanGoBack => _app.CanGoBack;
 
-        public XenoView(Context context) : base(context)
+        public XenoView(Context context) : this(context, null) { }
+
+        public XenoView(Context context, Action<XenoApp>? configureNative) : base(context)
         {
             _drawerGestureRects = new[] { _drawerGestureRect };
             _engine = new XenoEngine();
@@ -47,6 +51,7 @@ namespace XenoUI.Android.Xeno
             _app = XenoAppDiscovery.Find();
             _app.Engine = _engine;
             _app.Native.Register<IUiDispatcherCapability>(new UiDispatcherCapability(action => { Post(action); }));
+            _engine.ControlDispatcher = _app.Native.Require<IUiDispatcherCapability>();
             _app.Native.Register<INavigationPlatformCapability>(new NavigationPlatformCapability(true));
             _app.Native.Register<ITextInputCapability>(new AndroidTextInputCapability(this));
             _app.Native.Register<IClipboardCapability>(new AndroidClipboardCapability(context));
@@ -72,12 +77,16 @@ namespace XenoUI.Android.Xeno
             _engine.AssetLoader = new AssetLoader(_app.GetType().Assembly);
             _engine.AssetLoader.LoadAllFonts(_engine.XenoUICacheMemory.FontTable);
 
+            configureNative?.Invoke(_app);
+            _mediaLifecycle = _app.Native.Get<IMediaPlaybackCapability>() as IMediaPlaybackHostLifecycle;
+
             // OnStart() → Page<>() → Navigate<>() → Body()
             _app.InitialBuild();
         }
 
         public override bool OnTouchEvent(MotionEvent? e)
         {
+            if (_runtimeReleased) return false;
             if (e == null) return base.OnTouchEvent(e);
 
             if (e.ActionMasked == MotionEventActions.Down)
@@ -131,6 +140,7 @@ namespace XenoUI.Android.Xeno
         protected override void OnAttachedToWindow()
         {
             base.OnAttachedToWindow();
+            if (_runtimeReleased) return;
             ViewTreeObserver!.GlobalLayout += OnWindowLayoutChanged;
             _observingWindowLayout = true;
             RequestApplyInsets();
@@ -158,6 +168,7 @@ namespace XenoUI.Android.Xeno
         // still overlaps this surface after Android's own adjustResize/layout.
         private void UpdateViewportInsets(WindowInsets? dispatchedInsets = null)
         {
+            if (_runtimeReleased) return;
             if (Height <= 0) return;
             GetWindowVisibleDisplayFrame(_visibleWindowFrame);
             if (_visibleWindowFrame.Height() <= 0) return;
@@ -209,19 +220,27 @@ namespace XenoUI.Android.Xeno
         /// XenoUI navigation stack consumed it; false lets the Activity apply
         /// Android's normal back behavior (normally closing the root screen).
         /// </summary>
-        public bool HandleBackPressed() => _app.TryGoBack();
+        public bool HandleBackPressed() => !_runtimeReleased && _app.TryGoBack();
 
         public void HandleForeground()
         {
+            if (_runtimeReleased) return;
+            _mediaLifecycle?.Foreground();
             _app.HandleForeground();
             UpdateDrawerGestureExclusion();
         }
-        public void HandleBackground() => _app.HandleBackground();
-        public void HandleLowMemory() => _app.HandleLowMemory();
+        public void HandleBackground()
+        {
+            if (_runtimeReleased) return;
+            _app.HandleBackground();
+            _mediaLifecycle?.Background();
+        }
+        public void HandleLowMemory() { if (!_runtimeReleased) _app.HandleLowMemory(); }
 
         protected override void OnSizeChanged(int w, int h, int oldw, int oldh)
         {
             base.OnSizeChanged(w, h, oldw, oldh);
+            if (_runtimeReleased) return;
             float density = Math.Max(_engine.ScreenDensity, 1f);
             _windowMetrics.Update(w / density, h / density, density);
             UpdateViewportInsets();
@@ -232,6 +251,7 @@ namespace XenoUI.Android.Xeno
         // Preserve system Back outside this centered region and never exclude Home.
         private void UpdateDrawerGestureExclusion()
         {
+            if (_runtimeReleased) return;
             if (global::Android.OS.Looper.MyLooper() != global::Android.OS.Looper.MainLooper)
             {
                 Post(UpdateDrawerGestureExclusion);
@@ -260,6 +280,7 @@ namespace XenoUI.Android.Xeno
         protected override void OnPaintSurface(SKPaintGLSurfaceEventArgs e)
         {
             base.OnPaintSurface(e);
+            if (_runtimeReleased) return;
 
             var canvas = e.Surface.Canvas;
             canvas.Clear(SKColors.Transparent);
@@ -271,7 +292,7 @@ namespace XenoUI.Android.Xeno
             {
                 _lastTextGeometry = currentGeometry;
                 if (currentGeometry is { } geometry)
-                    Post(() => _textInput.UpdateGeometry(geometry));
+                    Post(() => { if (!_runtimeReleased) _textInput.UpdateGeometry(geometry); });
             }
 
             // Keep rendering if momentum scroll or bounce animation is active
@@ -279,22 +300,32 @@ namespace XenoUI.Android.Xeno
                 Invalidate();
         }
 
+        /// <summary>
+        /// Releases the runtime without disposing the Java peer. Activity.OnDestroy
+        /// precedes the window's detach callbacks, so Android still owns this View.
+        /// </summary>
+        public void Shutdown()
+        {
+            if (_runtimeReleased) return;
+            OnPause(); // Join the GL thread before releasing engine/slabs.
+            _runtimeReleased = true;
+            StopObservingWindowLayout();
+            _engine.TextInputRequested -= OnTextInputRequested;
+            _engine.TextInputDismissed -= OnTextInputDismissed;
+            _engine.TextEditingCommandRequested -= OnTextEditingCommandRequested;
+            _engine.RedrawRequested -= OnRedrawRequested;
+            _textInput.Dispose();
+            CanGoBackChanged = null;
+            _app.Detach();
+            _mediaLifecycle?.Dispose();
+            _engine.Dispose();
+            _drawerGestureRect.Dispose();
+            _visibleWindowFrame.Dispose();
+        }
+
         protected override void Dispose(bool disposing)
         {
-            if (disposing)
-            {
-                StopObservingWindowLayout();
-                _engine.TextInputRequested -= OnTextInputRequested;
-                _engine.TextInputDismissed -= OnTextInputDismissed;
-                _engine.TextEditingCommandRequested -= OnTextEditingCommandRequested;
-                _engine.RedrawRequested -= OnRedrawRequested;
-                _textInput.Dispose();
-                CanGoBackChanged = null;
-                _app.Detach();
-                _engine.Dispose();
-                _drawerGestureRect.Dispose();
-                _visibleWindowFrame.Dispose();
-            }
+            if (disposing) Shutdown();
             base.Dispose(disposing);
         }
     }

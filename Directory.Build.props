@@ -2,7 +2,7 @@
   <PropertyGroup>
     <XenoPackageVersion Condition="'$(XenoPackageVersion)' == ''">0.1.0-preview.2</XenoPackageVersion>
   </PropertyGroup>
-  <PropertyGroup Condition="'$(MSBuildProjectName)' == 'XenoUI.Core' or '$(MSBuildProjectName)' == 'XenoUI.StandardLibrary' or '$(MSBuildProjectName)' == 'XenoUI.Android' or '$(MSBuildProjectName)' == 'XenoUI.Ios' or '$(MSBuildProjectName)' == 'Xeno.SDK'">
+  <PropertyGroup Condition="'$(MSBuildProjectName)' == 'XenoUI.Core' or '$(MSBuildProjectName)' == 'XenoUI.Media' or '$(MSBuildProjectName)' == 'XenoUI.Media.Android' or '$(MSBuildProjectName)' == 'XenoUI.StandardLibrary' or '$(MSBuildProjectName)' == 'XenoUI.Android' or '$(MSBuildProjectName)' == 'XenoUI.Ios' or '$(MSBuildProjectName)' == 'Xeno.SDK'">
     <Version>$(XenoPackageVersion)</Version>
     <PackageVersion>$(XenoPackageVersion)</PackageVersion>
     <Authors>XenoUI contributors</Authors>

@@ -27,6 +27,8 @@ if (args.Contains("--benchmark"))
 
 var tests = new (string Name, Action Run)[]
 {
+    ("Native lifecycle runs on the host control thread, not the renderer", FrameworkContractsTests.NativeLifecycleDispatch),
+    ("Queued navigation commits reject popped entries and disposed applications", FrameworkContractsTests.StaleLifecycleDispatch),
     ("Android IME overlap accounts for native resize and safe area", FrameworkContractsTests.AndroidViewportOverlap),
     ("Editors preserve their background on press while buttons retain feedback", FrameworkContractsTests.EditorPressFeedback),
     ("Empty single and multiline placeholders survive long press and double tap", FrameworkContractsTests.EmptyEditorLongPress),

@@ -27,7 +27,8 @@ public class App : XenoApp
         NavigationDestination.For<ShowcasePage>("Gallery", new IconDef("\uf00a", FA), "15"),
         NavigationDestination.For<ContactsPage>("People", new IconDef("\uf0c0", FA), "10k"),
         NavigationDestination.For<LabPage>("Lab", new IconDef("\uf0c3", FA)),
-        NavigationDestination.For<ApiPage>("Live API", new IconDef("\uf0c2", FA)))
+        NavigationDestination.For<ApiPage>("Live API", new IconDef("\uf0c2", FA)),
+        NavigationDestination.For<AudioLabPage>("Audio", new IconDef("\uf025", FA)))
     {
         Mode = NavigationMode.Automatic,
         ContentOverlaysNavigationBar = true,
@@ -93,6 +94,7 @@ public class App : XenoApp
         Page<TextInputPage>();
         Page<ApiPage>();
         Page<ArticleDetailsPage>();
+        Page<AudioLabPage>();
         _navigation.TransitionFromTo<HomePage, ShowcasePage>(
             NavTransitions.SlideHorizontal(280),
             NavTransitions.SlideHorizontalBack(280));
@@ -111,12 +113,14 @@ public class App : XenoApp
 
     public override void OnBackground()
     {
+        if (ActivePage is AudioLabPage audio) audio.Suspend();
         if (ActivePage is ApiPage api) api.Suspend();
         else if (ActivePage is ArticleDetailsPage) ArticleDetails.Deactivate();
     }
 
     public override void OnForeground()
     {
+        if (ActivePage is AudioLabPage audio) audio.Resume();
         if (ActivePage is ApiPage api) api.Resume();
         else if (ActivePage is ArticleDetailsPage) ArticleDetails.Activate();
     }
