@@ -118,7 +118,8 @@ public class HomePage : XenoPage
                     .Margin(Spacing.Only(bottom: 26))
             )
             .Gap(16)
-            .Padding(Spacing.Symmetric(horizontal: 18, vertical: 20))
+            .Padding(Spacing.Only(left: 18, top: 20, right: 18,
+                bottom: 20 + ((SampleApp.App)Application).FloatingNavigationClearance))
             .CrossAxis(CrossAxisAlignment.Stretch)
         )
         .Background(Canvas)

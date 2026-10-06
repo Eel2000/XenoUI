@@ -139,7 +139,8 @@ public sealed class TextInputPage : XenoPage
                     .Margin(Spacing.Only(top: 18, bottom: 24))
             )
             .Gap(3)
-            .Padding(18)
+            .Padding(Spacing.Only(left: 18, top: 18, right: 18,
+                bottom: 18 + ((SampleApp.App)Application).FloatingNavigationClearance))
             .CrossAxis(CrossAxisAlignment.Stretch)
         )
         .Background(0xFFF6F7FB)

@@ -34,7 +34,8 @@ public sealed class LabPage : XenoPage
             .Gap(13).Padding(16).Background(ShowcaseTheme.Canvas)
             .CrossAxis(CrossAxisAlignment.Stretch),
             LazyColumn(Rows, StressRow, key: value => value)
-                .Padding(Spacing.Only(left: 16, right: 16, bottom: 14))
+                .Padding(Spacing.Only(left: 16, right: 16,
+                    bottom: 14 + ((SampleApp.App)Application).FloatingNavigationClearance))
                 .Background(ShowcaseTheme.Canvas).FlexGrow(1)
                 .CrossAxis(CrossAxisAlignment.Stretch)
         )

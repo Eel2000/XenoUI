@@ -74,7 +74,8 @@ public class ContactsPage : XenoPage
                 .Background(Canvas)
                 .FlexGrow(1)
                 .CrossAxis(CrossAxisAlignment.Stretch)
-                .Padding(Spacing.Only(left: 16, right: 16, bottom: 14))
+                .Padding(Spacing.Only(left: 16, right: 16,
+                    bottom: 14 + ((SampleApp.App)Application).FloatingNavigationClearance))
         )
         .Background(Canvas)
         .CrossAxis(CrossAxisAlignment.Stretch);

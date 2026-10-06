@@ -44,7 +44,8 @@ public sealed class ApiPage : XenoPage
                     .Gap(12).CrossAxis(CrossAxisAlignment.Center)
             ).Gap(10).Padding(18).CrossAxis(CrossAxisAlignment.Stretch),
             LazyColumn(state.Items, ArticleCard, key: article => article.Id, state: _listState)
-                .FlexGrow(1).Padding(Spacing.Only(left: 18, right: 18, bottom: 20))
+                .FlexGrow(1).Padding(Spacing.Only(left: 18, right: 18,
+                    bottom: 20 + ((SampleApp.App)Application).FloatingNavigationClearance))
                 .CrossAxis(CrossAxisAlignment.Stretch)
         ).Background(0xFFF6F7FB).CrossAxis(CrossAxisAlignment.Stretch);
     }

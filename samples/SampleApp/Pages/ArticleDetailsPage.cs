@@ -59,7 +59,9 @@ public sealed class ArticleDetailsPage : XenoPage<ArticleDetailsArgs>
                     .Gap(12).CrossAxis(CrossAxisAlignment.Center),
                 Text(status, 12).TextColor(state.Status == FeedStatus.Error ? 0xFFDC2626 : Muted),
                 Column(cards).Gap(12).CrossAxis(CrossAxisAlignment.Stretch)
-            ).Gap(16).Padding(18).CrossAxis(CrossAxisAlignment.Stretch)
+            ).Gap(16).Padding(Spacing.Only(left: 18, top: 18, right: 18,
+                bottom: 18 + ((SampleApp.App)Application).FloatingNavigationClearance))
+                .CrossAxis(CrossAxisAlignment.Stretch)
         ).Background(0xFFF6F7FB).CrossAxis(CrossAxisAlignment.Stretch).Scrollable(_scroll);
     }
 

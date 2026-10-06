@@ -13,6 +13,8 @@ public class App : XenoApp
     internal ArticleDetailsModel ArticleDetails { get; private set; } = null!;
 
     internal void OpenApi() => _navigation.SelectDestination(4);
+    internal float FloatingNavigationClearance =>
+        _navigation.EffectiveMode == NavigationMode.BottomBar ? 108 : 0;
 
     internal void OpenArticle(Article article)
     {
@@ -28,6 +30,7 @@ public class App : XenoApp
         NavigationDestination.For<ApiPage>("Live API", new IconDef("\uf0c2", FA)))
     {
         Mode = NavigationMode.Automatic,
+        ContentOverlaysNavigationBar = true,
         EnableModalDrawer = true,
         DrawerNavigationDelay = TimeSpan.FromMilliseconds(90),
         DrawerGesturesEnabled = true,

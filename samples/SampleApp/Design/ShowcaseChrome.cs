@@ -18,14 +18,17 @@ internal static class ShowcaseChrome
         for (int i = 0; i < items.Length; i++)
             items[i] = BottomItem(context, i);
 
-        return Row(items)
+        var pill = Row(items)
             .Height(76)
             .Gap(5)
             .Padding(7)
-            .Margin(Spacing.Only(left: 12, right: 12, bottom: 8))
             .Background(ShowcaseTheme.Night)
-            .CornerRadius(25)
+            .CornerRadius(38)
             .Shadow(0, 8, 20, 0x5011152A)
+            .CrossAxis(CrossAxisAlignment.Stretch);
+
+        return Column(pill)
+            .Padding(Spacing.Only(left: 32, top: 12, right: 32, bottom: 20))
             .CrossAxis(CrossAxisAlignment.Stretch);
     }
 

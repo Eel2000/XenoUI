@@ -94,7 +94,8 @@ public class SettingsPage : XenoPage
                     .Margin(Spacing.Only(top: 8))
             )
             .Gap(16)
-            .Padding(18)
+            .Padding(Spacing.Only(left: 18, top: 18, right: 18,
+                bottom: 18 + ((SampleApp.App)Application).FloatingNavigationClearance))
             .CrossAxis(CrossAxisAlignment.Stretch)
             .FlexGrow(1)
         )

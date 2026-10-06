@@ -53,7 +53,9 @@ public sealed class ShowcasePage : XenoPage
                 Text("END OF CONTROL CATALOGUE", 10).TextColor(ShowcaseTheme.Muted)
                     .AlignSelf(CrossAxisAlignment.Center).Margin(Spacing.Only(top: 4, bottom: 28))
             )
-            .Gap(16).Padding(16).CrossAxis(CrossAxisAlignment.Stretch)
+            .Gap(16).Padding(Spacing.Only(left: 16, top: 16, right: 16,
+                bottom: 16 + ((SampleApp.App)Application).FloatingNavigationClearance))
+            .CrossAxis(CrossAxisAlignment.Stretch)
         )
         .Background(ShowcaseTheme.Canvas)
         .CrossAxis(CrossAxisAlignment.Stretch)
