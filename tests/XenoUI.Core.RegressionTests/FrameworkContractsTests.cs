@@ -7,6 +7,34 @@ using XenoUI.Core.Text;
 
 internal static class FrameworkContractsTests
 {
+    internal static void NativeVideoPlacement()
+    {
+        using var engine = new XenoEngine();
+        using var bitmap = new SKBitmap(320, 480);
+        using var canvas = new SKCanvas(bitmap);
+        var handle = new XenoUI.Core.NativeTunnel.MediaHandle(1, 9);
+        engine.ReplaceTree(() => Compose.Column(Compose.Box(0, 120).NativeVideo(handle)).Padding(10).CrossAxis(CrossAxisAlignment.Stretch));
+        engine.Refresh(canvas, 320, 480);
+        var p = engine.RenderSystem.NativeVideoPlacement;
+        Check(p.IsVisible && p.Handle == handle && p.X == 10 && p.Y == 10 && p.Width == 300 && p.Height == 120,
+            "Video placement does not match arranged viewport: " + p);
+        var mailbox = new XenoUI.Core.NativeTunnel.NativeVideoPlacementMailbox();
+        Check(mailbox.Publish(p) && !mailbox.Publish(p) && mailbox.Read() == p, "Mailbox did not coalesce");
+        for (int i = 0; i < 200; i++) engine.Refresh(canvas, 320, 480);
+        long before = GC.GetAllocatedBytesForCurrentThread();
+        for (int i = 0; i < 2000; i++) { engine.Refresh(canvas, 320, 480); mailbox.Publish(engine.RenderSystem.NativeVideoPlacement); }
+        Check(GC.GetAllocatedBytesForCurrentThread() - before == 0, "Stable native output placement allocated");
+        engine.ReplaceTree(() => Compose.Column(Compose.Box(100, 120).NativeVideo(handle)).CornerRadius(12));
+        engine.Refresh(canvas, 320, 480);
+        Check(!engine.RenderSystem.NativeVideoPlacement.IsVisible, "Rounded ancestor exposed unsupported overlay");
+        var scroll = new ScrollState();
+        engine.ReplaceTree(() => Compose.Column(Compose.Box(100, 120).NativeVideo(handle)).Scrollable(scroll));
+        engine.Refresh(canvas, 320, 480);
+        Check(!engine.RenderSystem.NativeVideoPlacement.IsVisible, "Scrollable overlay was exposed");
+        engine.ReplaceTree(() => Compose.Box(100, 100)); engine.Refresh(canvas, 320, 480);
+        Check(!engine.RenderSystem.NativeVideoPlacement.IsVisible && mailbox.Publish(default), "Output remained after removal");
+    }
+
     internal static void NativeLifecycleDispatch()
     {
         var queue = new Queue<Action>();

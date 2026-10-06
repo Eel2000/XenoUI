@@ -26,6 +26,10 @@ namespace XenoUI.Android.Xeno
         private readonly int[] _surfaceLocation = new int[2];
         private bool _observingWindowLayout;
         private bool _runtimeReleased;
+        private readonly INativeVideoOutputCapability? _videoOutput;
+        private readonly NativeVideoPlacementMailbox _videoPlacement = new();
+        private readonly Action _presentVideo;
+        private int _videoPresentQueued;
 
         /// <summary>
         /// Raised when navigation changes whether XenoUI can consume a native
@@ -41,6 +45,7 @@ namespace XenoUI.Android.Xeno
 
         public XenoView(Context context, Action<XenoApp>? configureNative) : base(context)
         {
+            _presentVideo = PresentVideoOnControlThread;
             _drawerGestureRects = new[] { _drawerGestureRect };
             _engine = new XenoEngine();
 
@@ -79,6 +84,7 @@ namespace XenoUI.Android.Xeno
 
             configureNative?.Invoke(_app);
             _mediaLifecycle = _app.Native.Get<IMediaPlaybackCapability>() as IMediaPlaybackHostLifecycle;
+            _videoOutput = _app.Native.Get<INativeVideoOutputCapability>();
 
             // OnStart() → Page<>() → Navigate<>() → Body()
             _app.InitialBuild();
@@ -286,6 +292,9 @@ namespace XenoUI.Android.Xeno
             canvas.Clear(SKColors.Transparent);
 
             _engine.Refresh(canvas, e.Info.Width, e.Info.Height);
+            if (_videoOutput != null && _videoPlacement.Publish(_engine.RenderSystem.NativeVideoPlacement) &&
+                Interlocked.CompareExchange(ref _videoPresentQueued, 1, 0) == 0)
+                Post(_presentVideo);
 
             var currentGeometry = _engine.GetActiveTextInputGeometry();
             if (currentGeometry != _lastTextGeometry)
@@ -309,6 +318,7 @@ namespace XenoUI.Android.Xeno
             if (_runtimeReleased) return;
             OnPause(); // Join the GL thread before releasing engine/slabs.
             _runtimeReleased = true;
+            _videoOutput?.Present(default);
             StopObservingWindowLayout();
             _engine.TextInputRequested -= OnTextInputRequested;
             _engine.TextInputDismissed -= OnTextInputDismissed;
@@ -327,6 +337,12 @@ namespace XenoUI.Android.Xeno
         {
             if (disposing) Shutdown();
             base.Dispose(disposing);
+        }
+
+        private void PresentVideoOnControlThread()
+        {
+            Interlocked.Exchange(ref _videoPresentQueued, 0);
+            if (!_runtimeReleased) _videoOutput?.Present(_videoPlacement.Read());
         }
     }
 }

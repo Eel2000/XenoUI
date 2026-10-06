@@ -1619,6 +1619,10 @@ public partial class XenoEngine : IDisposable
         lock (_syncRoot)
         {
             if (_rootEntityId < 0) return;
+            bool nativeVideoAllowed = !_navigationTransition.IsActive &&
+                !_chromeTransition.IsActive && !_drawerDragging && !_drawerSettling &&
+                _drawerState?.IsDrawerOpen != true;
+            RenderSystem.BeginNativeVideoFrame(nativeVideoAllowed);
             if (_navigationTransition.IsActive)
             {
                 long elapsed = Stopwatch.GetTimestamp() - _navigationTransition.StartedAt;
@@ -1654,6 +1658,11 @@ public partial class XenoEngine : IDisposable
                 RefreshCore(canvas, width, height, _rootEntityId, identity);
             }
             RenderScaffoldChrome(canvas, width, height);
+            // Exactly one settled frame publishes geometry after an animation.
+            if (!nativeVideoAllowed && RenderSystem.NativeVideoRequested &&
+                !_navigationTransition.IsActive && !_chromeTransition.IsActive &&
+                !_drawerDragging && !_drawerSettling && _drawerState?.IsDrawerOpen != true)
+                NeedsAnimationFrame = true;
             NeedsAnimationFrame |= _drawerState?.HasPendingDrawerNavigation == true;
         }
         // A frame may finish on a GL thread. It must never run page lifecycles,
@@ -1691,6 +1700,7 @@ public partial class XenoEngine : IDisposable
     {
         lock (_syncRoot)
         {
+            RenderSystem.BeginNativeVideoFrame(true);
             var identity = SceneVisualState.Identity;
             RefreshCore(canvas, width, height, rootPageEntityId, identity);
         }

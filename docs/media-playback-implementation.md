@@ -2,7 +2,7 @@
 
 [Documentation](README.md) · [Architecture](architecture/README.md) · [NativeTunnel](architecture/text-input-and-native.md)
 
-**Statut : socle portable et audio foreground Android implémentés ; parcours de base validé sur A15.** Recherche et checkpoint du 6 octobre 2026, branche `codex/media-playback`.
+**Statut : socle portable, audio et parcours vidéo native de référence Android validés sur A15.** Recherche et checkpoint du 6 octobre 2026, branche `codex/media-playback`. Les gates iOS/GPU/Shorts restent ouvertes.
 
 La page Shorts demandée dans SampleApp est reportée après validation des vrais lecteurs. Les correctifs clavier/TextInput sont publiés séparément dans le commit `175054c`. Aucun résultat de performance d’un décodeur vidéo/audio n’est encore mesuré.
 
@@ -20,6 +20,20 @@ La page Shorts demandée dans SampleApp est reportée après validation des vrai
 - Le test de destruction d'une seconde Activity a aussi révélé une libération prématurée du peer Java de `XenoView`. `Shutdown()` libère le moteur après arrêt du thread GL, de façon idempotente, sans invalider la vue encore détenue par Android pendant le détachement de la fenêtre. Les callbacks tardifs ne touchent plus les ressources libérées.
 
 **Gates ouvertes :** adaptateur AVPlayer et validation iOS, interruptions physiques/écouteurs/Bluetooth, benchmark complet du pump/JNI et du handoff de navigation, transport vidéo vers les slabs ECS, sorties vidéo/GPU et service background. Les phases 0 et 1 ne sont donc pas déclarées terminées sur les deux plateformes. Voir le [contrat et les règles d’usage](media-controller.md).
+
+### Incrément vidéo native de référence
+
+- `MediaView.Video(controller, height)` réserve un viewport ECS rectangulaire fixe. Le contrôleur `MediaKind.Video` reste persistant, avec les commandes et politiques de suspension du socle commun.
+- Android : une `TextureView` non interactive au-dessus du host GL, contrôles XenoUI hors viewport, Media3 directement relié à la texture. Les pixels ne passent pas par C# ou Skia. Deux sessions média maximum, dont une seule vidéo.
+- Placement en structs, mailbox borné, coalescence ; application des changements de géométrie sur le thread principal, aucun appel natif de placement dans le renderer. Le rectangle suit les contraintes du layout et les dimensions vidéo servent à l'aspect-fit.
+- Sortie masquée durant les transitions/gestes de drawer, ainsi que sous les ancêtres scrollables/arrondis ou matrices non identitaires. La frame stabilisée republiant le rectangle est demandée une seule fois. Ce fallback ne promet pas les effets du futur backend GPU : pas d'overlay dans le clip, de feed scrollable, de shared elements ou de clipping animé.
+- `VideoLabPage` et destination Video partagée par BottomBar/Drawer/Rail. Démo MP4 officielle Android, load sans autoplay, Play/Pause/Stop/Seek, mute/repeat et reconstruction explicite. Viewport fixe, contrôles scrollables séparés.
+- Tests ajoutés : placement, suppression, contraintes non supportées, coalescence et allocations de frames stables ; API vidéo rejetant un contrôleur audio. Compilation de l'adaptateur : zéro warning et erreur.
+- Checkpoint suites vidéo : 123/123 Core, 24/24 média et huit évaluations SDK source/package Android/iOS. Ces tests ne mesurent pas le décodage ou les allocations JNI.
+
+La première image effectivement présentée, les posters versionnés, source remplacée sans flash de l'ancienne image et pertes de surface/contexte GPU restent à durcir. La phase 2 n'est pas déclarée complète ; la phase 3 et la page TikTok sont toujours ouvertes.
+
+Validation vidéo A15 : APK final entièrement reconstruit, zéro warning/erreur. Images MP4 réellement visibles, état Playing 1280×720, durée 10s. Pause et seek +2s, reconstruction explicite puis Home→Video conservant la pause à 2s. Drawer ouvert sans vidéo au-dessus du menu, sélection Video et rattachement de la surface après fermeture. Stop revient à Idle avec viewport noir et sortie native cachée. Aucun nouveau crash pour le processus de ce parcours (`logcat -b crash`). Le chargement réseau initial a subi du buffering ; aucune mesure de débit/latence ou garantie A/V n'est déduite de ces captures. Les warnings Mali de chroma siting observés sont un sujet de validation couleur distinct.
 
 ### Validation physique Android — 6 octobre 2026
 

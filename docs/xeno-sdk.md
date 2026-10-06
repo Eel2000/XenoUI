@@ -71,7 +71,7 @@ Ajoutez votre `XenoApp`, vos `XenoPage` et `Assets/`, puis `dotnet restore` et `
 | `XenoGenerateEntryPoint` | `true` | Mettre `false` pour fournir sa propre Activity ou son entrée iOS |
 | `XenoEnableDefaultAssets` | `true` | Collecte automatique de `Assets/**/*` |
 | `XenoEnableImplicitUsings` | `true` | Imports XenoUI et factories ; désactivables sans toucher aux références |
-| `XenoEnableMedia` | `false` | Module média optionnel ; adaptateur audio foreground Media3 sur Android. Voir les [capacités et limites](media-controller.md). |
+| `XenoEnableMedia` | `false` | Module média optionnel ; audio foreground et sortie vidéo native de référence Media3 sur Android. Voir les [capacités et limites](media-controller.md). |
 | `XenoUseProjectReferences` | `false` | Mode contributeur explicite ; requiert `XenoSourceRoot` |
 
 Les propriétés natives explicitement définies, notamment `ApplicationId`, `ApplicationTitle` et `SupportedOSPlatformVersion`, restent prioritaires. Dans un projet multi-cible, conditionnez les overrides par TFM. Vos autres `PackageReference`, composants C# et extensions NativeTunnel restent libres : le SDK n'impose pas une liste fermée de contrôles.

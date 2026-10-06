@@ -8,10 +8,11 @@ using XenoUI.Core.NativeTunnel;
 namespace XenoUI.Media.Android;
 
 /// <summary>
-/// Optional foreground audio backend. One main-thread control pump per host;
-/// no native polling or callbacks from the Skia render thread. Not a video output.
+/// Optional foreground media backend. One main-thread control pump per host;
+/// no native polling from Skia. Video uses a limited native reference overlay,
+/// not a GPU image composable by Skia.
 /// </summary>
-public sealed class AndroidMediaPlaybackCapability : IMediaPlaybackCapability, IMediaPlaybackHostLifecycle
+public sealed class AndroidMediaPlaybackCapability : IMediaPlaybackCapability, IMediaPlaybackHostLifecycle, INativeVideoOutputCapability
 {
     private readonly Context _context;
     private readonly Assembly _assets;
@@ -23,8 +24,11 @@ public sealed class AndroidMediaPlaybackCapability : IMediaPlaybackCapability, I
     private readonly string _cacheDirectory;
     private long _assetBytes;
     private bool _scheduled, _background, _disposed;
+    private readonly global::Android.Views.TextureView? _videoView;
+    private NativeVideoPlacement _placement;
+    private Session? _videoSession;
 
-    public AndroidMediaPlaybackCapability(Context context, Assembly assets)
+    public AndroidMediaPlaybackCapability(Context context, Assembly assets, global::Android.Widget.FrameLayout? videoHost = null)
     {
         RequireMainThread();
         _context = context.ApplicationContext ?? context;
@@ -32,16 +36,26 @@ public sealed class AndroidMediaPlaybackCapability : IMediaPlaybackCapability, I
         _handler = new Handler(Looper.MainLooper!);
         _pump = new PumpRunnable(this);
         _cacheDirectory = Path.Combine(_context.CacheDir!.AbsolutePath, "xeno-media-" + Guid.NewGuid().ToString("N"));
+        if (videoHost != null)
+        {
+            _videoView = new global::Android.Views.TextureView(context)
+                { Visibility = global::Android.Views.ViewStates.Invisible, Clickable = false, Focusable = false };
+            videoHost.AddView(_videoView, new global::Android.Widget.FrameLayout.LayoutParams(1, 1));
+        }
     }
 
     public IMediaPlaybackSession Open(MediaKind kind)
     {
         CheckAccess();
-        if (kind != MediaKind.Audio) throw new NotSupportedException("The foreground backend currently supports audio only; video output is not implemented.");
+        if (kind is not MediaKind.Audio and not MediaKind.Video) throw new ArgumentOutOfRangeException(nameof(kind));
+        if (kind == MediaKind.Video && _videoView == null) throw new NotSupportedException("A native video host is required.");
+        if (kind == MediaKind.Video)
+            for (int i = 0; i < _sessions.Length; i++)
+                if (_sessions[i]?.Kind == MediaKind.Video) throw new InvalidOperationException("Reference output permits one video controller per host.");
         for (int i = 0; i < _sessions.Length; i++)
         {
             if (_sessions[i] != null || _generations[i] == uint.MaxValue) continue;
-            var session = new Session(this, new(i, ++_generations[i]));
+            var session = new Session(this, new(i, ++_generations[i]), kind);
             _sessions[i] = session;
             return session;
         }
@@ -53,6 +67,7 @@ public sealed class AndroidMediaPlaybackCapability : IMediaPlaybackCapability, I
         CheckAccess();
         if (_background) return;
         _background = true;
+        HideVideo();
         for (int i = 0; i < _sessions.Length; i++) _sessions[i]?.ApplyBackground(true);
     }
 
@@ -62,6 +77,50 @@ public sealed class AndroidMediaPlaybackCapability : IMediaPlaybackCapability, I
         if (!_background) return;
         _background = false;
         for (int i = 0; i < _sessions.Length; i++) _sessions[i]?.ApplyBackground(false);
+        Present(_placement);
+    }
+
+    public void Present(in NativeVideoPlacement placement)
+    {
+        CheckAccess();
+        _placement = placement;
+        if (_videoView == null) return;
+        Session? session = placement.IsVisible && placement.Handle.Index < _sessions.Length
+            ? _sessions[placement.Handle.Index] : null;
+        if (_background || session == null || session.Handle != placement.Handle || session.Kind != MediaKind.Video)
+        { HideVideo(); return; }
+        var snapshot = session.ReadSnapshot();
+        if (snapshot.State is MediaPlaybackState.Idle or MediaPlaybackState.Disposed or MediaPlaybackState.Failed)
+        { HideVideo(); return; }
+        if (_videoSession != session)
+        {
+            HideVideo();
+            _videoSession = session;
+            session.AttachVideo(_videoView);
+        }
+        // Fit, never stretch. Only changed geometry/metadata makes native layout calls.
+        float width = placement.Width, height = placement.Height;
+        if (snapshot.VideoWidth > 0 && snapshot.VideoHeight > 0)
+        {
+            float scale = Math.Min(width / snapshot.VideoWidth, height / snapshot.VideoHeight);
+            width = snapshot.VideoWidth * scale; height = snapshot.VideoHeight * scale;
+        }
+        int w = Math.Max(1, (int)Math.Round(width)), h = Math.Max(1, (int)Math.Round(height));
+        int x = (int)Math.Round(placement.X + (placement.Width - width) * .5f);
+        int y = (int)Math.Round(placement.Y + (placement.Height - height) * .5f);
+        if (_videoView.LayoutParameters is not global::Android.Widget.FrameLayout.LayoutParams p ||
+            p.Width != w || p.Height != h || p.LeftMargin != x || p.TopMargin != y)
+            _videoView.LayoutParameters = new global::Android.Widget.FrameLayout.LayoutParams(w, h)
+                { LeftMargin = x, TopMargin = y };
+        _videoView.Visibility = global::Android.Views.ViewStates.Visible;
+    }
+
+    private void HideVideo()
+    {
+        if (_videoView == null) return;
+        _videoSession?.DetachVideo(_videoView);
+        _videoSession = null;
+        _videoView.Visibility = global::Android.Views.ViewStates.Invisible;
     }
 
     private void RequestAudible(Session selected)
@@ -129,6 +188,7 @@ public sealed class AndroidMediaPlaybackCapability : IMediaPlaybackCapability, I
     {
         if (_disposed) return;
         RequireMainThread();
+        HideVideo();
         _disposed = true;
         _handler.RemoveCallbacks(_pump);
         for (int i = 0; i < _sessions.Length; i++) _sessions[i]?.Dispose();
@@ -157,6 +217,7 @@ public sealed class AndroidMediaPlaybackCapability : IMediaPlaybackCapability, I
     {
         private readonly AndroidMediaPlaybackCapability _owner;
         private readonly IExoPlayer _player;
+        public MediaKind Kind { get; }
         private MediaSnapshot _snapshot;
         private ulong _revision;
         private bool _disposed, _source, _wantPlay, _requiresUserPlay;
@@ -164,9 +225,9 @@ public sealed class AndroidMediaPlaybackCapability : IMediaPlaybackCapability, I
         public MediaHandle Handle { get; }
         public event Action? SnapshotChanged;
 
-        public Session(AndroidMediaPlaybackCapability owner, MediaHandle handle)
+        public Session(AndroidMediaPlaybackCapability owner, MediaHandle handle, MediaKind kind)
         {
-            _owner = owner; Handle = handle;
+            _owner = owner; Handle = handle; Kind = kind;
             using var builder = new ExoPlayerBuilder(owner._context);
             _player = builder.Build() ?? throw new InvalidOperationException("Media3 failed to create a player.");
             using var audioBuilder = new AudioAttributes.Builder();
@@ -177,11 +238,14 @@ public sealed class AndroidMediaPlaybackCapability : IMediaPlaybackCapability, I
         }
 
         public MediaSnapshot ReadSnapshot() { CheckAccess(); return _snapshot; }
+        public void AttachVideo(global::Android.Views.TextureView view) => _player.SetVideoTextureView(view);
+        public void DetachVideo(global::Android.Views.TextureView view) => _player.ClearVideoTextureView(view);
 
         public void Prepare(NativeMediaSource source, ulong sourceRevision)
         {
             CheckAccess();
             _revision = sourceRevision; _source = false; _wantPlay = false; _requiresUserPlay = false;
+            if (_owner._videoSession == this) _owner.HideVideo();
             _player.PlayWhenReady = false; _player.Stop(); _player.ClearMediaItems();
             _snapshot = new(Handle, _revision, MediaPlaybackState.Preparing);
             try
@@ -190,6 +254,7 @@ public sealed class AndroidMediaPlaybackCapability : IMediaPlaybackCapability, I
                 using var item = MediaItem.FromUri(uri)!;
                 _player.SetMediaItem(item); _source = true; _player.Prepare();
                 Poll(); _owner.Schedule();
+                if (Kind == MediaKind.Video) _owner.Present(_owner._placement);
             }
             catch
             {
@@ -236,6 +301,7 @@ public sealed class AndroidMediaPlaybackCapability : IMediaPlaybackCapability, I
             _revision = sourceRevision; _source = false; _wantPlay = false; _requiresUserPlay = false;
             _player.PlayWhenReady = false; _player.Stop(); _player.ClearMediaItems();
             _snapshot = new(Handle, _revision, MediaPlaybackState.Idle); Notify();
+            if (_owner._videoSession == this) _owner.HideVideo();
         }
 
         public void ApplyBackground(bool background)
@@ -271,10 +337,19 @@ public sealed class AndroidMediaPlaybackCapability : IMediaPlaybackCapability, I
                 _ => MediaPlaybackState.Preparing
             };
             long duration = _player.Duration;
+            int videoWidth = 0, videoHeight = 0;
+            if (Kind == MediaKind.Video)
+            {
+                using var size = _player.VideoSize;
+                if (size != null) { videoWidth = size.Width; videoHeight = size.Height; }
+            }
             if (duration < 0) duration = -1;
             _snapshot = new(Handle, _revision, state, Math.Max(0, _player.CurrentPosition), duration,
                 Math.Max(0, _player.BufferedPosition), 0, duration, _player.IsCurrentMediaItemSeekable,
+                VideoWidth: videoWidth, VideoHeight: videoHeight,
                 Error: error == null ? MediaErrorCode.None : ErrorCode(error.ErrorCode), RequiresUserPlay: _requiresUserPlay);
+            if (videoWidth != previous.VideoWidth || videoHeight != previous.VideoHeight)
+                _owner.Present(_owner._placement);
             // State immediately; displayed progress at second precision, never a per-frame callback.
             long second = _snapshot.PositionMilliseconds / 1000;
             if (_snapshot.State != previous.State || _snapshot.Error != previous.Error ||
@@ -306,6 +381,7 @@ public sealed class AndroidMediaPlaybackCapability : IMediaPlaybackCapability, I
         {
             if (_disposed) return;
             RequireMainThread(); _disposed = true; SnapshotChanged = null;
+            if (_owner._videoSession == this) _owner.HideVideo();
             _player.Release(); _player.Dispose();
             _snapshot = new(Handle, _revision, MediaPlaybackState.Disposed);
             _owner._sessions[Handle.Index] = null;

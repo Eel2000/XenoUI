@@ -19,14 +19,24 @@ public class MainActivity : Activity
     {
         base.OnCreate(savedInstanceState);
 #if XENO_MEDIA_ANDROID
+        var mediaHost = new global::Android.Widget.FrameLayout(this);
         _xenoView = new Xeno.XenoView(this, app =>
+        {
+            var media = new XenoUI.Media.Android.AndroidMediaPlaybackCapability(this, app.GetType().Assembly, mediaHost);
             app.Native.Register<XenoUI.Core.NativeTunnel.IMediaPlaybackCapability>(
-                new XenoUI.Media.Android.AndroidMediaPlaybackCapability(this, app.GetType().Assembly)));
+                media);
+            app.Native.Register<XenoUI.Core.NativeTunnel.INativeVideoOutputCapability>(media);
+        });
+        mediaHost.AddView(_xenoView, 0, new global::Android.Widget.FrameLayout.LayoutParams(-1, -1));
 #else
         _xenoView = new Xeno.XenoView(this);
 #endif
         _xenoView.CanGoBackChanged += OnCanGoBackChanged;
+#if XENO_MEDIA_ANDROID
+        SetContentView(mediaHost);
+#else
         SetContentView(_xenoView);
+#endif
 
         if (OperatingSystem.IsAndroidVersionAtLeast(33))
         {

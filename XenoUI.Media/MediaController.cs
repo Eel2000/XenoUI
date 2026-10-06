@@ -13,6 +13,8 @@ public sealed class MediaController : IDisposable
     private readonly IMediaPlaybackSession _session;
     private readonly int _ownerThread = Environment.CurrentManagedThreadId;
     private readonly MediaHandle _handle;
+    public MediaHandle Handle => _handle;
+    public MediaKind Kind { get; }
     private readonly IMediaPlaybackNotifications? _notifications;
     private MediaSnapshot _snapshot;
     private ulong _revision;
@@ -27,6 +29,7 @@ public sealed class MediaController : IDisposable
         ArgumentNullException.ThrowIfNull(native);
         if (kind is not MediaKind.Audio and not MediaKind.Video) throw new ArgumentOutOfRangeException(nameof(kind));
         _session = native.Require<IMediaPlaybackCapability>().Open(kind);
+        Kind = kind;
         _handle = _session.Handle;
         if (!_handle.IsValid)
         {

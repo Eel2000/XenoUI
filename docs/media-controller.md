@@ -2,7 +2,7 @@
 
 [Documentation](README.md) · [Plan et gates](media-playback-implementation.md)
 
-Checkpoint du 6 octobre 2026 : socle portable et adaptateur **audio foreground Android Media3 1.11.1**. Les sorties vidéo, AVPlayer iOS et services background ne sont pas implémentés. Créer un contrôleur sans `IMediaPlaybackCapability` échoue explicitement avec `NotSupportedException` ; ouvrir une session vidéo sur cet adaptateur échoue également, plutôt que de simuler un rendu.
+Checkpoint du 6 octobre 2026 : socle portable et adaptateur **audio/vidéo foreground Android Media3 1.11.1**. Le parcours de base de la sortie vidéo native rectangulaire est validé sur A15 ; ce n'est pas la sortie GPU Skia du futur feed Shorts. AVPlayer iOS et services background ne sont pas implémentés. Créer un contrôleur sans `IMediaPlaybackCapability` échoue explicitement avec `NotSupportedException` ; ouvrir une session vidéo sans host vidéo échoue également.
 
 ## Module optionnel
 
@@ -42,6 +42,27 @@ player.Dispose();
 `MediaSource.Asset` accepte un chemin relatif sans traversal. Android résout la ressource `XenoAsset/<chemin>`, normalise les séparateurs Windows, puis l’extrait dans un cache privé à durée de vie host : au maximum huit assets, 16MiB par fichier et 32MiB au total. Cette extraction synchrone est un cold path audio ; elle ne constitue pas la stratégie de streaming/cache pour de grosses vidéos. `File` exige un chemin absolu, mais n’accorde aucun droit d’accès au fichier. `Https` refuse HTTP et les identifiants dans l’URL. Les options HTTP avancées et playlists ne sont pas encore implémentées.
 
 Media3 gère seul le focus Android via `SetAudioAttributes(..., true)` et l’événement audio-becoming-noisy. Le host borne les sessions à deux et retire l’intention native de l’autre session lorsqu’une lecture audible est demandée. `RequiresUserPlay` annule l’intention du contrôleur après perte permanente de focus, retrait d’écouteurs ou remplacement par un autre lecteur. Les interruptions transitoires conservent l’intention. Ces routes physiques restent à valider sur appareils avec accord de l’utilisateur.
+
+## Sortie vidéo native de référence
+
+L'Activity SDK optionnelle utilise un `FrameLayout` contenant la vue Xeno et une `TextureView` non interactive. L'adaptateur est enregistré comme `IMediaPlaybackCapability` et `INativeVideoOutputCapability`. Une Activity personnalisée fournit ce host au troisième argument du constructeur Android et enregistre les deux contrats. Le budget est de deux sessions média au total, dont au maximum une vidéo.
+
+```csharp
+// Activation/création de page, thread de contrôle :
+var player = new MediaController(Native, MediaKind.Video);
+player.Prepare(MediaSource.Https(videoUrl));
+// Body(), sous un parent CrossAxis(Stretch), hors de tout scroll :
+var viewport = MediaView.Video(player, height: 210);
+// Play/Pause/Seek/Configure sont les mêmes commandes que pour l'audio.
+```
+
+Le handle générationnel seul entre dans le slab visuel. Le renderer publie un rectangle en pixels physiques ; un mailbox borné coalesce les valeurs avant leur application sur le thread principal Android. Aucun appel Media3, positionnement de View ni callback applicatif n'est exécuté dans le renderer. Aucun pixel vidéo n'est copié vers un bitmap ou un tableau C# : Android compose la surface native, **pas Skia**. Cela ne démontre pas un rendu zero-copy GPU.
+
+Cette sortie propose uniquement l'aspect-fit dans un rectangle fixe. Les contrôles XenoUI doivent rester **hors du viewport** : pas d'overlay in-video, crop/fill, clipping arrondi, alpha/rotation, blur, Surface DRM sécurisée ou scrolling de la vidéo. Les ancêtres arrondis/scrollables/transforms non identitaires ne publient pas la sortie. Durant une transition ou un drawer ouvert, la surface est masquée et détachée, puis rattachée après stabilisation ; il n'y a pas de snapshot animé de la vidéo. Un noir temporaire est attendu à la création/réattachement : poster conservé jusqu'à la première frame effectivement rendue et leases de frames versionnées restent des gates ouvertes. `Playing` signifie lecture native active, **pas preuve de première image affichée**.
+
+La page Video du SampleApp utilise un clip de la [démo officielle Android](https://github.com/android/platform-samples/blob/main/samples/media/video/src/main/java/com/example/platform/media/video/TransformerVideoComposition.kt). Son viewport fixe est séparé des contrôles scrollables et sa destination est partagée par BottomBar/Drawer/Rail. Ce n'est pas encore le feed TikTok demandé.
+
+Pour les validations physiques de cet incrément, reconstruire l'APK complet (`-t:Rebuild`) et l'installer sans fast deployment. Un paquet incrémental a échoué avant la création de l'Activity avec `UnsatisfiedLinkError` sur `MainActivity.n_onCreate` ; ce problème de cohérence JNI ne doit pas être confondu avec une erreur de lecture Media3.
 
 ## Snapshot, threads et hot path
 

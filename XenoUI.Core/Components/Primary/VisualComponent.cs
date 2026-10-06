@@ -2,6 +2,8 @@ namespace XenoUI.Core.Components.Primary;
 
 public struct VisualComponent
 {
+    // Reference video output identity only, never a native player/View in ECS.
+    public XenoUI.Core.NativeTunnel.MediaHandle NativeVideo;
     public uint Color;
     public float CornerRadius;
 

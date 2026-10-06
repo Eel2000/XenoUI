@@ -23,6 +23,15 @@ namespace XenoUI.Core.Pillars;
 /// </remarks>
 public class RenderSystem : IDisposable
 {
+    public XenoUI.Core.NativeTunnel.NativeVideoPlacement NativeVideoPlacement { get; private set; }
+    public bool NativeVideoRequested { get; private set; }
+    private bool _nativeVideoAllowed;
+    public void BeginNativeVideoFrame(bool allowed)
+    {
+        _nativeVideoAllowed = allowed;
+        NativeVideoPlacement = default;
+        NativeVideoRequested = false;
+    }
     private bool _disposed;
 
     /// <summary>
@@ -215,6 +224,18 @@ public class RenderSystem : IDisposable
 
         if (rect.Width > 0 && rect.Height > 0)
         {
+            NativeVideoRequested |= visual.NativeVideo.IsValid;
+            // Values only. Native Views are positioned later on the control thread.
+            // Reject partial clipping/transforms instead of silently faking effects.
+            if (_nativeVideoAllowed && visual.NativeVideo.IsValid &&
+                visual.CornerRadius == 0 && visual.Opacity >= 0.999f &&
+                visual.TranslationX == 0 && visual.TranslationY == 0 &&
+                visual.ScaleX == 1 && visual.ScaleY == 1 &&
+                canvas.TotalMatrix == SKMatrix.Identity &&
+                canvas.DeviceClipBounds.Contains(SKRectI.Ceiling(rect)) &&
+                !NativeVideoPlacement.IsVisible)
+                NativeVideoPlacement = new(visual.NativeVideo, rect.Left, rect.Top, rect.Width, rect.Height);
+
             float physicalRadius = visual.CornerRadius * density;
 
             // ── Drop shadow (drawn BEFORE the entity itself) ─────
@@ -410,6 +431,9 @@ public class RenderSystem : IDisposable
         }
 
         // ── Recurse into children (drawn ON TOP of parent) ────────
+        bool restoreNativeVideo = _nativeVideoAllowed;
+        _nativeVideoAllowed &= visual.CornerRadius == 0 && visual.Opacity >= 0.999f &&
+            cacheMemory.ScrollTable.Get(entityId) == null;
         if (cacheMemory.ChildrenMap.TryGetValue(entityId, out var children))
         {
             // Check if this entity is a scrollable container
@@ -501,6 +525,7 @@ public class RenderSystem : IDisposable
         }
 
         // Restore clip AFTER children so they are clipped to parent's rounded bounds
+        _nativeVideoAllowed = restoreNativeVideo;
         if (rect.Width > 0 && rect.Height > 0 && visual.CornerRadius * density > 0)
         {
             canvas.Restore();

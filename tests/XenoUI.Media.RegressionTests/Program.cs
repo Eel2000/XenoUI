@@ -13,6 +13,14 @@ Test("Source validation", () =>
     Check(MediaSource.Https("https://example.org/a").NativeSource.Kind == MediaSourceKind.Https);
 });
 Test("Unavailable capability", () => Throws<NotSupportedException>(() => new MediaController(new NativeTunnel())));
+Test("Video controller exposes generation-safe output identity and rejects an audio view", () =>
+{
+    var b = new FakeBackend(); using var video = new MediaController(Registry(b), MediaKind.Video);
+    Check(video.Kind == MediaKind.Video && video.Handle == b.Session.Handle);
+    using var audio = new MediaController(Registry(new FakeBackend()));
+    Throws<ArgumentException>(() => MediaView.Video(audio));
+    Throws<ArgumentOutOfRangeException>(() => MediaView.Video(video, float.NaN));
+});
 Test("Invalid handle releases session", () =>
 {
     var b = new FakeBackend(); b.Session.Handle = new(0, 0);

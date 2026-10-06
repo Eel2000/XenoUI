@@ -41,6 +41,18 @@ public readonly partial struct XenoComponent
     /// </summary>
     public static implicit operator int(XenoComponent c) => c.Id;
 
+    /// <summary>
+    /// Reserves a rectangular native video overlay. Reference backend only:
+    /// no rounded clipping, scroll, opacity, effects or child overlays.
+    /// </summary>
+    public XenoComponent NativeVideo(XenoUI.Core.NativeTunnel.MediaHandle handle)
+    {
+        if (IsNone) return this;
+        if (!handle.IsValid) throw new ArgumentException("Invalid media handle.", nameof(handle));
+        Compose.Engine.GetVisual(Id).NativeVideo = handle;
+        return this;
+    }
+
     // ─── Layout Modifiers (mutate StyleComponent slab in-place) ──────────
 
     /// <summary>Sets uniform padding on all four sides.</summary>
