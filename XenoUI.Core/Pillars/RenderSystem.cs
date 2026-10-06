@@ -287,6 +287,29 @@ public class RenderSystem : IDisposable
                 if (contentRight < contentLeft) contentRight = contentLeft;
                 if (contentBottom < contentTop) contentBottom = contentTop;
 
+                var paragraph = cacheMemory.DisplayText(entityId);
+                int textSave = canvas.Save();
+                canvas.ClipRect(new SKRect(contentLeft, contentTop, contentRight, contentBottom));
+                if (paragraph != null)
+                {
+                    canvas.Translate(contentLeft, contentTop + Math.Max(0,
+                        (contentBottom - contentTop - paragraph.Height * density) / 2));
+                    canvas.Scale(density);
+                    if (paragraph.Color == textComp.TextColor) canvas.DrawPicture(paragraph.Picture);
+                    else
+                    {
+                        // Foreground tracks tint an existing recording, never reshape it.
+                        var bounds = new SKRect(0, 0, (contentRight - contentLeft) / density, paragraph.Height);
+                        int layer = canvas.SaveLayer(bounds, null);
+                        canvas.DrawPicture(paragraph.TintMask);
+                        textPaint.BlendMode = SKBlendMode.SrcIn;
+                        canvas.DrawRect(bounds, textPaint);
+                        textPaint.BlendMode = SKBlendMode.SrcOver;
+                        canvas.RestoreToCount(layer);
+                    }
+                }
+                else
+                {
                 var blob = GetOrCreateTextBlob(text, physicalFontSize,
                     textComp.TypefaceId, font);
                 // Align by typographic advance, exactly as the cold layout pass
@@ -313,6 +336,8 @@ public class RenderSystem : IDisposable
                     - (metrics.Ascent + metrics.Descent) / 2f;
 
                 canvas.DrawText(blob, textX, textY, textPaint);
+                }
+                canvas.RestoreToCount(textSave);
             }
 
             if (cacheMemory.TextEditors.TryGetValue(entityId, out var editor))

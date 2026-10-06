@@ -90,6 +90,8 @@ public struct StyleComponent
     /// 0 = don't grow (default). Positive values distribute remaining space proportionally.
     /// </summary>
     public float FlexGrow;
+    public float FlexShrink;
+    public bool HasFlexShrink;
 
     /// <summary>
     /// Optional per-child cross-axis override. When set to a value other than Start,

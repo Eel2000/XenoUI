@@ -18,6 +18,7 @@ public class LayoutSystem
     /// (string text, float fontSize) → (float width, float height)
     /// </summary>
     public Func<string, float, int, (float width, float height)>? TextMeasurer;
+    internal Func<int, float, float, (float width, float height)>? ConstrainedTextMeasurer;
 
     /// <summary>
     /// Pass 1: Measure (Bottom-Up)
@@ -50,7 +51,9 @@ public class LayoutSystem
         // Compute the inner content box available to children
         float paddingH = style.PaddingLeft + style.PaddingRight;
         float paddingV = style.PaddingTop + style.PaddingBottom;
-        float innerW = (style.Width > 0 ? style.Width : maxWidth) - paddingH;
+        float boxWidth = style.Width > 0 ? style.Width : maxWidth;
+        if (style.HasFlexShrink && style.FlexShrink > 0) boxWidth = Math.Min(boxWidth, maxWidth);
+        float innerW = boxWidth - paddingH;
         float innerH = (style.Height > 0 ? style.Height : maxHeight) - paddingV;
         if (innerW < 0) innerW = 0;
         if (innerH < 0) innerH = 0;
@@ -74,8 +77,10 @@ public class LayoutSystem
             if (TextMeasurer != null)
             {
                 string text = cacheMemory.Strings.Get(textComp.StringId);
-                var (tw, th) = TextMeasurer(text, textComp.FontSize, textComp.TypefaceId);
-                textComp.MeasuredAdvance = tw;
+                var (tw, th) = ConstrainedTextMeasurer != null
+                    ? ConstrainedTextMeasurer(id, innerW, style.Height > 0 ? innerH : float.PositiveInfinity)
+                    : TextMeasurer(text, textComp.FontSize, textComp.TypefaceId);
+                if (ConstrainedTextMeasurer == null) textComp.MeasuredAdvance = tw;
 
                 ref var textCache = ref cacheMemory.LayoutCache.Get(id);
                 textCache.DesiredWidth = style.Width > 0 ? style.Width : tw + paddingH;
@@ -101,7 +106,7 @@ public class LayoutSystem
                 ref var childStyle = ref cacheMemory.Styles.Get(childId);
 
                 // Determine the max constraints to pass to each child
-                float childMaxW = innerW;
+                float childMaxW = Math.Max(0, innerW - childStyle.MarginLeft - childStyle.MarginRight);
                 float childMaxH = innerH;
 
                 // Cross-axis stretch: if parent stretches and child has no explicit cross size,
@@ -130,6 +135,43 @@ public class LayoutSystem
                 {
                     accumulatedWidth = Math.Max(accumulatedWidth, childOuterWidth);
                     accumulatedHeight += childOuterHeight;
+                }
+            }
+
+            // Resolve each Row child's real width before measuring wrapped height.
+            // LazyHorizontal is a scroll extent, never a shrink-to-viewport row.
+            if (style.LayoutDirection == LayoutDirection.Horizontal)
+            {
+                float basis = 0, grow = 0, shrink = 0;
+                int count = 0;
+                foreach (int childId in children)
+                {
+                    if (!cacheMemory.EntityStates.Get(childId).IsAlive) continue;
+                    ref var cs = ref cacheMemory.Styles.Get(childId);
+                    float bw = cs.FlexGrow > 0 ? Math.Max(0, cs.Width) : cacheMemory.LayoutCache.Get(childId).DesiredWidth;
+                    basis += bw + cs.MarginLeft + cs.MarginRight;
+                    grow += Math.Max(0, cs.FlexGrow);
+                    shrink += ShrinkFactor(cs) * bw;
+                    count++;
+                }
+                basis += Math.Max(0, count - 1) * style.Gap;
+                float free = innerW - basis;
+                accumulatedWidth = accumulatedHeight = 0;
+                foreach (int childId in children)
+                {
+                    if (!cacheMemory.EntityStates.Get(childId).IsAlive) continue;
+                    ref var cs = ref cacheMemory.Styles.Get(childId);
+                    float bw = cs.FlexGrow > 0 ? Math.Max(0, cs.Width) : cacheMemory.LayoutCache.Get(childId).DesiredWidth;
+                    float allocated = bw;
+                    if (free > 0 && grow > 0) allocated += free * Math.Max(0, cs.FlexGrow) / grow;
+                    if (free < 0 && shrink > 0) allocated += free * ShrinkFactor(cs) * bw / shrink;
+                    allocated = Math.Max(0, allocated);
+                    Measure(childId, allocated, innerH, cacheMemory);
+                    ref var cc = ref cacheMemory.LayoutCache.Get(childId);
+                    // Preserve assigned width for flex sizing, without enlarging fixed children.
+                    if (cs.FlexGrow <= 0 && (cs.Width <= 0 || cs.HasFlexShrink)) cc.DesiredWidth = allocated;
+                    accumulatedWidth += cc.DesiredWidth + cs.MarginLeft + cs.MarginRight;
+                    accumulatedHeight = Math.Max(accumulatedHeight, cc.DesiredHeight + cs.MarginTop + cs.MarginBottom);
                 }
             }
 
@@ -189,6 +231,15 @@ public class LayoutSystem
         transform.Y = y;
         transform.Width = w;
         transform.Height = h;
+        ref var arrangedStyle = ref cacheMemory.Styles.Get(id);
+        ref var arrangedText = ref cacheMemory.Texts.Get(id);
+        if (arrangedText.StringId >= 0 && ConstrainedTextMeasurer != null &&
+            (arrangement.LastMeasureMaxWidth != w || arrangement.LastMeasureMaxHeight != h))
+        {
+            ConstrainedTextMeasurer(id,
+                Math.Max(0, w - arrangedStyle.PaddingLeft - arrangedStyle.PaddingRight),
+                arrangedStyle.Height > 0 ? Math.Max(0, h - arrangedStyle.PaddingTop - arrangedStyle.PaddingBottom) : float.PositiveInfinity);
+        }
 
         ref var style = ref cacheMemory.Styles.Get(id);
 
@@ -410,6 +461,9 @@ public class LayoutSystem
     /// CrossAxisAlignment and MainAxisAlignment control positioning within the bounds.
     /// Each child can use AlignSelf to override its placement.
     /// </summary>
+    private static float ShrinkFactor(in StyleComponent style) => style.HasFlexShrink
+        ? style.FlexShrink : style.Width > 0 ? 0 : 1;
+
     private void ArrangeZStack(
         List<int> children,
         float innerX, float innerY, float innerW, float innerH,

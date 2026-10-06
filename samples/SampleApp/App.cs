@@ -1,17 +1,31 @@
 using SampleApp.Pages;
 using SampleApp.Design;
 using XenoUI.Core.Compositor;
+using System.Net.Http;
+using SampleApp.Services;
+using XenoUI.Core.NativeTunnel;
 
 namespace SampleApp;
 
 public class App : XenoApp
 {
+    internal HttpClient ApiClient { get; } = new();
+    internal ArticleDetailsModel ArticleDetails { get; private set; } = null!;
+
+    internal void OpenApi() => _navigation.SelectDestination(4);
+
+    internal void OpenArticle(Article article)
+    {
+        Navigate<ArticleDetailsPage, ArticleDetailsArgs>(new(article),
+            new NavigationOptions { Transition = NavTransitions.SlideHorizontal(280) });
+    }
     private const string FA = "Font Awesome 5 Free-Solid-900";
     private readonly NavigationScaffoldState _navigation = new(
         NavigationDestination.For<HomePage>("Home", new IconDef("\uf015", FA)),
         NavigationDestination.For<ShowcasePage>("Gallery", new IconDef("\uf00a", FA), "15"),
         NavigationDestination.For<ContactsPage>("People", new IconDef("\uf0c0", FA), "10k"),
-        NavigationDestination.For<LabPage>("Lab", new IconDef("\uf0c3", FA)))
+        NavigationDestination.For<LabPage>("Lab", new IconDef("\uf0c3", FA)),
+        NavigationDestination.For<ApiPage>("Live API", new IconDef("\uf0c2", FA)))
     {
         Mode = NavigationMode.Automatic,
         EnableModalDrawer = true,
@@ -65,12 +79,16 @@ public class App : XenoApp
 
     public override void OnStart()
     {
+        ArticleDetails = new ArticleDetailsModel(new ArticleService(ApiClient),
+            Native.Require<IUiDispatcherCapability>().Post);
         Page<HomePage>();
         Page<ShowcasePage>();
         Page<ContactsPage>();
         Page<LabPage>();
         Page<SettingsPage>();
         Page<TextInputPage>();
+        Page<ApiPage>();
+        Page<ArticleDetailsPage>();
         _navigation.TransitionFromTo<HomePage, ShowcasePage>(
             NavTransitions.SlideHorizontal(280),
             NavTransitions.SlideHorizontalBack(280));
@@ -85,5 +103,23 @@ public class App : XenoApp
             NavTransitions.SlideHorizontalBack(280));
         TransitionFromTo<HomePage, TextInputPage>(NavTransitions.SlideVertical());
         UseNavigationScaffold(_navigation);
+    }
+
+    public override void OnBackground()
+    {
+        if (ActivePage is ApiPage api) api.Suspend();
+        else if (ActivePage is ArticleDetailsPage) ArticleDetails.Deactivate();
+    }
+
+    public override void OnForeground()
+    {
+        if (ActivePage is ApiPage api) api.Resume();
+        else if (ActivePage is ArticleDetailsPage) ArticleDetails.Activate();
+    }
+
+    public override void OnDispose()
+    {
+        ArticleDetails?.Dispose();
+        ApiClient.Dispose();
     }
 }

@@ -107,6 +107,13 @@ public class HomePage : XenoPage
                     .Background(VioletSoft)
                     .CornerRadius(16)
                     .Elevation(0)
+                    .Padding(20, 15),
+
+                Button("Live API · load cloud articles", () => ((SampleApp.App)Application).OpenApi(), 15)
+                    .Background(Purple)
+                    .Background(VioletSoft)
+                    .CornerRadius(16)
+                    .Elevation(0)
                     .Padding(20, 15)
                     .Margin(Spacing.Only(bottom: 26))
             )

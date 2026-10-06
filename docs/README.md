@@ -13,6 +13,8 @@ Cet index est le point d’entrée officiel de la documentation du dépôt. Il d
 3. [Navigation et NavigationScaffold](navigation-scaffold.md) : piles, transitions, navigation adaptative et FAB.
 4. [`SampleApp`](../samples/SampleApp) : démonstration exécutable des capacités actuelles.
 5. [Xeno.SDK](xeno-sdk.md) : SDK NuGet, feed local, projet hors dépôt et personnalisation du build.
+6. [Démonstration API](sample-api.md) : HTTP portable, liste distante, annulation et tests, sans SQLite.
+7. [Texte contraint et paramètres typés](text-layout-navigation.md) : wrap, ellipsis, AutoSize, payloads de navigation et espace réservé à la BottomBar.
 
 ### Contributeur framework
 

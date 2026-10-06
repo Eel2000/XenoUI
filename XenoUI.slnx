@@ -27,6 +27,7 @@
     <File Path="Sdk.targets" />
   </Folder>
   <Folder Name="/tests/">
+    <Project Path="tests/SampleApp.Api.RegressionTests/SampleApp.Api.RegressionTests.csproj" />
     <Project Path="tests/XenoUI.Core.RegressionTests/XenoUI.Core.RegressionTests.csproj" />
     <Project Path="tests/XenoUI.Tooling.RegressionTests/XenoUI.Tooling.RegressionTests.csproj" />
   </Folder>

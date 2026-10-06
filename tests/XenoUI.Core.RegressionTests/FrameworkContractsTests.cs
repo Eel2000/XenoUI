@@ -1,0 +1,140 @@
+using SkiaSharp;
+using XenoUI.Core.Compositor;
+using XenoUI.Core.Compositor.Widgets;
+using XenoUI.Core.Components.Enums;
+using XenoUI.Core.Pillars;
+
+internal static class FrameworkContractsTests
+{
+    private const string LongText = "A long article title and its body must wrap automatically inside a narrow card, keeping every word visible.";
+    private static void Check(bool condition, string message)
+    { if (!condition) throw new InvalidOperationException(message); }
+
+    internal static void Wrapping()
+    {
+        using var engine = new XenoEngine();
+        int text = -1, following = -1;
+        engine.ReplaceTree(() => Compose.Column(
+            Capture(Compose.Text(LongText, 18), out text),
+            Capture(Compose.Box(20, 10), out following)).CrossAxis(CrossAxisAlignment.Stretch));
+        using var bitmap = new SKBitmap(400, 600);
+        using var canvas = new SKCanvas(bitmap);
+        engine.Refresh(canvas, 120, 600);
+        var cache = engine.XenoUICacheMemory;
+        var paragraph = cache.DisplayText(text)!;
+        Check(paragraph.LineCount > 2, "Text did not wrap");
+        Check(cache.Transforms.Get(following).Y >= cache.Transforms.Get(text).Height, "Following child overlaps paragraph");
+        for (int i = 0; i < 30; i++) engine.Refresh(canvas, 120, 600);
+        long before = GC.GetAllocatedBytesForCurrentThread();
+        for (int i = 0; i < 200; i++) engine.Refresh(canvas, 120, 600);
+        Check(GC.GetAllocatedBytesForCurrentThread() == before, "Wrapped text allocated on a stabilized frame");
+        Check(ReferenceEquals(paragraph, cache.DisplayText(text)), "Stable paragraph rebuilt");
+        cache.Texts.Get(text).TextColor = 0xFFFF0000;
+        for (int i = 0; i < 30; i++) engine.Refresh(canvas, 120, 600);
+        before = GC.GetAllocatedBytesForCurrentThread();
+        for (int i = 0; i < 200; i++) engine.Refresh(canvas, 120, 600);
+        Check(GC.GetAllocatedBytesForCurrentThread() == before, "Foreground tint allocated on stabilized frames");
+        Check(ReferenceEquals(paragraph, cache.DisplayText(text)), "Foreground animation reshaped text");
+        engine.Refresh(canvas, 300, 600);
+        Check(cache.DisplayText(text)!.LineCount < paragraph.LineCount, "Viewport change did not reflow");
+    }
+
+    internal static void RowAndLimits()
+    {
+        using var engine = new XenoEngine();
+        int text = -1, button = -1;
+        engine.ReplaceTree(() => Compose.Column(Compose.Row(
+            Capture(Compose.Text(LongText, 18).FlexGrow(1), out text),
+            Capture(Compose.Box(60, 30), out button)).Gap(8)).CrossAxis(CrossAxisAlignment.Stretch));
+        using var bitmap = new SKBitmap(180, 600);
+        using var canvas = new SKCanvas(bitmap);
+        engine.Refresh(canvas, 180, 600);
+        var cache = engine.XenoUICacheMemory;
+        Check(cache.Transforms.Get(text).Width <= 112.01f, "Row text did not respect sibling width");
+        Check(cache.Transforms.Get(button).X + 60 <= 180.01f, "Row button overflowed");
+        Check(cache.DisplayText(text)!.LineCount > 1, "Row child not remeasured at allocated width");
+        engine.ReplaceTree(() => Capture(Compose.Text(LongText, 24).MaxLines(1, true).AutoSize(9), out text));
+        engine.Refresh(canvas, 80, 50);
+        var paragraph = cache.DisplayText(text)!;
+        Check(paragraph.LineCount == 1, "MaxLines ignored");
+        Check(paragraph.FontSize >= 9 && paragraph.FontSize < 24, "AutoSize did not respect bounds");
+        engine.ReplaceTree(() => Capture(Compose.Text("first line\nsecond line", 18), out text));
+        engine.Refresh(canvas, 180, 600);
+        Check(cache.DisplayText(text)!.LineCount == 2, "Explicit newline ignored");
+        engine.ReplaceTree(() => Capture(Compose.Text("Read article →", 18), out text));
+        engine.Refresh(canvas, 180, 600);
+        Check(cache.DisplayText(text) != null, "Short Unicode text skipped shaping and fallback");
+    }
+
+    internal static void ScaffoldInsets()
+    {
+        using var engine = new XenoEngine();
+        var app = new InsetsApp { Engine = engine };
+        app.InitialBuild();
+        using var bitmap = new SKBitmap(360, 800);
+        using var canvas = new SKCanvas(bitmap);
+        engine.Refresh(canvas, 360, 800);
+        var root = app.RootEntityId;
+        Check(Math.Abs(engine.XenoUICacheMemory.Transforms.Get(root).Height - 685) < 0.01f,
+            "Custom bottom bar and margins did not reserve 115dp");
+        engine.Refresh(canvas, 360, 600);
+        Check(Math.Abs(engine.XenoUICacheMemory.Transforms.Get(root).Height - 485) < 0.01f, "Inset lost after resize");
+        app.OpenNavigationDrawer();
+        engine.Refresh(canvas, 360, 600);
+        Check(Math.Abs(engine.XenoUICacheMemory.Transforms.Get(root).Height - 485) < 0.01f, "Drawer opening changed content bounds");
+        app.TryGoBack();
+        engine.SetViewportBottomInset(250, keyboardVisible: true);
+        engine.Refresh(canvas, 360, 600);
+        Check(Math.Abs(engine.XenoUICacheMemory.Transforms.Get(root).Height - 350) < 0.01f, "Hidden bar was subtracted twice with the IME");
+        engine.SetViewportBottomInset(0, keyboardVisible: false);
+        engine.Refresh(canvas, 360, 600);
+        Check(Math.Abs(engine.XenoUICacheMemory.Transforms.Get(root).Height - 485) < 0.01f, "Bar inset not restored after IME");
+    }
+
+    internal static void TypedNavigation()
+    {
+        using var engine = new XenoEngine();
+        var app = new ArgumentsApp { Engine = engine };
+        app.InitialBuild();
+        app.Navigate<PayloadPage, Payload>(new(1), new() { Transition = NavTransitions.None });
+        var first = (PayloadPage)app.ActivePage!;
+        Check(first.Arguments.Id == 1, "First payload not delivered");
+        app.Navigate<PayloadPage, Payload>(new(2), new() { Transition = NavTransitions.None });
+        Check(ReferenceEquals(first, app.ActivePage), "Registered page was recreated");
+        Check(first.Arguments.Id == 2, "Second entry payload missing");
+        Check(app.TryGoBack() && first.Arguments.Id == 1, "Back did not restore old payload");
+        Check(first.Activations == 3, "Repeated page entries did not activate independently");
+    }
+
+    private static XenoComponent Capture(XenoComponent component, out int id) { id = component.Id; return component; }
+    public sealed class EmptyPage : XenoPage { public override XenoComponent Body() => Compose.Column(); }
+    public sealed record Payload(int Id);
+    public sealed class PayloadPage : XenoPage<Payload>
+    {
+        public int Activations;
+        public override void OnActivated() => Activations++;
+        public override XenoComponent Body() => Compose.Text($"Payload {Arguments.Id}");
+    }
+    private sealed class ArgumentsApp : XenoApp
+    {
+        public override void OnStart()
+        {
+            Page<EmptyPage>(); Page<PayloadPage>();
+            UseNavigationScaffold(new NavigationScaffoldState(NavigationDestination.For<EmptyPage>("Home", new IconDef("H", "test")))
+                { Mode = NavigationMode.BottomBar, DestinationTransition = NavTransitions.None });
+        }
+    }
+    private sealed class InsetsApp : XenoApp
+    {
+        public override void OnStart()
+        {
+            Page<EmptyPage>();
+            UseNavigationScaffold(new NavigationScaffoldState(NavigationDestination.For<EmptyPage>("Home", new IconDef("H", "test")))
+            {
+                Mode = NavigationMode.BottomBar, EnableModalDrawer = true,
+                DrawerOpenTransition = NavTransitions.None,
+                BottomBar = _ => Compose.Box(360, 104).Margin(Spacing.Only(bottom: 11))
+            });
+        }
+    }
+}

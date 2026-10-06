@@ -220,7 +220,7 @@ public readonly partial struct XenoComponent
         if (IsNone) return this;
         ref var t = ref Compose.Engine.XenoUICacheMemory.Texts.Get(Id);
         t.TextColor = color;
-        Compose.Engine.MarkDirty(Id, LayoutDirtyFlags.Visual);
+        Compose.Engine.MarkDirty(Id, LayoutDirtyFlags.Measure | LayoutDirtyFlags.Visual);
         return this;
     }
 
@@ -240,11 +240,57 @@ public readonly partial struct XenoComponent
         if (IsNone) return this;
         ref var t = ref Compose.Engine.XenoUICacheMemory.Texts.Get(Id);
         t.Alignment = alignment;
-        Compose.Engine.MarkDirty(Id, LayoutDirtyFlags.Visual);
+        Compose.Engine.MarkDirty(Id, LayoutDirtyFlags.Measure | LayoutDirtyFlags.Visual);
         return this;
     }
 
     // ─── Interaction Modifier ────────────────────────────────────────────
+    /// <summary>Wrap at the available layout width (enabled by default).</summary>
+    public XenoComponent TextWrap(bool enabled = true)
+    {
+        if (IsNone) return this;
+        ref var text = ref Compose.Engine.XenoUICacheMemory.Texts.Get(Id);
+        text.NoWrap = !enabled;
+        Compose.Engine.MarkDirty(Id, LayoutDirtyFlags.Measure | LayoutDirtyFlags.Arrange);
+        return this;
+    }
+
+    /// <summary>Horizontal flex shrink; auto-width children shrink by default.</summary>
+    public XenoComponent FlexShrink(float factor)
+    {
+        if (!float.IsFinite(factor) || factor < 0) throw new ArgumentOutOfRangeException(nameof(factor));
+        if (IsNone) return this;
+        ref var style = ref Compose.Engine.XenoUICacheMemory.Styles.Get(Id);
+        style.FlexShrink = factor;
+        style.HasFlexShrink = true;
+        Compose.Engine.MarkDirty(Id, LayoutDirtyFlags.Measure | LayoutDirtyFlags.Arrange);
+        return this;
+    }
+
+    public XenoComponent MaxLines(int count, bool ellipsis = false)
+    {
+        ArgumentOutOfRangeException.ThrowIfNegative(count);
+        if (IsNone) return this;
+        ref var text = ref Compose.Engine.XenoUICacheMemory.Texts.Get(Id);
+        text.MaxLines = count;
+        text.Ellipsis = ellipsis;
+        Compose.Engine.MarkDirty(Id, LayoutDirtyFlags.Measure | LayoutDirtyFlags.Arrange);
+        return this;
+    }
+
+    /// <summary>Opt-in bounded font reduction. Never reduces below minimumFontSize.</summary>
+    public XenoComponent AutoSize(float minimumFontSize)
+    {
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(minimumFontSize);
+        if (!float.IsFinite(minimumFontSize)) throw new ArgumentOutOfRangeException(nameof(minimumFontSize));
+        if (IsNone) return this;
+        ref var text = ref Compose.Engine.XenoUICacheMemory.Texts.Get(Id);
+        if (minimumFontSize > text.FontSize) throw new ArgumentOutOfRangeException(nameof(minimumFontSize));
+        text.MinimumFontSize = minimumFontSize;
+        Compose.Engine.MarkDirty(Id, LayoutDirtyFlags.Measure | LayoutDirtyFlags.Arrange);
+        return this;
+    }
+
 
     /// <summary>
     /// Makes ANY component clickable. Registers a tap callback and

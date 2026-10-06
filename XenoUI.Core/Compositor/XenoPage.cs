@@ -5,6 +5,14 @@ namespace XenoUI.Core.Compositor;
 public abstract class XenoPage
 {
     internal XenoApp? App { get; set; }
+    /// <summary>Owning application for app-scoped services and navigation state.</summary>
+    protected XenoApp Application => App
+        ?? throw new InvalidOperationException("The page is not attached to an application.");
+    /// <summary>Host capabilities without exposing native platform types.</summary>
+    protected XenoUI.Core.NativeTunnel.NativeTunnel Native => App?.Native
+        ?? throw new InvalidOperationException("The page is not attached to an application.");
+    /// <summary>Reject late asynchronous updates to a page that is no longer selected.</summary>
+    protected bool IsActive => ReferenceEquals(App?.ActivePage, this);
     public virtual void OnCreate() { }
     public virtual void OnActivated() { }
     public virtual void OnDeactivated() { }
@@ -14,6 +22,8 @@ public abstract class XenoPage
     protected void Navigate<TPage>() where TPage : XenoPage => App?.Navigate<TPage>();
     protected void Navigate<TPage>(NavTransition transition) where TPage : XenoPage => App?.Navigate<TPage>(transition);
     protected void Navigate<TPage>(NavigationOptions options) where TPage : XenoPage => App?.Navigate<TPage>(options);
+    protected void Navigate<TPage, TArguments>(TArguments arguments, NavigationOptions? options = null)
+        where TPage : XenoPage<TArguments> => App?.Navigate<TPage, TArguments>(arguments, options);
     protected void GoBack() => App?.GoBack();
     protected void OpenNavigationDrawer() => App?.OpenNavigationDrawer();
 }

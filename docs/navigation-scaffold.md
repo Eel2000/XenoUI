@@ -4,6 +4,8 @@
 
 `NavigationScaffold` ajoute une navigation principale adaptative sans remplacer la pile historique. Une destination possède sa propre pile ; `Navigate<TPage>()` pousse toujours dans la pile sélectionnée. Les instances de `XenoPage`, `ScrollState`, `LazyListState` et `TextEditController` restent persistantes.
 
+Les pages `XenoPage<TArguments>` acceptent des [paramètres typés par entrée de pile](text-layout-navigation.md#paramètres-typés-de-navigation) via `Navigate<TPage, TArguments>(arguments, options)`. La BottomBar réserve par défaut sa hauteur réelle, marges comprises, afin que le dernier contenu reste accessible ; `ContentOverlaysNavigationBar = true` permet un overlay explicite.
+
 ## Configuration minimale
 
 ```csharp

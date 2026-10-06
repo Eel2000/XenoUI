@@ -42,4 +42,9 @@ public struct TextComponent
     /// >= 0 = custom typeface (icon font, branded font, etc.)
     /// </summary>
     public int TypefaceId;
+    public bool NoWrap;
+    public int MaxLines;
+    public bool Ellipsis;
+    public float MinimumFontSize;
+    public float ResolvedFontSize;
 }

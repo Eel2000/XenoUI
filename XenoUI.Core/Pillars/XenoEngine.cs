@@ -40,6 +40,32 @@ public partial class XenoEngine : IDisposable
     private RetainedSceneHandle _scaffoldChrome = RetainedSceneHandle.None;
     private bool _usesScaffoldHost;
     private float _scaffoldContentInset;
+    private EntityHandle _scaffoldBottomBar;
+    private float _scaffoldBottomInset;
+    private bool _reserveScaffoldBottom;
+
+    internal void ConfigureScaffoldContent(NavigationMode mode, bool overlay)
+    {
+        _reserveScaffoldBottom = mode == NavigationMode.BottomBar && !overlay;
+        if (!_reserveScaffoldBottom) _scaffoldBottomInset = 0;
+    }
+
+    internal void RegisterScaffoldBottomBar(int entityId) =>
+        _scaffoldBottomBar = GetEntityHandle(entityId);
+
+    private float PrepareScaffoldContentHeight(float width, float height)
+    {
+        if (!_usesScaffoldHost || !_reserveScaffoldBottom || IsScaffoldChromeHidden)
+            return height;
+        if (IsAlive(_scaffoldBottomBar))
+        {
+            EnsureRootLayout(_scaffoldChrome.Root.Id, 0, width, height, false);
+            ref var bounds = ref XenoUICacheMemory.Transforms.Get(_scaffoldBottomBar.Id);
+            ref var style = ref XenoUICacheMemory.Styles.Get(_scaffoldBottomBar.Id);
+            _scaffoldBottomInset = Math.Max(0, bounds.Height + style.MarginTop + style.MarginBottom);
+        }
+        return Math.Max(1, height - _scaffoldBottomInset);
+    }
     private bool _keyboardVisible;
     private bool _hideScaffoldChromeForKeyboard;
     internal bool IsScaffoldChromeHidden => _keyboardVisible && _hideScaffoldChromeForKeyboard;
@@ -210,6 +236,7 @@ public partial class XenoEngine : IDisposable
 
         // Wire text measurement callback — LayoutSystem stays renderer-agnostic
         LayoutSystem.TextMeasurer = MeasureText;
+        LayoutSystem.ConstrainedTextMeasurer = MeasureDisplayText;
     }
 
     /// <summary>
@@ -1545,6 +1572,34 @@ public partial class XenoEngine : IDisposable
         return (width, height);
     }
 
+    private (float width, float height) MeasureDisplayText(int id, float width, float height)
+    {
+        ref var descriptor = ref XenoUICacheMemory.Texts.Get(id);
+        string text = XenoUICacheMemory.Strings.Get(descriptor.StringId);
+        var intrinsic = LayoutSystem.TextMeasurer!(text, descriptor.FontSize, descriptor.TypefaceId);
+        descriptor.ResolvedFontSize = descriptor.FontSize;
+        descriptor.MeasuredAdvance = intrinsic.width;
+        bool shape = (!descriptor.NoWrap && intrinsic.width > width) ||
+            text.Contains('\n') || (descriptor.TypefaceId < 0 && HasUnicodeText(text)) ||
+            descriptor.Ellipsis || descriptor.MinimumFontSize > 0 || descriptor.MaxLines > 0;
+        if (!shape)
+        {
+            XenoUICacheMemory.SetDisplayText(id, null);
+            return (Math.Min(intrinsic.width, Math.Max(0, width)), intrinsic.height);
+        }
+        var layout = new DisplayTextLayout(text, descriptor, Math.Max(1, width), height,
+            XenoUICacheMemory.FontTable.Get(descriptor.TypefaceId));
+        XenoUICacheMemory.SetDisplayText(id, layout);
+        descriptor.ResolvedFontSize = layout.FontSize;
+        return (layout.Width, layout.Height);
+    }
+
+    private static bool HasUnicodeText(string text)
+    {
+        for (int i = 0; i < text.Length; i++) if (text[i] > 127) return true;
+        return false;
+    }
+
     // ─── Frame Heartbeat ───────────────────────────────────────────
 
     /// <summary>
@@ -1574,8 +1629,9 @@ public partial class XenoEngine : IDisposable
                     Math.Abs(logicalHeight - _lastLogicalHeight) > 0.01f;
                 float contentX = _usesScaffoldHost ? _scaffoldContentInset : 0;
                 float contentWidth = Math.Max(1, logicalWidth - contentX);
+                float contentHeight = PrepareScaffoldContentHeight(logicalWidth, logicalHeight);
                 EnsureRootLayout(_navigationTransition.OutgoingRoot,
-                    contentX, contentWidth, logicalHeight, viewportChanged);
+                    contentX, contentWidth, contentHeight, viewportChanged);
                 RenderSystem.RenderScene(canvas, XenoUICacheMemory,
                     _navigationTransition.OutgoingRoot, ScreenDensity,
                     logicalWidth, logicalHeight, _navigationTransition.OutgoingVisual,
@@ -1634,7 +1690,8 @@ public partial class XenoEngine : IDisposable
 
         float contentX = _usesScaffoldHost ? _scaffoldContentInset : 0;
         float contentWidth = Math.Max(1, logicalWidth - contentX);
-        EnsureRootLayout(rootPageEntityId, contentX, contentWidth, logicalHeight, force: false);
+        float contentHeight = PrepareScaffoldContentHeight(logicalWidth, logicalHeight);
+        EnsureRootLayout(rootPageEntityId, contentX, contentWidth, contentHeight, force: false);
 
         // ── Inertial scroll decay + overscroll bounce ─────────────
         NeedsAnimationFrame = false;
@@ -1648,16 +1705,16 @@ public partial class XenoEngine : IDisposable
             int lazyPasses = 0;
             while (RewindowLazyLists() && lazyPasses++ < 4)
             {
-                LayoutSystem.Measure(rootPageEntityId, contentWidth, logicalHeight, XenoUICacheMemory);
+                LayoutSystem.Measure(rootPageEntityId, contentWidth, contentHeight, XenoUICacheMemory);
                 LayoutSystem.ArrangeEntity(rootPageEntityId, contentX, 0f,
-                    contentWidth, logicalHeight, XenoUICacheMemory);
+                    contentWidth, contentHeight, XenoUICacheMemory);
                 ClearDirtyFlags(rootPageEntityId);
             }
         }
 
         if (_revealFocusedEditor)
         {
-            EnsureFocusedEditorVisible(logicalHeight);
+            EnsureFocusedEditorVisible(contentHeight);
             _revealFocusedEditor = false;
         }
 
@@ -2166,6 +2223,9 @@ public partial class XenoEngine : IDisposable
         _chromeTransition = default;
         _selectionTransition = default;
         _scaffoldContentInset = 0;
+        _scaffoldBottomBar = EntityHandle.None;
+        _scaffoldBottomInset = 0;
+        _reserveScaffoldBottom = false;
         NeedsAnimationFrame = false;
     }
 

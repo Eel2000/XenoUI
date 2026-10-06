@@ -43,6 +43,7 @@ namespace XenoUI.Android.Xeno
             // Discover the developer's XenoApp subclass
             _app = XenoAppDiscovery.Find();
             _app.Engine = _engine;
+            _app.Native.Register<IUiDispatcherCapability>(new UiDispatcherCapability(action => { Post(action); }));
             _app.Native.Register<INavigationPlatformCapability>(new NavigationPlatformCapability(true));
             _app.Native.Register<ITextInputCapability>(new AndroidTextInputCapability(this));
             _app.Native.Register<IClipboardCapability>(new AndroidClipboardCapability(context));

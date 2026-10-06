@@ -51,6 +51,7 @@ public class XenoView : UIViewController
         // Discover the developer's XenoApp subclass
         _app = XenoAppDiscovery.Find();
         _app.Engine = _engine;
+        _app.Native.Register<IUiDispatcherCapability>(new UiDispatcherCapability(BeginInvokeOnMainThread));
         _app.Native.Register<INavigationPlatformCapability>(new NavigationPlatformCapability(false));
         _app.Native.Register<ITextInputCapability>(new IosTextInputCapability(_skglView));
         _app.Native.Register<IClipboardCapability>(new IosClipboardCapability());

@@ -13,6 +13,7 @@ public abstract class XenoApp
         internal required NavTransition ForwardTransition;
         internal required NavTransition PopTransition;
         internal RetainedSceneHandle Scene = RetainedSceneHandle.None;
+        internal NavigationArguments? Arguments;
     }
 
     private sealed class NavigationStack
@@ -35,6 +36,7 @@ public abstract class XenoApp
     private bool _foreground;
     private bool _disposed;
     private XenoPage? _committedPage;
+    private NavigationEntry? _committedEntry;
     private XenoUI.Core.NativeTunnel.IWindowMetricsCapability? _windowMetrics;
 
     private NavigationStack ActiveStack => _scaffold?.ActiveStack as NavigationStack ?? _defaultStack;
@@ -95,11 +97,24 @@ public abstract class XenoApp
     {
         ArgumentNullException.ThrowIfNull(options);
         XenoPage target = ResolvePage(typeof(TPage));
+        NavigateCore(target, options, null);
+    }
+
+    /// <summary>Typed payload owned by this stack entry; restored when returning to it.</summary>
+    public void Navigate<TPage, TArguments>(TArguments arguments, NavigationOptions? options = null)
+        where TPage : XenoPage<TArguments> =>
+        NavigateCore(ResolvePage(typeof(TPage)), options ?? new NavigationOptions(),
+            new NavigationArguments<TArguments>(arguments));
+
+    private void NavigateCore(XenoPage target, NavigationOptions options, NavigationArguments? arguments)
+    {
+        arguments?.Apply(target);
         var stack = ActiveStack;
         XenoPage? source = stack.Entries.Count == 0 ? null : stack.Entries[^1].Page;
         NavTransition forward = ResolveTransition(source?.GetType(), target.GetType(), options.Transition);
         NavTransition pop = options.PopTransition ?? forward.Reversed();
-        var entry = new NavigationEntry { Page = target, ForwardTransition = forward, PopTransition = pop };
+        var entry = new NavigationEntry { Page = target, ForwardTransition = forward, PopTransition = pop,
+            Arguments = arguments };
         stack.Entries.Add(entry);
         if (!_isStarting)
         {
@@ -120,6 +135,7 @@ public abstract class XenoApp
         stack.Entries.RemoveAt(stack.Entries.Count - 1);
         var targetEntry = stack.Entries[^1];
         var target = targetEntry.Page;
+        targetEntry.Arguments?.Apply(target);
         if (!_isStarting)
         {
             if (_scaffold == null) PresentNavigation(target, outgoing.PopTransition);
@@ -179,6 +195,7 @@ public abstract class XenoApp
         _started = true;
         ActivePage.OnActivated();
         _committedPage = ActivePage;
+        _committedEntry = ActiveEntry;
         return RootEntityId;
     }
 
@@ -192,6 +209,7 @@ public abstract class XenoApp
             PopActiveScaffoldStackToRoot();
             return;
         }
+        ActiveEntry!.Arguments?.Apply(target);
 
         var outgoing = _scaffold.SceneAt(previousIndex);
         var incoming = _scaffold.SceneAt(index);
@@ -312,6 +330,7 @@ public abstract class XenoApp
         if (stack.Entries.Count <= 1) return;
         NavigationEntry outgoing = stack.Entries[^1];
         NavigationEntry root = stack.Entries[0];
+        root.Arguments?.Apply(root.Page);
         for (int i = 1; i < stack.Entries.Count - 1; i++)
             Engine.DestroyRetainedScene(stack.Entries[i].Scene);
         stack.Entries.RemoveRange(1, stack.Entries.Count - 1);
@@ -323,10 +342,11 @@ public abstract class XenoApp
 
     private void CommitNavigation(XenoPage target)
     {
-        if (ReferenceEquals(_committedPage, target)) return;
+        if (ReferenceEquals(_committedPage, target) && ReferenceEquals(_committedEntry, ActiveEntry)) return;
         _committedPage?.OnDeactivated();
         target.OnActivated();
         _committedPage = target;
+        _committedEntry = ActiveEntry;
     }
 
     private NavTransition ResolveTransition(Type? source, Type target, NavTransition? operation)

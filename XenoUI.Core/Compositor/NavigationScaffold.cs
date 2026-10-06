@@ -479,6 +479,7 @@ public sealed class NavigationScaffoldState
         app.Engine!.ConfigureScaffoldKeyboardChrome(
             HideBottomBarWhenKeyboardVisible && EffectiveMode == NavigationMode.BottomBar && !_isDrawerOpen);
         ClearChromeRegistrations();
+        app.Engine.ConfigureScaffoldContent(EffectiveMode, ContentOverlaysNavigationBar);
         var context = new NavigationPresentationContext(app, this, _destinations,
             _selectedIndex, _isDrawerOpen ? NavigationMode.Drawer : EffectiveMode, _windowSizeClass, app.ActivePage!);
         if (_isDrawerOpen) return BuildDrawerOverlay(context);
@@ -487,7 +488,7 @@ public sealed class NavigationScaffoldState
             NavigationMode.Rail => Compose.Row(BuildRail(context), Compose.Spacer())
                 .CrossAxis(CrossAxisAlignment.Stretch),
             NavigationMode.Drawer => BuildDrawerOverlay(context),
-            _ => Compose.Column(Compose.Spacer(), BuildBottomBar(context))
+            _ => Compose.Column(Compose.Spacer(), BuildContentBottomBar(context))
                 .CrossAxis(CrossAxisAlignment.Stretch)
         };
         if (FloatingActionButton == null) return body;
@@ -502,6 +503,16 @@ public sealed class NavigationScaffoldState
                 bottom: EffectiveMode == NavigationMode.BottomBar ? 94 : 20))
             .CrossAxis(CrossAxisAlignment.Stretch))
             .CrossAxis(CrossAxisAlignment.Stretch);
+    }
+
+    /// <summary>Opt in to edge-to-edge content behind the bottom navigation bar.</summary>
+    public bool ContentOverlaysNavigationBar { get; init; }
+
+    private XenoComponent BuildContentBottomBar(in NavigationPresentationContext context)
+    {
+        var bar = BuildBottomBar(context);
+        _app!.Engine!.RegisterScaffoldBottomBar(bar.Id);
+        return bar;
     }
 
     internal void AnimateChromeSelection(int previousIndex, int selectedIndex)

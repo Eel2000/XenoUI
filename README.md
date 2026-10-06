@@ -65,6 +65,7 @@ Le projet d’exemple complet se trouve dans [`samples/SampleApp`](samples/Sampl
 | Choisir le bon document et connaître son statut | [Index de la documentation](docs/README.md) |
 | Installer, créer, coder, lancer et diagnostiquer une application | [Guide développeur](docs/developer-guide.md) |
 | Utiliser le SDK NuGet sans imports locaux | [Xeno.SDK](docs/xeno-sdk.md) |
+| Tester des appels HTTP et des données distantes | [Démonstration API du SampleApp](docs/sample-api.md) |
 | Configurer piles, transitions, navigation adaptative et FAB | [Navigation et NavigationScaffold](docs/navigation-scaffold.md) |
 | Résoudre un problème par symptôme | [Dépannage](docs/troubleshooting.md) |
 | Comprendre le runtime et contribuer au framework | [Module d’architecture](docs/architecture/README.md) |

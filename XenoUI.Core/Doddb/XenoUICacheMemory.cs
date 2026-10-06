@@ -91,6 +91,22 @@ public class XenoUICacheMemory : IDisposable
     public readonly ScrollTable ScrollTable = new();
     internal readonly LazyListTable LazyLists = new();
     public readonly Dictionary<int, EditableTextNode> TextEditors = new();
+    private DisplayTextLayout?[] _displayTexts = new DisplayTextLayout?[1024];
+    internal DisplayTextLayout? DisplayText(int id) => id < _displayTexts.Length ? _displayTexts[id] : null;
+    internal void SetDisplayText(int id, DisplayTextLayout? layout)
+    {
+        if (id >= _displayTexts.Length) Array.Resize(ref _displayTexts, Math.Max(id + 1, _displayTexts.Length * 2));
+        _displayTexts[id]?.Dispose();
+        _displayTexts[id] = layout;
+    }
+    private void ClearDisplayTexts()
+    {
+        for (int i = 0; i < _displayTexts.Length; i++)
+        {
+            _displayTexts[i]?.Dispose();
+            _displayTexts[i] = null;
+        }
+    }
 
     /// <summary>
     /// Gets the total number of entities currently managed within the <see cref="Styles"/> slab allocator.
@@ -185,6 +201,7 @@ public class XenoUICacheMemory : IDisposable
     {
         ref var state = ref EntityStates.Get(id);
         if (!state.IsAlive) return;
+        SetDisplayText(id, null);
         state.IsAlive = false;
         state.Generation = state.Generation == uint.MaxValue ? 1u : state.Generation + 1u;
         state.ParentId = -1;
@@ -201,6 +218,7 @@ public class XenoUICacheMemory : IDisposable
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
         Styles.Clear();
+        ClearDisplayTexts();
         Transforms.Clear();
         Visuals.Clear();
         LayoutCache.Clear();
@@ -226,6 +244,7 @@ public class XenoUICacheMemory : IDisposable
         if (_disposed) return;
         _disposed = true;
         Styles.Dispose();
+        ClearDisplayTexts();
         Transforms.Dispose();
         Visuals.Dispose();
         LayoutCache.Dispose();
