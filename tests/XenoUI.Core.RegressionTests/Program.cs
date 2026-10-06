@@ -27,6 +27,8 @@ if (args.Contains("--benchmark"))
 
 var tests = new (string Name, Action Run)[]
 {
+    ("Android IME overlap accounts for native resize and safe area", FrameworkContractsTests.AndroidViewportOverlap),
+    ("Editors preserve their background on press while buttons retain feedback", FrameworkContractsTests.EditorPressFeedback),
     ("Empty single and multiline placeholders survive long press and double tap", FrameworkContractsTests.EmptyEditorLongPress),
     ("Selection toolbar paints independently of caret and allocates zero on stable frames", FrameworkContractsTests.SelectionToolbarPaint),
     ("Display paragraphs wrap, reflow and allocate zero bytes on stable frames", FrameworkContractsTests.Wrapping),
@@ -271,6 +273,13 @@ var tests = new (string Name, Action Run)[]
         Equal(0L, GC.GetAllocatedBytesForCurrentThread() - beforeBytes);
         Equal(1, app.BottomBarCalls);
         Equal(chrome, engine.ScaffoldChromeRoot);
+        // Android adjustResize can leave no residual occlusion at all;
+        // keyboard visibility must still hide and disable bottom chrome.
+        engine.SetViewportBottomInset(0, keyboardVisible: true);
+        engine.Refresh(canvas, 360, 500);
+        Equal(true, engine.IsScaffoldChromeHidden);
+        Equal(false, engine.IsEntityInteractive(app.SurfaceIds[1]));
+        Equal(1, app.BottomBarCalls);
         engine.SetViewportBottomInset(24, keyboardVisible: false);
         engine.Refresh(canvas, 360, 800);
         Equal(false, engine.IsScaffoldChromeHidden);

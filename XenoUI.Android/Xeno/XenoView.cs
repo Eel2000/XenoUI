@@ -21,6 +21,9 @@ namespace XenoUI.Android.Xeno
         private readonly global::Android.Graphics.Rect[] _drawerGestureRects;
         private NativeDrawerGesturePolicy _lastDrawerGesturePolicy;
         private int _lastGestureWidth = -1, _lastGestureHeight = -1;
+        private readonly global::Android.Graphics.Rect _visibleWindowFrame = new();
+        private readonly int[] _surfaceLocation = new int[2];
+        private bool _observingWindowLayout;
 
         /// <summary>
         /// Raised when navigation changes whether XenoUI can consume a native
@@ -121,17 +124,55 @@ namespace XenoUI.Android.Xeno
         public override WindowInsets? OnApplyWindowInsets(WindowInsets? insets)
         {
             var applied = base.OnApplyWindowInsets(insets);
-            if (insets != null && OperatingSystem.IsAndroidVersionAtLeast(30))
-            {
-                float density = _engine.ScreenDensity;
-                int imeBottom = insets.GetInsets(WindowInsets.Type.Ime()).Bottom;
-                int systemBottom = insets.GetInsets(WindowInsets.Type.SystemBars()).Bottom;
-                _engine.SetViewportBottomInset(Math.Max(imeBottom, systemBottom) /
-                    Math.Max(density, 1f), insets.IsVisible(WindowInsets.Type.Ime()));
-                UpdateDrawerGestureExclusion();
-                Invalidate();
-            }
+            UpdateViewportInsets(insets);
             return applied;
+        }
+
+        protected override void OnAttachedToWindow()
+        {
+            base.OnAttachedToWindow();
+            ViewTreeObserver!.GlobalLayout += OnWindowLayoutChanged;
+            _observingWindowLayout = true;
+            RequestApplyInsets();
+        }
+
+        protected override void OnDetachedFromWindow()
+        {
+            StopObservingWindowLayout();
+            base.OnDetachedFromWindow();
+        }
+
+        private void StopObservingWindowLayout()
+        {
+            if (!_observingWindowLayout) return;
+            if (ViewTreeObserver is { IsAlive: true } observer)
+                observer.GlobalLayout -= OnWindowLayoutChanged;
+            _observingWindowLayout = false;
+        }
+
+        private void OnWindowLayoutChanged(object? sender, EventArgs e) => UpdateViewportInsets();
+
+        // Native layout/inset callbacks only, never the render loop. A decor
+        // parent can consume IME insets before dispatching them to this surface.
+        // RootWindowInsets retains visibility; the visible frame tells us what
+        // still overlaps this surface after Android's own adjustResize/layout.
+        private void UpdateViewportInsets(WindowInsets? dispatchedInsets = null)
+        {
+            if (Height <= 0) return;
+            GetWindowVisibleDisplayFrame(_visibleWindowFrame);
+            if (_visibleWindowFrame.Height() <= 0) return;
+            GetLocationOnScreen(_surfaceLocation);
+            float density = Math.Max(_engine.ScreenDensity, 1f);
+            bool keyboardVisible;
+            var rootInsets = RootWindowInsets ?? dispatchedInsets;
+            if (OperatingSystem.IsAndroidVersionAtLeast(30) && rootInsets != null)
+                keyboardVisible = rootInsets.IsVisible(WindowInsets.Type.Ime());
+            else
+                keyboardVisible = (RootView?.Height ?? Height) - _visibleWindowFrame.Height() > 100 * density;
+            int overlap = AndroidViewportInsets.BottomOverlap(
+                _surfaceLocation[1], Height, _visibleWindowFrame.Bottom);
+            _engine.SetViewportBottomInset(overlap / density, keyboardVisible);
+            UpdateDrawerGestureExclusion();
         }
 
         private void OnTextInputRequested(TextEditController controller,
@@ -183,6 +224,7 @@ namespace XenoUI.Android.Xeno
             base.OnSizeChanged(w, h, oldw, oldh);
             float density = Math.Max(_engine.ScreenDensity, 1f);
             _windowMetrics.Update(w / density, h / density, density);
+            UpdateViewportInsets();
             UpdateDrawerGestureExclusion();
         }
 
@@ -241,6 +283,7 @@ namespace XenoUI.Android.Xeno
         {
             if (disposing)
             {
+                StopObservingWindowLayout();
                 _engine.TextInputRequested -= OnTextInputRequested;
                 _engine.TextInputDismissed -= OnTextInputDismissed;
                 _engine.TextEditingCommandRequested -= OnTextEditingCommandRequested;
@@ -250,6 +293,7 @@ namespace XenoUI.Android.Xeno
                 _app.Detach();
                 _engine.Dispose();
                 _drawerGestureRect.Dispose();
+                _visibleWindowFrame.Dispose();
             }
             base.Dispose(disposing);
         }

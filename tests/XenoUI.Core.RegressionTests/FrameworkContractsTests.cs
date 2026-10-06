@@ -11,6 +11,39 @@ internal static class FrameworkContractsTests
     private static void Check(bool condition, string message)
     { if (!condition) throw new InvalidOperationException(message); }
 
+    internal static void EditorPressFeedback()
+    {
+        using var engine = new XenoEngine();
+        using var bitmap = new SKBitmap(300, 120);
+        using var canvas = new SKCanvas(bitmap);
+        engine.ReplaceTree(() => Compose.TextField(new TextEditController(), placeholder: "Name")
+            .Size(280, 80).Background(0xFFFFFFFF));
+        engine.Refresh(canvas, 300, 120);
+        var resting = bitmap.GetPixel(250, 40);
+        engine.HandlePointerDown(40, 30);
+        engine.Refresh(canvas, 300, 120);
+        Check(bitmap.GetPixel(250, 40) == resting, "Editor receives button pressed tint");
+        engine.HandlePointerCancel();
+        engine.ReplaceTree(() => Compose.Box(280, 80).Background(0xFFFFFFFF).Clickable(() => { }));
+        engine.Refresh(canvas, 300, 120);
+        engine.HandlePointerDown(40, 30);
+        engine.Refresh(canvas, 300, 120);
+        Check(bitmap.GetPixel(250, 40).Red < resting.Red, "Button lost its pressed feedback");
+    }
+
+    internal static void AndroidViewportOverlap()
+    {
+        // Full window + IME overlay, already resized content, then safe area.
+        Check(XenoUI.Android.Xeno.AndroidViewportInsets.BottomOverlap(24, 776, 500) == 300,
+            "Overlay keyboard overlap was lost");
+        Check(XenoUI.Android.Xeno.AndroidViewportInsets.BottomOverlap(24, 476, 500) == 0,
+            "Already resized viewport subtracts the keyboard twice");
+        Check(XenoUI.Android.Xeno.AndroidViewportInsets.BottomOverlap(24, 776, 776) == 24,
+            "Safe area overlap was lost");
+        Check(XenoUI.Android.Xeno.AndroidViewportInsets.BottomOverlap(24, 476, 800) == 0,
+            "Viewport above keyboard receives a negative inset");
+    }
+
     internal static void EmptyEditorLongPress()
     {
         foreach (bool multiline in new[] { false, true })

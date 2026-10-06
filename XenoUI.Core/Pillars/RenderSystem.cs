@@ -237,7 +237,8 @@ public class RenderSystem : IDisposable
             // Pressed tint (Visual dirty → zero layout cost)
             uint drawColor = visual.Color;
             if (interaction.IsEnabled && interaction.TapCallbackId >= 0 &&
-                interaction.State == InteractionState.Pressed)
+                interaction.State == InteractionState.Pressed &&
+                !cacheMemory.TextEditors.ContainsKey(entityId))
                 drawColor = DarkenColor(drawColor, 0.15f);
 
             if ((drawColor >> 24) != 0)

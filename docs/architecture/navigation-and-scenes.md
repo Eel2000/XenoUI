@@ -8,9 +8,15 @@ En mode BottomBar, `HideBottomBarWhenKeyboardVisible` vaut `true` par défaut : 
 
 Le host Android transmet séparément la visibilité IME et l'inset du viewport : un inset de barre système seul ne signifie pas que le clavier est ouvert. Les hosts peuvent utiliser `SetViewportBottomInset(inset, keyboardVisible)` ; l'ancienne surcharge à un argument reste disponible pour les hosts dont l'inset ne représente que le clavier (iOS).
 
+Sur Android, la visibilité est lue depuis les insets de la fenêtre racine, y compris quand le parent consomme les insets avant leur arrivée sur la surface. Le host observe les changements de layout natifs et ne transmet que l'occlusion restante dans le cadre visible : avec `adjustResize`, cette valeur peut être zéro alors que l'IME est visible. La BottomBar reste alors masquée, sans soustraire deux fois la hauteur du clavier. Cette observation reste hors de la boucle de rendu ; elle est détachée avec la vue.
+
 ### Validation physique — Galaxy A15, 5 octobre 2026
 
 SampleApp Release déployée sur Samsung SM-A155F (Android 16). Le parcours Gallery → TextInput a confirmé le masquage de la BottomBar pendant la saisie, la conservation de `XenoIMEtest`, puis sa restauration au premier Retour natif (fermeture du clavier). Le second Retour dépile TextInput et retrouve Gallery. Aucun message `AndroidRuntime:E` relevé pour le processus testé. Les 102 tests Core passaient avant l'ajout de la politique de racine ; cette validation physique ne couvre pas iOS.
+
+### Validation physique — Galaxy Note20, 6 octobre 2026
+
+SampleApp Release déployée sur Samsung SM-N981B (Android 13). Le parcours Home → TextInput confirme que la BottomBar flottante et le FAB sont masqués pendant la saisie, puis restaurés au Retour natif qui ferme le clavier. Le fond du champ reste blanc pendant l'appui, sans assombrissement de bouton. La sélection par appui long et son menu restent fonctionnels avec le clavier ouvert. Les 120 tests Core passent, incluant le cas IME visible avec occlusion résiduelle nulle après redimensionnement natif.
 
 Le comportement initialement observé (sortie depuis Lab après plusieurs sélections) est remplacé par `RootBackBehavior.PlatformDefault` : Android restaure la destination initiale avant la sortie, iOS ne parcourt pas les onglets au Retour. Les sélections ne deviennent pas des entrées de détail. La politique et l'historique optionnel sont traités sur le cold path ; la présentation réutilise les scènes retained et les tracks compilés.
 
