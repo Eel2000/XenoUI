@@ -510,7 +510,13 @@ var tests = new (string Name, Action Run)[]
         int callbacks = engine.XenoUICacheMemory.Callbacks.Count;
         fail = true;
         state.Scroll.Offset = -4000;
-        Throws<InvalidOperationException>(() => engine.Refresh(canvas, 100, 200));
+        var failures = new List<Exception>();
+        engine.CompositionFailed += failures.Add;
+        // A failing developer builder must never fail the frame (render thread).
+        engine.Refresh(canvas, 100, 200);
+        engine.Refresh(canvas, 100, 200);
+        Equal(1, failures.Count);
+        Equal(true, failures[0] is InvalidOperationException);
         Equal(false, engine.XenoUICacheMemory.EntityStates.Get(partial).IsAlive);
         Equal(strings, engine.XenoUICacheMemory.Strings.Count);
         Equal(callbacks, engine.XenoUICacheMemory.Callbacks.Count);
@@ -1464,18 +1470,25 @@ var tests = new (string Name, Action Run)[]
         engine.HandlePointerUp(10, 10);
         Equal(true, scroll.CurrentOffset < 0);
     }),
-    ("Legacy indexed lazy overload materializes every item", () =>
+    ("Legacy indexed lazy overload is virtualized and keeps its ScrollState", () =>
     {
         using var engine = new XenoEngine();
-        Compose.Mount(engine);
         var scroll = new ScrollState();
         int built = 0;
-        Compose.LazyColumn(scroll, 50, 20, _ =>
+        engine.ReplaceTree(() => Compose.LazyColumn(scroll, 10_000, 20, _ =>
         {
             built++;
             return Compose.Box(100, 20);
-        });
-        Equal(50, built);
+        }).Size(100, 200));
+        Equal(true, built < 100);
+        using var bitmap = new SkiaSharp.SKBitmap(100, 200);
+        using var canvas = new SkiaSharp.SKCanvas(bitmap);
+        engine.Refresh(canvas, 100, 200);
+        scroll.Offset = -50_000;
+        for (int i = 0; i < 3; i++) engine.Refresh(canvas, 100, 200);
+        Equal(-50_000f, scroll.CurrentOffset);
+        Equal(true, built < 300);
+        Equal(true, engine.XenoUICacheMemory.EntityCount < 300);
     }),
     ("Data lazy column measures items and keeps a bounded materialized window", () =>
     {
@@ -2179,6 +2192,350 @@ var tests = new (string Name, Action Run)[]
         Equal(InteractionState.Idle, interaction.State);
         engine.HandlePointerUp(10, 10);
         Equal(0, tapCount);
+    }),
+    ("Empty and null text render without failing the frame", () =>
+    {
+        using var engine = new XenoEngine();
+        var text = new State<string>("a");
+        var nullable = new State<string?>(null);
+        engine.ReplaceTree(() => Compose.Column(
+            Compose.Text(""), Compose.Text(text), Compose.Text(nullable),
+            Compose.Text("").TextAlign(TextAlignment.Center)).Size(200, 200));
+        using var bitmap = new SkiaSharp.SKBitmap(200, 200);
+        using var canvas = new SkiaSharp.SKCanvas(bitmap);
+        engine.Refresh(canvas, 200, 200);
+        text.Value = "";
+        engine.Refresh(canvas, 200, 200);
+        text.Value = "b";
+        engine.Refresh(canvas, 200, 200);
+        text.Value = "";
+        engine.Refresh(canvas, 200, 200);
+    }),
+    ("Implicit nested lazy states stay bounded while scrolling", () =>
+    {
+        using var engine = new XenoEngine();
+        var outer = new LazyListState();
+        var row = Enumerable.Range(0, 20).ToArray();
+        engine.ReplaceTree(() => Compose.LazyColumn(Enumerable.Range(0, 5000).ToArray(),
+            _ => Compose.LazyRow(row, x => Compose.Box(40, 40)).Height(40),
+            state: outer).Size(200, 400));
+        using var bitmap = new SkiaSharp.SKBitmap(200, 400);
+        using var canvas = new SkiaSharp.SKCanvas(bitmap);
+        engine.Refresh(canvas, 200, 400);
+        var field = typeof(XenoEngine).GetField("_implicitLazyStates",
+            System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!;
+        var states = (System.Collections.ICollection)field.GetValue(engine)!;
+        for (int step = 1; step <= 300; step++)
+        {
+            outer.Scroll.Offset = -step * 600;
+            engine.Refresh(canvas, 200, 400);
+        }
+        Equal(true, states.Count <= 600);
+        // Scrolling back rebuilds the same items and finds their previous state.
+        int before = states.Count;
+        outer.Scroll.Offset = -300 * 600;
+        engine.Refresh(canvas, 200, 400);
+        Equal(true, states.Count <= before + 64);
+    }),
+    ("A rebuild during a press neither fires a stale callback nor a recycled one", () =>
+    {
+        using var engine = new XenoEngine();
+        int oldTaps = 0, newTaps = 0;
+        engine.ReplaceTree(() => Compose.Column(
+            Compose.Box(100, 100).Background(0xFF000000).Clickable(() => oldTaps++)));
+        using var bitmap = new SkiaSharp.SKBitmap(100, 100);
+        using var canvas = new SkiaSharp.SKCanvas(bitmap);
+        engine.Refresh(canvas, 100, 100);
+        engine.HandlePointerDown(50, 50);
+        for (int i = 0; i < 3; i++)
+            engine.ReplaceActiveTree(() => Compose.Column(
+                Compose.Box(100, 100).Background(0xFF000000).Clickable(() => newTaps++)));
+        engine.Refresh(canvas, 100, 100);
+        engine.HandlePointerUp(50, 50);
+        Equal(0, oldTaps);
+        Equal(0, newTaps);
+        engine.HandlePointerDown(50, 50);
+        engine.HandlePointerUp(50, 50);
+        Equal(1, newTaps);
+    }),
+    ("Keyboard dismissal caused by a render-thread rewindow runs on the control thread", () =>
+    {
+        var queue = new Queue<Action>();
+        using var engine = new XenoEngine
+        {
+            ControlDispatcher = new UiDispatcherCapability(queue.Enqueue)
+        };
+        var controller = new TextEditController("x");
+        var state = new LazyListState();
+        int dismissed = 0, dismissedThread = -1;
+        engine.TextInputDismissed += () =>
+        {
+            dismissed++;
+            dismissedThread = Environment.CurrentManagedThreadId;
+        };
+        engine.ReplaceTree(() => Compose.LazyColumn(Enumerable.Range(0, 500).ToArray(),
+            i => i == 0 ? Compose.TextField(controller).Size(100, 40) : Compose.Box(100, 40),
+            state: state).Size(100, 200));
+        using var bitmap = new SkiaSharp.SKBitmap(100, 200);
+        using var canvas = new SkiaSharp.SKCanvas(bitmap);
+        engine.Refresh(canvas, 100, 200);
+        engine.HandlePointerDown(20, 20);
+        engine.HandlePointerUp(20, 20);
+        Equal(true, engine.GetActiveCaretRect() is not null);
+        state.Scroll.Offset = -10000;
+        var worker = new Thread(() => engine.Refresh(canvas, 100, 200));
+        worker.Start();
+        worker.Join();
+        Equal(0, dismissed);
+        while (queue.TryDequeue(out var action)) action();
+        Equal(1, dismissed);
+        Equal(Environment.CurrentManagedThreadId, dismissedThread);
+    }),
+    ("Deferred hosts build lazy items on the control thread, never in the frame", () =>
+    {
+        var queue = new Queue<Action>();
+        using var engine = new XenoEngine
+        {
+            ControlDispatcher = new UiDispatcherCapability(queue.Enqueue),
+            DeferStructuralWorkToControlThread = true
+        };
+        var state = new LazyListState();
+        int built = 0;
+        int root = engine.ReplaceTree(() => Compose.LazyColumn(Enumerable.Range(0, 1000).ToArray(),
+            _ => { built++; return Compose.Box(100, 20); }, state: state).Size(100, 200));
+        using var bitmap = new SkiaSharp.SKBitmap(100, 200);
+        using var canvas = new SkiaSharp.SKCanvas(bitmap);
+        engine.Refresh(canvas, 100, 200);
+        while (queue.TryDequeue(out var action)) action();
+        engine.Refresh(canvas, 100, 200);
+        int beforeScroll = built;
+        state.Scroll.Offset = -8000;
+        engine.Refresh(canvas, 100, 200);
+        Equal(beforeScroll, built);
+        Equal(true, queue.Count > 0);
+        while (queue.TryDequeue(out var action)) action();
+        Equal(true, built > beforeScroll);
+        engine.Refresh(canvas, 100, 200);
+        var node = engine.XenoUICacheMemory.LazyLists.Get(root)!;
+        Equal(true, node.Items[0].Index > 100);
+    }),
+    ("Backspace removes a whole extended grapheme cluster", () =>
+    {
+        const string family = "\U0001F468‍\U0001F469‍\U0001F467";
+        var controller = new TextEditController("a" + family);
+        controller.DeleteBackward();
+        Equal("a", controller.Value.Text);
+        var flags = new TextEditController("b\U0001F1EB\U0001F1F7");
+        flags.DeleteBackward();
+        Equal("b", flags.Value.Text);
+    }),
+    ("Reactive interpolation honours format specifiers and alignment", () =>
+    {
+        using var engine = new XenoEngine();
+        var count = new State<int>(7);
+        int id = engine.ReplaceTree(() => Compose.Text($"#{count:D3}|{count,4}|"));
+        string Read() => engine.XenoUICacheMemory.Strings.Get(
+            engine.XenoUICacheMemory.Texts.Get(id).StringId);
+        Equal("#007|   7|", Read());
+        count.Value = 42;
+        Equal("#042|  42|", Read());
+    }),
+    ("Scrollable follows the container axis unless overridden", () =>
+    {
+        using var engine = new XenoEngine();
+        Compose.Mount(engine);
+        var row = new ScrollState();
+        var column = new ScrollState();
+        var forced = new ScrollState();
+        Compose.Row(Compose.Box(500, 20)).Scrollable(row);
+        Compose.Column(Compose.Box(20, 500)).Scrollable(column);
+        Compose.Row(Compose.Box(20, 500)).Scrollable(forced, isHorizontal: false);
+        Equal(true, row.IsHorizontal);
+        Equal(false, column.IsHorizontal);
+        Equal(false, forced.IsHorizontal);
+    }),
+    ("Explicit AlignSelf Start overrides a centered parent", () =>
+    {
+        using var engine = new XenoEngine();
+        Compose.Mount(engine);
+        var start = Compose.Box(20, 20).AlignSelf(CrossAxisAlignment.Start);
+        var root = Compose.Column(start).Size(100, 100).CrossAxis(CrossAxisAlignment.Center);
+        engine.LayoutSystem.Measure(root, 100, 100, engine.XenoUICacheMemory);
+        engine.LayoutSystem.ArrangeEntity(root, 0, 0, 100, 100, engine.XenoUICacheMemory);
+        Equal(0f, engine.XenoUICacheMemory.Transforms.Get(start).X);
+    }),
+    ("Lazy metrics grow with spare capacity and shrink without stale extents", () =>
+    {
+        var state = new LazyListState();
+        var source = new object();
+        state.Configure(10, false, source, false);
+        for (int i = 0; i < 10; i++) state.RecordMeasurement(i, 10f, null);
+        Equal(100f, state.EstimateContentExtent(0));
+        state.Configure(20, false, source, false);
+        Equal(200f, state.EstimateContentExtent(0));
+        state.Configure(5, false, source, false);
+        Equal(50f, state.EstimateContentExtent(0));
+        state.Configure(10, false, source, false);
+        Equal(100f, state.EstimateContentExtent(0));
+    }),
+    ("Nested rows reuse both measure constraints instead of remeasuring 2^depth", () =>
+    {
+        using var engine = new XenoEngine();
+        int root = engine.ReplaceTree(() =>
+        {
+            var nested = Compose.Text("leaf");
+            for (int depth = 0; depth < 8; depth++)
+                nested = Compose.Row(nested, Compose.Text("x" + depth));
+            return Compose.Column(nested).Size(360, 200);
+        });
+        using var bitmap = new SkiaSharp.SKBitmap(360, 200);
+        using var canvas = new SkiaSharp.SKCanvas(bitmap);
+        engine.Refresh(canvas, 360, 200);
+        engine.Refresh(canvas, 360, 200);
+        var measure = engine.LayoutSystem.TextMeasurer!;
+        int calls = 0;
+        engine.LayoutSystem.TextMeasurer = (text, size, face) => { calls++; return measure(text, size, face); };
+        engine.MarkDirty(root, LayoutDirtyFlags.Measure);
+        engine.Refresh(canvas, 360, 200);
+        Equal(0, calls);
+        engine.LayoutSystem.TextMeasurer = measure;
+    }),
+    ("Undo history stores diffs and round-trips a large document", () =>
+    {
+        string original = new string('a', 200_000);
+        var controller = new TextEditController(original);
+        controller.SetSelection(new TextSelection(100_000, 100_000));
+        for (int i = 0; i < 50; i++) controller.ReplaceSelection("x");
+        string edited = controller.Value.Text;
+        Equal(original.Length + 50, edited.Length);
+        Equal(50, controller.UndoCount);
+        while (controller.Undo()) { }
+        Equal(original, controller.Value.Text);
+        Equal(new TextSelection(100_000, 100_000), controller.Value.Selection);
+        while (controller.Redo()) { }
+        Equal(edited, controller.Value.Text);
+        controller.SetValue(new TextEditingValue("short", new TextSelection(5, 5)));
+        Equal(true, controller.Undo());
+        Equal(edited, controller.Value.Text);
+    }),
+    ("A batch edit holds no lock while its body runs", () =>
+    {
+        var controller = new TextEditController("abc");
+        using (controller.BeginBatchEdit())
+        {
+            controller.ReplaceSelection("d");
+            var reader = Task.Run(() => controller.Value.Text);
+            Equal(true, reader.Wait(2000));
+            Equal("abcd", reader.Result);
+            var writer = Task.Run(() => controller.ReplaceSelection("e"));
+            Equal(true, writer.Wait(2000));
+        }
+        Equal("abcde", controller.Value.Text);
+        Equal(true, controller.Undo());
+        Equal("abc", controller.Value.Text);
+    }),
+    ("XenoComponent.None never converts to entity 0", () =>
+    {
+        Throws<InvalidOperationException>(() => { int id = XenoUI.Core.Compositor.Widgets.XenoComponent.None; _ = id; });
+    }),
+    ("A data list mutated without recomposition never builds past its end", () =>
+    {
+        using var engine = new XenoEngine();
+        var items = Enumerable.Range(0, 200).ToList();
+        var state = new LazyListState();
+        Exception? failure = null;
+        engine.CompositionFailed += error => failure = error;
+        engine.ReplaceTree(() => Compose.LazyColumn(items, item => Compose.Box(100, 20),
+            state: state).Size(100, 200));
+        using var bitmap = new SkiaSharp.SKBitmap(100, 200);
+        using var canvas = new SkiaSharp.SKCanvas(bitmap);
+        engine.Refresh(canvas, 100, 200);
+        items.RemoveRange(10, 190);
+        state.Scroll.Offset = -3000;
+        for (int i = 0; i < 3; i++) engine.Refresh(canvas, 100, 200);
+        Equal(null, failure);
+    }),
+    ("Explicit presentation keeps an entity created invisible", () =>
+    {
+        using var engine = new XenoEngine();
+        int hidden = engine.CreateEntity(new StyleComponent(), new VisualComponent
+            { HasPresentation = true, Opacity = 0, ScaleX = 0, ScaleY = 0 });
+        int plain = engine.CreateEntity(new StyleComponent(), new VisualComponent());
+        Equal(0f, engine.XenoUICacheMemory.Visuals.Get(hidden).Opacity);
+        Equal(0f, engine.XenoUICacheMemory.Visuals.Get(hidden).ScaleX);
+        Equal(1f, engine.XenoUICacheMemory.Visuals.Get(plain).Opacity);
+    }),
+    ("Content bound corrections clamp the offset without cancelling a fling", () =>
+    {
+        var scroll = new ScrollState();
+        scroll.UpdateMetrics(1000, 200);
+        scroll.Offset = -800;
+        scroll.Velocity = 500; // travelling back towards the start
+        scroll.UpdateMetrics(900, 200);
+        Equal(-700f, scroll.Offset);
+        Equal(500f, scroll.Velocity);
+        scroll.Offset = -800;
+        scroll.Velocity = -500; // pushing past the end: stopped
+        scroll.UpdateMetrics(800, 200);
+        Equal(-600f, scroll.Offset);
+        Equal(0f, scroll.Velocity);
+    }),
+    ("Redraw notifications are delivered after the engine lock is released", () =>
+    {
+        using var engine = new XenoEngine();
+        engine.ReplaceTree(() => Compose.Box(10, 10));
+        bool lockFree = false;
+        engine.RedrawRequested += () =>
+            lockFree = Task.Run(engine.TrimRenderCaches).Wait(2000);
+        engine.SetViewportBottomInset(120, keyboardVisible: true);
+        Equal(true, lockFree);
+    }),
+    ("Translucent leaves and containers blend through bounded or full layers", () =>
+    {
+        using var engine = new XenoEngine();
+        int leaf = -1, container = -1;
+        engine.ReplaceTree(() =>
+        {
+            var box = Compose.Box(40, 40).Background(0xFFFF0000).Shadow(3, 3, 4, 0x80000000);
+            leaf = box;
+            var group = Compose.Column(Compose.Box(40, 40).Background(0xFF0000FF));
+            container = group;
+            return Compose.Row(box, group).Size(120, 60);
+        });
+        engine.XenoUICacheMemory.Visuals.Get(leaf).Opacity = 0.5f;
+        engine.XenoUICacheMemory.Visuals.Get(container).Opacity = 0.5f;
+        using var bitmap = new SkiaSharp.SKBitmap(120, 60);
+        using var canvas = new SkiaSharp.SKCanvas(bitmap);
+        canvas.Clear(SkiaSharp.SKColors.White);
+        engine.Refresh(canvas, 120, 60);
+        var red = bitmap.GetPixel(20, 20);
+        Equal(true, red.Red > 240 && red.Green is > 100 and < 160);
+        var blue = bitmap.GetPixel(60, 20);
+        Equal(true, blue.Blue > 240 && blue.Red is > 100 and < 160);
+        Equal(1, engine.RenderSystem.CacheCounts.Shadows);
+    }),
+    ("Navigation from a worker thread is posted to the UI thread", () =>
+    {
+        var queue = new Queue<Action>();
+        using var engine = new XenoEngine
+        {
+            ControlDispatcher = new UiDispatcherCapability(queue.Enqueue)
+        };
+        var app = new NavigationTestApp { Engine = engine };
+        app.InitialBuild();
+        int bodies = app.BodyCalls;
+        var worker = new Thread(() =>
+        {
+            app.Navigate<NavigationDetailsPage>(NavTransitions.None);
+            Throws<InvalidOperationException>(() => app.TryGoBack());
+        });
+        worker.Start();
+        worker.Join();
+        Equal(bodies, app.BodyCalls);
+        Equal(1, queue.Count);
+        while (queue.TryDequeue(out var action)) action();
+        Equal(true, app.CanGoBack);
+        Equal(true, app.TryGoBack());
     })
 };
 

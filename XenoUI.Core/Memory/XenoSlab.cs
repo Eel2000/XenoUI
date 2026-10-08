@@ -16,7 +16,7 @@ public unsafe class XenoSlab<T> : IDisposable where T : unmanaged
     private int _count;
     private bool _disposed;
 
-    public XenoSlab(int initialCapacity = 1014)
+    public XenoSlab(int initialCapacity = 1024)
     {
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(initialCapacity);
         _capacity = initialCapacity;
@@ -123,5 +123,19 @@ public unsafe class XenoSlab<T> : IDisposable where T : unmanaged
         _buffer = null;
         _count = 0;
         _capacity = 0;
+        GC.SuppressFinalize(this);
+    }
+
+    /// <summary>
+    /// Safety net for hosts that never dispose the engine (scene teardown,
+    /// activity recreation): native memory is not tracked by the GC.
+    /// </summary>
+    ~XenoSlab()
+    {
+        if (_buffer != null)
+        {
+            NativeMemory.Free(_buffer);
+            _buffer = null;
+        }
     }
 }

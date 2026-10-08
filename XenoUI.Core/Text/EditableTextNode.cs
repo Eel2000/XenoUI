@@ -27,6 +27,8 @@ public sealed class EditableTextNode : IDisposable
     public TextViewportState Viewport { get; }
     public Action<NativeInputAction>? OnAction { get; }
     public bool IsFocused { get; internal set; }
+    /// <summary>Monotonic registration order; drives keyboard "Next" focus order.</summary>
+    internal long CompositionOrder { get; set; }
 
     public EditableTextNode(TextEditController controller, TextInputConfiguration configuration,
         string placeholder, float fontSize, uint textColor, bool multiline,

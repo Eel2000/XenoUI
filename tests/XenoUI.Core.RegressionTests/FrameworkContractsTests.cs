@@ -33,6 +33,27 @@ internal static class FrameworkContractsTests
         Check(!engine.RenderSystem.NativeVideoPlacement.IsVisible, "Scrollable overlay was exposed");
         engine.ReplaceTree(() => Compose.Box(100, 100)); engine.Refresh(canvas, 320, 480);
         Check(!engine.RenderSystem.NativeVideoPlacement.IsVisible && mailbox.Publish(default), "Output remained after removal");
+        engine.RenderSystem.NativeVideoUnderlay = true;
+        engine.ReplaceTree(() => Compose.ZStack(
+            Compose.Box(100, 100).Background(0xFF000000).NativeVideo(handle),
+            Compose.Box(20, 20).Background(0xFFFF0000))
+            .Width(100).Height(100).Background(0xFF0000FF));
+        canvas.Clear(SKColors.White);
+        engine.Refresh(canvas, 320, 480);
+        Check(bitmap.GetPixel(50, 50).Alpha == 0, "Video did not clear ancestor background");
+        Check(bitmap.GetPixel(5, 5) == SKColors.Red, "ZStack sibling erased by video hole");
+        for (int i = 0; i < 200; i++) engine.Refresh(canvas, 320, 480);
+        before = GC.GetAllocatedBytesForCurrentThread();
+        for (int i = 0; i < 2000; i++) engine.Refresh(canvas, 320, 480);
+        Check(GC.GetAllocatedBytesForCurrentThread() - before == 0, "Underlay allocated per frame");
+        engine.ReplaceTree(() => Compose.Column(Compose.Column(Compose.Box(100, 120).NativeVideo(handle), Compose.Box(100, 200))
+            .Height(80).Width(100).Scrollable(scroll)));
+        engine.Refresh(canvas, 320, 480);
+        scroll.Offset = -30;
+        engine.Refresh(canvas, 320, 480);
+        p = engine.RenderSystem.NativeVideoPlacement;
+        Check(p.IsVisible && p.HasClip && p.Y == -30 && p.ClipY == 0 && p.ClipHeight == 80,
+            "Scrolling video viewport was not translated/clipped: " + p);
     }
 
     internal static void NativeLifecycleDispatch()

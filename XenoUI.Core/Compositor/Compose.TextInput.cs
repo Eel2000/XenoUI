@@ -55,6 +55,7 @@ public static partial class Compose
         engine.RegisterTextEditor(id, new EditableTextNode(controller, configuration,
             placeholder, 16, 0xFF111827, multiline, maskText,
             engine.ParagraphEngine, engine.GetTextViewport(controller), onAction));
-        return new XenoComponent(id).Clickable(() => engine.FocusTextEditor(id));
+        var handle = engine.GetEntityHandle(id);
+        return new XenoComponent(id).Clickable(() => engine.FocusTextEditor(handle));
     }
 }

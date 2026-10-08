@@ -3,7 +3,19 @@ using System.Runtime.Versioning;
 
 namespace XenoUI.Android
 {
-    [Activity(Label = "@string/app_name", MainLauncher = true, Theme = "@android:style/Theme.NoTitleBar.Fullscreen")]
+    [Activity(Label = "@string/app_name", MainLauncher = true, Theme = "@android:style/Theme.NoTitleBar.Fullscreen",
+        ConfigurationChanges = global::Android.Content.PM.ConfigChanges.Orientation |
+            global::Android.Content.PM.ConfigChanges.ScreenSize |
+            global::Android.Content.PM.ConfigChanges.ScreenLayout |
+            global::Android.Content.PM.ConfigChanges.SmallestScreenSize |
+            global::Android.Content.PM.ConfigChanges.UiMode |
+            global::Android.Content.PM.ConfigChanges.Density |
+            global::Android.Content.PM.ConfigChanges.FontScale |
+            global::Android.Content.PM.ConfigChanges.Locale |
+            global::Android.Content.PM.ConfigChanges.LayoutDirection |
+            global::Android.Content.PM.ConfigChanges.Keyboard |
+            global::Android.Content.PM.ConfigChanges.KeyboardHidden |
+            global::Android.Content.PM.ConfigChanges.Navigation)]
     public class MainActivity : Activity
     {
         private Xeno.XenoView? _xenoView;
@@ -58,6 +70,9 @@ namespace XenoUI.Android
             }
 
             base.OnDestroy();
+            // Release the engine (native slabs, timers, subscriptions).
+            _xenoView?.Shutdown();
+            _xenoView = null;
         }
 
         protected override void OnResume()

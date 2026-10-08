@@ -2,7 +2,11 @@ using XenoUI.Core.Compositor;
 
 namespace XenoUI.Core.Memory;
 
-internal readonly record struct LazyItemEntry(int Index, int EntityId, object? Key);
+/// <summary>
+/// One materialized lazy item. <see cref="Generation"/> pairs with
+/// <see cref="EntityId"/> so a recycled slab slot is never adopted as an item.
+/// </summary>
+internal readonly record struct LazyItemEntry(int Index, int EntityId, object? Key, uint Generation = 0);
 
 internal sealed class LazyListNode(
     LazyListState state,
@@ -13,6 +17,15 @@ internal sealed class LazyListNode(
     internal Func<int, XenoUI.Core.Compositor.Widgets.XenoComponent> ItemBuilder { get; } = itemBuilder;
     internal Func<int, object>? KeyBuilder { get; } = keyBuilder;
     internal List<LazyItemEntry> Items { get; } = new();
+
+    /// <summary>Composition owner captured when the list was composed.</summary>
+    internal object? Owner { get; init; }
+
+    /// <summary>Window whose builders last failed; not retried until it changes.</summary>
+    internal int FaultedFirst = -1;
+    internal int FaultedLast = -1;
+    internal bool IsFaultedWindow => FaultedLast > 0 &&
+        FaultedFirst == State.DesiredFirst && FaultedLast == State.DesiredLast;
 }
 
 /// <summary>Transient entity-to-lazy-list metadata for the current tree.</summary>

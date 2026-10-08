@@ -7,18 +7,26 @@ namespace XenoUI.Core.Compositor;
 /// </summary>
 public sealed class LazyListState
 {
+    // Arrays are sized to a capacity >= ItemCount (amortized growth): a feed that
+    // appends one item at a time must not reallocate and rebuild per item.
+    // Prefix sums are double precision so long add/remove sessions do not drift.
     private float[] _measuredExtents = [];
-    private float[] _extentTree = [0];
+    private double[] _extentTree = [0];
     private int[] _measuredCountTree = [0];
     private object?[] _measuredKeys = [];
     private readonly Dictionary<object, float> _keyedExtents = new();
+    /// <summary>Size hints remembered for keys outside the source (bounded).</summary>
+    internal const int KeyedExtentCapacity = 4096;
+    private static long s_nextId;
     private int _measuredCount;
-    private float _measuredTotal;
+    private double _measuredTotal;
     private object? _sourceIdentity;
     private bool _hasSourceIdentity;
     private bool _usesKeys;
 
     internal ScrollState Scroll { get; }
+    /// <summary>Process-unique identity used to scope implicit nested list state.</summary>
+    internal long Id { get; } = Interlocked.Increment(ref s_nextId);
     internal int ItemCount { get; private set; }
     internal bool IsHorizontal { get; private set; }
     internal int DesiredFirst { get; private set; }
@@ -123,7 +131,11 @@ public sealed class LazyListState
         PrepareItem(index, key);
         SetMeasurement(index, extent);
         if (_usesKeys && key != null)
+        {
+            if (_keyedExtents.Count >= KeyedExtentCapacity && !_keyedExtents.ContainsKey(key))
+                _keyedExtents.Clear(); // hints only: bounded memory beats unbounded keys
             _keyedExtents[key] = extent;
+        }
 
         if (preserveAnchor)
         {
@@ -163,7 +175,7 @@ public sealed class LazyListState
 
     internal float AverageExtent => _measuredCount == 0
         ? 48f
-        : Math.Max(1f, _measuredTotal / _measuredCount);
+        : Math.Max(1f, (float)(_measuredTotal / _measuredCount));
 
     internal float EstimateItemExtent(int index) =>
         (uint)index < (uint)_measuredExtents.Length && _measuredExtents[index] > 0
@@ -173,7 +185,7 @@ public sealed class LazyListState
     internal float EstimateItemStart(int index, float gap)
     {
         index = Math.Clamp(index, 0, ItemCount);
-        float measured = Prefix(_extentTree, index);
+        float measured = (float)Prefix(_extentTree, index);
         int measuredCount = Prefix(_measuredCountTree, index);
         int unknownCount = index - measuredCount;
         return measured + unknownCount * AverageExtent + index * Math.Max(0, gap);
@@ -240,17 +252,31 @@ public sealed class LazyListState
 
     private void ResizeMetrics(int itemCount)
     {
+        int oldCount = ItemCount;
+        if (itemCount < oldCount)
+        {
+            // Retire the removed tail in O(removed log n); capacity is kept.
+            for (int i = itemCount; i < Math.Min(oldCount, _measuredExtents.Length); i++)
+            {
+                SetMeasurement(i, 0);
+                _measuredKeys[i] = null;
+            }
+            return;
+        }
+        if (itemCount <= _measuredExtents.Length) return; // tail slots are already empty
+
+        int capacity = Math.Max(itemCount, Math.Max(16, _measuredExtents.Length * 2));
         var old = _measuredExtents;
         var oldKeys = _measuredKeys;
-        _measuredExtents = new float[itemCount];
-        _measuredKeys = new object?[itemCount];
-        Array.Copy(old, _measuredExtents, Math.Min(old.Length, itemCount));
-        Array.Copy(oldKeys, _measuredKeys, Math.Min(oldKeys.Length, itemCount));
-        _extentTree = new float[itemCount + 1];
-        _measuredCountTree = new int[itemCount + 1];
+        _measuredExtents = new float[capacity];
+        _measuredKeys = new object?[capacity];
+        Array.Copy(old, _measuredExtents, Math.Min(old.Length, oldCount));
+        Array.Copy(oldKeys, _measuredKeys, Math.Min(oldKeys.Length, oldCount));
+        _extentTree = new double[capacity + 1];
+        _measuredCountTree = new int[capacity + 1];
         _measuredCount = 0;
         _measuredTotal = 0;
-        for (int i = 0; i < itemCount; i++)
+        for (int i = 0; i < oldCount && i < old.Length; i++)
         {
             float extent = _measuredExtents[i];
             if (extent <= 0) continue;
@@ -263,15 +289,26 @@ public sealed class LazyListState
 
     private void ResetIndexMetrics(int itemCount)
     {
-        _measuredExtents = new float[itemCount];
-        _measuredKeys = new object?[itemCount];
-        _extentTree = new float[itemCount + 1];
-        _measuredCountTree = new int[itemCount + 1];
+        if (itemCount <= _measuredExtents.Length)
+        {
+            Array.Clear(_measuredExtents);
+            Array.Clear(_measuredKeys);
+            Array.Clear(_extentTree);
+            Array.Clear(_measuredCountTree);
+        }
+        else
+        {
+            int capacity = Math.Max(itemCount, 16);
+            _measuredExtents = new float[capacity];
+            _measuredKeys = new object?[capacity];
+            _extentTree = new double[capacity + 1];
+            _measuredCountTree = new int[capacity + 1];
+        }
         _measuredCount = 0;
         _measuredTotal = 0;
     }
 
-    private static void Add(float[] tree, int index, float delta)
+    private static void Add(double[] tree, int index, double delta)
     {
         for (int i = index; i < tree.Length; i += i & -i)
             tree[i] += delta;
@@ -283,9 +320,9 @@ public sealed class LazyListState
             tree[i] += delta;
     }
 
-    private static float Prefix(float[] tree, int count)
+    private static double Prefix(double[] tree, int count)
     {
-        float result = 0;
+        double result = 0;
         for (int i = count; i > 0; i -= i & -i)
             result += tree[i];
         return result;

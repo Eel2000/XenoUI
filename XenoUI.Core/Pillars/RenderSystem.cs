@@ -24,6 +24,9 @@ namespace XenoUI.Core.Pillars;
 public class RenderSystem : IDisposable
 {
     public XenoUI.Core.NativeTunnel.NativeVideoPlacement NativeVideoPlacement { get; private set; }
+    /// <summary>Host opt-in: video is below an alpha-capable UI surface, not above it.</summary>
+    public bool NativeVideoUnderlay { get; set; }
+    private readonly SKPaint _videoHolePaint = new() { BlendMode = SKBlendMode.Clear, IsAntialias = false };
     public bool NativeVideoRequested { get; private set; }
     private bool _nativeVideoAllowed;
     public void BeginNativeVideoFrame(bool allowed)
@@ -64,13 +67,14 @@ public class RenderSystem : IDisposable
     private readonly BoundedResourceCache<TextBlobKey, SKTextBlob> _textBlobCache = new(512);
 
     /// <summary>
-    /// Shadow paint + filter cache — keyed by packed shadow config.
-    /// Each unique (dx, dy, blur, color) combo creates one SKPaint with its SKImageFilter.
-    /// Created once on cold path, reused across frames.
+    /// Shadow paint cache — keyed by (blur, color). A blur mask filter on a
+    /// shape draw is far cheaper than a drop-shadow image filter (which blurs an
+    /// offscreen copy every frame) and Skia caches blurred rect/rrect masks.
+    /// The offset is applied to the drawn geometry, so it is not part of the key.
     /// </summary>
     private readonly BoundedResourceCache<ShadowKey, SKPaint> _shadowPaintCache = new(64,
-        static paint => { paint.ImageFilter?.Dispose(); paint.Dispose(); });
-    private readonly record struct ShadowKey(int X, int Y, int Sigma, uint Color);
+        static paint => { paint.MaskFilter?.Dispose(); paint.Dispose(); });
+    private readonly record struct ShadowKey(int Sigma, uint Color);
     internal (int Fonts, int Texts, int Shadows) CacheCounts =>
         (_fontCache.Count, _textBlobCache.Count, _shadowPaintCache.Count);
 
@@ -176,7 +180,7 @@ public class RenderSystem : IDisposable
             float y = (item.Top + item.Bottom) * 0.5f * density -
                 (font.Metrics.Ascent + font.Metrics.Descent) * 0.5f;
             var blob = GetOrCreateTextBlob(label, 12f * density, -1, font);
-            canvas.DrawText(blob, x - blob.Bounds.MidX, y, textPaint);
+            if (blob != null) canvas.DrawText(blob, x - blob.Bounds.MidX, y, textPaint);
         }
     }
 
@@ -207,13 +211,6 @@ public class RenderSystem : IDisposable
             float pivotY = (presentationTransform.Y + presentationTransform.Height * 0.5f) * density;
             canvas.Scale(visual.ScaleX, visual.ScaleY, pivotX, pivotY);
         }
-        if (visual.Opacity < 0.999f)
-        {
-            byte alpha = (byte)Math.Clamp((int)(visual.Opacity * 255f), 0, 255);
-            _sceneOpacityPaint.Color = new SKColor(255, 255, 255, alpha);
-            canvas.SaveLayer(_sceneOpacityPaint);
-        }
-
         // MULTIPLY BY DENSITY TO CONVERT DP BACK TO PHYSICAL PIXELS FOR THE CANVAS
         var rect = new SKRect(
             transform.X * density,
@@ -222,19 +219,57 @@ public class RenderSystem : IDisposable
             (transform.Y + transform.Height) * density
         );
 
+        if (visual.Opacity < 0.999f)
+        {
+            byte alpha = (byte)Math.Clamp((int)(visual.Opacity * 255f), 0, 255);
+            _sceneOpacityPaint.Color = new SKColor(255, 255, 255, alpha);
+            // An unbounded layer is a full-screen offscreen surface. A leaf paints
+            // only inside its rect (text and images are clipped to it) plus its
+            // shadow, so its layer is bounded; containers may overflow and keep
+            // the unbounded layer.
+            if (IsBoundedLeaf(cacheMemory, entityId))
+            {
+                var layerBounds = rect;
+                if (visual.ShadowBlurRadius > 0)
+                {
+                    float spread = visual.ShadowBlurRadius * density * 3f;
+                    layerBounds.Inflate(Math.Abs(visual.ShadowOffsetX * density) + spread,
+                        Math.Abs(visual.ShadowOffsetY * density) + spread);
+                }
+                canvas.SaveLayer(layerBounds, _sceneOpacityPaint);
+            }
+            else canvas.SaveLayer(_sceneOpacityPaint);
+        }
+
         if (rect.Width > 0 && rect.Height > 0)
         {
             NativeVideoRequested |= visual.NativeVideo.IsValid;
-            // Values only. Native Views are positioned later on the control thread.
-            // Reject partial clipping/transforms instead of silently faking effects.
-            if (_nativeVideoAllowed && visual.NativeVideo.IsValid &&
-                visual.CornerRadius == 0 && visual.Opacity >= 0.999f &&
-                visual.TranslationX == 0 && visual.TranslationY == 0 &&
-                visual.ScaleX == 1 && visual.ScaleY == 1 &&
-                canvas.TotalMatrix == SKMatrix.Identity &&
-                canvas.DeviceClipBounds.Contains(SKRectI.Ceiling(rect)) &&
-                !NativeVideoPlacement.IsVisible)
-                NativeVideoPlacement = new(visual.NativeVideo, rect.Left, rect.Top, rect.Width, rect.Height);
+            bool publishVideo = false;
+            // Matrix and clip queries cross into native Skia: only video needs them.
+            if (_nativeVideoAllowed && visual.NativeVideo.IsValid)
+            {
+                var matrix = canvas.TotalMatrix;
+                bool translationOnly = matrix.ScaleX == 1 && matrix.ScaleY == 1 &&
+                    matrix.SkewX == 0 && matrix.SkewY == 0 && matrix.Persp0 == 0 &&
+                    matrix.Persp1 == 0 && matrix.Persp2 == 1;
+                var deviceRect = matrix.MapRect(rect);
+                var clipBounds = canvas.DeviceClipBounds;
+                float clipLeft = Math.Max(deviceRect.Left, clipBounds.Left);
+                float clipTop = Math.Max(deviceRect.Top, clipBounds.Top);
+                float clipRight = Math.Min(deviceRect.Right, clipBounds.Right);
+                float clipBottom = Math.Min(deviceRect.Bottom, clipBounds.Bottom);
+                // Values only. Native Views are positioned later on the control thread.
+                // Reject partial clipping/transforms instead of silently faking effects.
+                publishVideo = visual.CornerRadius == 0 && visual.Opacity >= 0.999f &&
+                    visual.TranslationX == 0 && visual.TranslationY == 0 &&
+                    visual.ScaleX == 1 && visual.ScaleY == 1 &&
+                    (NativeVideoUnderlay ? translationOnly && clipRight > clipLeft && clipBottom > clipTop :
+                        matrix == SKMatrix.Identity && clipBounds.Contains(SKRectI.Ceiling(rect))) &&
+                    !NativeVideoPlacement.IsVisible;
+                if (publishVideo)
+                    NativeVideoPlacement = new(visual.NativeVideo, deviceRect.Left, deviceRect.Top, deviceRect.Width, deviceRect.Height,
+                        NativeVideoUnderlay, clipLeft, clipTop, clipRight - clipLeft, clipBottom - clipTop);
+            }
 
             float physicalRadius = visual.CornerRadius * density;
 
@@ -242,16 +277,18 @@ public class RenderSystem : IDisposable
             if (visual.ShadowBlurRadius > 0)
             {
                 var shadowPaint = GetOrCreateShadowPaint(
-                    visual.ShadowOffsetX * density,
-                    visual.ShadowOffsetY * density,
                     visual.ShadowBlurRadius * density,
                     visual.ShadowColor
                 );
+                // Same half-pixel quantization as before; the offset is geometry.
+                var shadowRect = rect;
+                shadowRect.Offset(MathF.Round(visual.ShadowOffsetX * density * 2) * 0.5f,
+                    MathF.Round(visual.ShadowOffsetY * density * 2) * 0.5f);
 
                 if (physicalRadius > 0)
-                    canvas.DrawRoundRect(rect, physicalRadius, physicalRadius, shadowPaint);
+                    canvas.DrawRoundRect(shadowRect, physicalRadius, physicalRadius, shadowPaint);
                 else
-                    canvas.DrawRect(rect, shadowPaint);
+                    canvas.DrawRect(shadowRect, shadowPaint);
             }
 
             // ── Background fill ──────────────────────────────────
@@ -272,6 +309,10 @@ public class RenderSystem : IDisposable
                 else
                     canvas.DrawRect(rect, paint);
             }
+
+            // Punch only the accepted viewport. Later ZStack siblings paint over it
+            // in normal painter order. No native call, image copy or allocation here.
+            if (publishVideo && NativeVideoUnderlay) canvas.DrawRect(rect, _videoHolePaint);
 
             // ── Round clipping for children + images ─────────────
             bool needsClip = physicalRadius > 0;
@@ -332,10 +373,14 @@ public class RenderSystem : IDisposable
                         canvas.RestoreToCount(layer);
                     }
                 }
-                else
+                else if (text.Length > 0)
                 {
+                // Skia returns no blob for text without glyphs (empty strings,
+                // unsupported code points): skip the draw, never fail the frame.
                 var blob = GetOrCreateTextBlob(text, physicalFontSize,
                     textComp.TypefaceId, font);
+                if (blob != null)
+                {
                 // Align by typographic advance, exactly as the cold layout pass
                 // measured the entity. Ink bounds include device/font-specific
                 // side bearings and must not be used as the layout width.
@@ -360,6 +405,7 @@ public class RenderSystem : IDisposable
                     - (metrics.Ascent + metrics.Descent) / 2f;
 
                 canvas.DrawText(blob, textX, textY, textPaint);
+                }
                 }
                 canvas.RestoreToCount(textSave);
             }
@@ -433,7 +479,7 @@ public class RenderSystem : IDisposable
         // ── Recurse into children (drawn ON TOP of parent) ────────
         bool restoreNativeVideo = _nativeVideoAllowed;
         _nativeVideoAllowed &= visual.CornerRadius == 0 && visual.Opacity >= 0.999f &&
-            cacheMemory.ScrollTable.Get(entityId) == null;
+            (NativeVideoUnderlay || cacheMemory.ScrollTable.Get(entityId) == null);
         if (cacheMemory.ChildrenMap.TryGetValue(entityId, out var children))
         {
             // Check if this entity is a scrollable container
@@ -647,19 +693,22 @@ public class RenderSystem : IDisposable
         return font;
     }
 
-    private SKTextBlob GetOrCreateTextBlob(string text, float size,
+    /// <summary>
+    /// Returns null when Skia produces no glyph run (empty text or no glyphs).
+    /// The render path must never throw: a failed frame on a GL thread kills the app.
+    /// </summary>
+    private SKTextBlob? GetOrCreateTextBlob(string text, float size,
         int typefaceId, SKFont font)
     {
+        if (text.Length == 0) return null;
         float roundedSize = MathF.Round(size * 2f) / 2f;
         var key = new TextBlobKey(text, typefaceId,
             BitConverter.SingleToInt32Bits(roundedSize));
-        if (!_textBlobCache.TryGetValue(key, out var blob))
-        {
-            blob = SKTextBlob.Create(text, font) ??
-                throw new InvalidOperationException("Skia could not shape the text blob.");
-            _textBlobCache.Add(key, blob);
-        }
-        return blob;
+        if (_textBlobCache.TryGetValue(key, out var cached)) return cached;
+        SKTextBlob? created = SKTextBlob.Create(text, font);
+        if (created == null) return null;
+        _textBlobCache.Add(key, created);
+        return created;
     }
 
     private readonly record struct TextBlobKey(string Text, int TypefaceId, int SizeBits);
@@ -672,29 +721,33 @@ public class RenderSystem : IDisposable
     }
 
     /// <summary>
-    /// Gets or creates a cached shadow paint with drop shadow filter.
-    /// Full ARGB and half-pixel quantized geometry identify a bounded cached paint.
+    /// Gets or creates a cached shadow paint with a blur mask filter.
+    /// Full ARGB and half-pixel quantized sigma identify a bounded cached paint.
     /// Cache hits allocate nothing; misses create a native paint/filter pair.
     /// </summary>
-    private SKPaint GetOrCreateShadowPaint(float dx, float dy, float sigma, uint color)
+    private SKPaint GetOrCreateShadowPaint(float sigma, uint color)
     {
-        var key = new ShadowKey((int)MathF.Round(dx * 2),
-            (int)MathF.Round(dy * 2), (int)MathF.Round(sigma * 2), color);
+        var key = new ShadowKey((int)MathF.Round(sigma * 2), color);
 
         if (!_shadowPaintCache.TryGetValue(key, out var paint))
         {
-            var filter = SKImageFilter.CreateDropShadowOnly(
-                key.X * 0.5f, key.Y * 0.5f, key.Sigma * 0.5f, key.Sigma * 0.5f, new SKColor(color));
-
             paint = new SKPaint
             {
                 IsAntialias = true,
-                ImageFilter = filter
+                Color = new SKColor(color),
+                MaskFilter = key.Sigma > 0
+                    ? SKMaskFilter.CreateBlur(SKBlurStyle.Normal, key.Sigma * 0.5f)
+                    : null
             };
             _shadowPaintCache.Add(key, paint);
         }
         return paint;
     }
+
+    /// <summary>True when the entity paints only inside its rect (and shadow).</summary>
+    private static bool IsBoundedLeaf(XenoUICacheMemory cacheMemory, int entityId) =>
+        !cacheMemory.TextEditors.ContainsKey(entityId) &&
+        (!cacheMemory.ChildrenMap.TryGetValue(entityId, out var children) || children.Count == 0);
 
     /// <summary>
     /// Releases entries that can be recreated by a future render.
@@ -719,5 +772,6 @@ public class RenderSystem : IDisposable
         _debugTextFont.Dispose();
         _sceneOpacityPaint.Dispose();
         _colorPaint.Dispose();
+        _videoHolePaint.Dispose();
     }
 }

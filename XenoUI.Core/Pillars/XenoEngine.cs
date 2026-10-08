@@ -21,8 +21,29 @@ public partial class XenoEngine : IDisposable
     private int _rootEntityId = -1;
     private readonly HashSet<Action> _unsubscribe = new();
     private readonly Dictionary<int, List<Action>> _entityUnsubscribe = new();
-    private readonly Dictionary<string, LazyListState> _implicitLazyStates = new();
-    private readonly Dictionary<string, int> _implicitLazyOccurrences = new();
+    // Implicit lazy states are identified by their composition owner (a navigation
+    // entry, the scaffold, ...), the enclosing lazy item and a call-site occurrence
+    // local to that scope. Occurrences never grow across lazy rewindows.
+    private readonly record struct ImplicitLazyIdentity(object? Owner, long ParentState,
+        object? ItemKey, int ItemIndex, string CallSite, int Occurrence);
+    private sealed class ImplicitLazyEntry(LazyListState state)
+    {
+        internal LazyListState State { get; } = state;
+        internal long LastUsed;
+    }
+    internal readonly record struct LazyItemScope(long Token, long ParentState,
+        object? ItemKey, int ItemIndex, object? Owner);
+    private const int MaxNestedImplicitLazyStates = 512;
+    private readonly Dictionary<ImplicitLazyIdentity, ImplicitLazyEntry> _implicitLazyStates = new();
+    private readonly Dictionary<(long Scope, string CallSite), int> _implicitLazyOccurrences = new();
+    private int _nestedImplicitLazyStates;
+    private long _implicitLazyClock;
+    private long _lazyScopeToken;
+    private long _lazyScopeSeed;
+    private long _lazyScopeState;
+    private object? _lazyScopeKey;
+    private int _lazyScopeIndex = -1;
+    private object? _compositionOwner;
     private readonly List<(int EntityId, LazyListNode Node)> _pendingLazyLists = new();
     private readonly List<LazyItemEntry> _nextLazyItems = new();
     private readonly HashSet<object> _pendingLazyKeys = new();
@@ -85,6 +106,128 @@ public partial class XenoEngine : IDisposable
     public event Action? TextInputDismissed;
     public event Action? RedrawRequested;
     public event Action<TextEditingCommand, TextEditController>? TextEditingCommandRequested;
+
+    /// <summary>
+    /// Raised on the control thread when developer composition code failed during a
+    /// structural update the engine performed on its own (lazy rewindow). The
+    /// previously published content stays on screen; the frame never throws.
+    /// </summary>
+    public event Action<Exception>? CompositionFailed;
+
+    // ── Platform notification boundary ─────────────────────────────
+    // Handlers run platform UI code (keyboards, clipboard, views). They are queued
+    // while the engine lock is held and dispatched after it is released, on the
+    // control thread when the producer is the render thread.
+    private enum EngineEventKind : byte { TextInputRequested, TextInputDismissed, TextEditingCommand, CompositionFailed }
+    private readonly record struct EngineEvent(EngineEventKind Kind,
+        TextEditController? Controller = null, TextInputConfiguration Configuration = default,
+        TextEditingCommand Command = default, Exception? Error = null);
+    private readonly Queue<EngineEvent> _events = new();
+    private readonly object _eventSync = new();
+    private int _pendingEventCount;
+    private int _eventDrainQueued;
+    private readonly Action _drainEvents;
+    private int _rewindowQueued;
+    // Redraw requests made while the engine lock is held are coalesced and
+    // delivered by the outermost FlushEvents, never under the lock.
+    private int _redrawPending;
+    private readonly Action _rewindowOnControlThread;
+    private bool _hostVisible = true;
+    private long _editorSequence;
+
+    /// <summary>
+    /// Set by hosts whose <see cref="Refresh(SKCanvas, float, float)"/> runs on a
+    /// dedicated render thread (Android GLSurfaceView). Structural lazy-list work
+    /// and developer item builders are then posted to <see cref="ControlDispatcher"/>
+    /// instead of running on the render thread.
+    /// </summary>
+    internal bool DeferStructuralWorkToControlThread { get; set; }
+
+    private void EnqueueEvent(in EngineEvent engineEvent)
+    {
+        lock (_eventSync)
+        {
+            _events.Enqueue(engineEvent);
+            Volatile.Write(ref _pendingEventCount, _events.Count);
+        }
+    }
+
+    /// <summary>Requests one redraw, delivered after the engine lock is released.</summary>
+    private void RequestRedrawCore() => Volatile.Write(ref _redrawPending, 1);
+
+    /// <summary>Dispatches queued notifications once no engine lock is held.</summary>
+    private void FlushEvents()
+    {
+        if (Monitor.IsEntered(_syncRoot)) return; // the outermost operation flushes
+        if (Volatile.Read(ref _pendingEventCount) != 0) DrainQueuedEvents();
+        if (Interlocked.Exchange(ref _redrawPending, 0) != 0) RedrawRequested?.Invoke();
+    }
+
+    private void DrainQueuedEvents()
+    {
+        while (true)
+        {
+            EngineEvent engineEvent;
+            lock (_eventSync)
+            {
+                if (_events.Count == 0)
+                {
+                    Volatile.Write(ref _pendingEventCount, 0);
+                    return;
+                }
+                engineEvent = _events.Dequeue();
+                Volatile.Write(ref _pendingEventCount, _events.Count);
+            }
+            switch (engineEvent.Kind)
+            {
+                case EngineEventKind.TextInputRequested:
+                    TextInputRequested?.Invoke(engineEvent.Controller!, engineEvent.Configuration);
+                    break;
+                case EngineEventKind.TextInputDismissed:
+                    TextInputDismissed?.Invoke();
+                    break;
+                case EngineEventKind.TextEditingCommand:
+                    TextEditingCommandRequested?.Invoke(engineEvent.Command, engineEvent.Controller!);
+                    break;
+                case EngineEventKind.CompositionFailed:
+                    if (CompositionFailed is { } failed) failed(engineEvent.Error!);
+                    else System.Diagnostics.Trace.TraceError(
+                        "XenoUI composition failed: " + engineEvent.Error);
+                    break;
+            }
+        }
+    }
+
+    /// <summary>Render-thread variant: never runs platform handlers on that thread.</summary>
+    private void FlushEventsFromRenderPath()
+    {
+        if (Volatile.Read(ref _pendingEventCount) == 0) return;
+        if (ControlDispatcher is { } dispatcher)
+        {
+            if (Interlocked.CompareExchange(ref _eventDrainQueued, 1, 0) == 0)
+                dispatcher.Post(_drainEvents);
+        }
+        else FlushEvents(); // Single-threaded/headless hosts.
+    }
+
+    private void DrainEventsOnControlThread()
+    {
+        Volatile.Write(ref _eventDrainQueued, 0);
+        FlushEvents();
+    }
+
+    private void RewindowOnControlThread()
+    {
+        Volatile.Write(ref _rewindowQueued, 0);
+        bool changed;
+        lock (_syncRoot)
+        {
+            if (_disposed || _rootEntityId < 0) return;
+            changed = RewindowLazyLists();
+        }
+        FlushEvents();
+        if (changed) RedrawRequested?.Invoke();
+    }
 
     internal void Subscribe(int entityId, Action<Action> subscribe,
         Action<Action> unsubscribe, Action update)
@@ -233,6 +376,8 @@ public partial class XenoEngine : IDisposable
     public XenoEngine()
     {
         _drawerControlCompletion = CompleteDrawerOnControlThread;
+        _drainEvents = DrainEventsOnControlThread;
+        _rewindowOnControlThread = RewindowOnControlThread;
         XenoUICacheMemory = new XenoUICacheMemory();
         LayoutSystem = new LayoutSystem();
         RenderSystem = new RenderSystem();
@@ -250,11 +395,15 @@ public partial class XenoEngine : IDisposable
     internal T SynchronizeTree<T>(Func<T> action)
     {
         ArgumentNullException.ThrowIfNull(action);
-        lock (_syncRoot)
+        try
         {
-            ObjectDisposedException.ThrowIf(_disposed, this);
-            return action();
+            lock (_syncRoot)
+            {
+                ObjectDisposedException.ThrowIf(_disposed, this);
+                return action();
+            }
         }
+        finally { FlushEvents(); }
     }
 
     /// <summary>
@@ -262,51 +411,70 @@ public partial class XenoEngine : IDisposable
     /// the same lock used by layout and rendering. A frame therefore observes
     /// either the previous tree or the complete next tree, never a mixture.
     /// </summary>
-    internal int ReplaceTree(Func<int> build)
+    internal int ReplaceTree(Func<int> build, object? owner = null)
     {
         ArgumentNullException.ThrowIfNull(build);
-        lock (_syncRoot)
+        try
         {
-            ObjectDisposedException.ThrowIf(_disposed, this);
-            return ReplaceTreeCore(build);
+            lock (_syncRoot)
+            {
+                ObjectDisposedException.ThrowIf(_disposed, this);
+                return ReplaceTreeCore(build, owner);
+            }
         }
+        finally { FlushEvents(); }
     }
 
     /// <summary>Rebuilds only the active scene, preserving app-lifetime caches.</summary>
-    internal int ReplaceActiveTree(Func<int> build)
+    internal int ReplaceActiveTree(Func<int> build, object? owner = null)
     {
         ArgumentNullException.ThrowIfNull(build);
         Action? interrupted;
         int nextRoot;
-        lock (_syncRoot)
+        try
         {
-            ObjectDisposedException.ThrowIf(_disposed, this);
-            interrupted = CompleteNavigationTransitionCore();
-            int oldRoot = _rootEntityId;
-            int oldScene = _activeSceneId;
-            int nextScene = NextSceneId();
-            nextRoot = BuildSceneCore(build, nextScene);
-            _rootEntityId = nextRoot;
-            _activeSceneId = nextScene;
-            SetSceneInteractive(oldScene, false);
-            if (oldRoot >= 0) DestroySceneCore(oldScene);
+            lock (_syncRoot)
+            {
+                ObjectDisposedException.ThrowIf(_disposed, this);
+                interrupted = CompleteNavigationTransitionCore();
+                int oldRoot = _rootEntityId;
+                int oldScene = _activeSceneId;
+                int nextScene = NextSceneId();
+                nextRoot = BuildSceneCore(build, nextScene, owner);
+                _rootEntityId = nextRoot;
+                _activeSceneId = nextScene;
+                SetSceneInteractive(oldScene, false);
+                if (oldRoot >= 0)
+                {
+                    DestroySceneCore(oldScene);
+                    // Pointer targets of the destroyed scene must not survive in
+                    // recycled slots; persistent scroll states are re-bound.
+                    InputSystem.OnTreeReplaced(XenoUICacheMemory, this);
+                }
+            }
         }
+        finally { FlushEvents(); }
         interrupted?.Invoke();
         return nextRoot;
     }
 
     /// <summary>Builds a mounted scene without publishing it as active.</summary>
-    internal RetainedSceneHandle MountRetainedScene(Func<int> build, bool interactive = false)
+    internal RetainedSceneHandle MountRetainedScene(Func<int> build, bool interactive = false,
+        object? owner = null)
     {
         ArgumentNullException.ThrowIfNull(build);
-        lock (_syncRoot)
+        try
         {
-            ObjectDisposedException.ThrowIf(_disposed, this);
-            int sceneId = NextSceneId();
-            int root = BuildSceneCore(build, sceneId);
-            SetSceneInteractive(sceneId, interactive);
-            return new RetainedSceneHandle(sceneId, GetEntityHandle(root));
+            lock (_syncRoot)
+            {
+                ObjectDisposedException.ThrowIf(_disposed, this);
+                int sceneId = NextSceneId();
+                int root = BuildSceneCore(build, sceneId, owner);
+                SetSceneInteractive(sceneId, interactive);
+                return new RetainedSceneHandle(sceneId, GetEntityHandle(root));
+            }
         }
+        finally { FlushEvents(); }
     }
 
     internal void DestroyRetainedScene(RetainedSceneHandle scene)
@@ -314,11 +482,34 @@ public partial class XenoEngine : IDisposable
         if (!scene.IsValid) return;
         lock (_syncRoot)
         {
+            if (_disposed) return;
             if (_navigationTransition.IsActive &&
                 (_navigationTransition.OutgoingSceneId == scene.SceneId ||
                  _navigationTransition.IncomingSceneId == scene.SceneId))
                 CancelNavigationTransitionCore();
             DestroySceneCore(scene.SceneId);
+        }
+        FlushEvents();
+    }
+
+    /// <summary>
+    /// Forgets implicit lazy-list states composed by <paramref name="owner"/>
+    /// (for example a popped navigation entry). Cold path.
+    /// </summary>
+    internal void ReleaseCompositionOwner(object owner)
+    {
+        ArgumentNullException.ThrowIfNull(owner);
+        lock (_syncRoot)
+        {
+            List<ImplicitLazyIdentity>? stale = null;
+            foreach (var identity in _implicitLazyStates.Keys)
+                if (ReferenceEquals(identity.Owner, owner)) (stale ??= new()).Add(identity);
+            if (stale == null) return;
+            foreach (var identity in stale)
+            {
+                _implicitLazyStates.Remove(identity);
+                if (identity.ParentState != 0) _nestedImplicitLazyStates--;
+            }
         }
     }
 
@@ -445,6 +636,8 @@ public partial class XenoEngine : IDisposable
         NavTransition? transition = null)
     {
         ArgumentNullException.ThrowIfNull(build);
+        try
+        {
         lock (_syncRoot)
         {
             ObjectDisposedException.ThrowIf(_disposed, this);
@@ -453,7 +646,7 @@ public partial class XenoEngine : IDisposable
             RetainedSceneHandle previous = _scaffoldChrome;
             bool contentViewportChanged = Math.Abs(_scaffoldContentInset - contentInset) > 0.01f;
             int sceneId = NextSceneId();
-            int root = BuildSceneCore(build, sceneId);
+            int root = BuildSceneCore(build, sceneId, owner: _drawerState);
             var next = new RetainedSceneHandle(sceneId, GetEntityHandle(root));
             _usesScaffoldHost = true;
             _scaffoldChrome = next;
@@ -484,6 +677,8 @@ public partial class XenoEngine : IDisposable
             }
             return next;
         }
+        }
+        finally { FlushEvents(); }
     }
 
     /// <summary>
@@ -499,6 +694,8 @@ public partial class XenoEngine : IDisposable
         ArgumentNullException.ThrowIfNull(transition);
         ArgumentNullException.ThrowIfNull(completed);
         Action? immediate = null;
+        try
+        {
         lock (_syncRoot)
         {
             ObjectDisposedException.ThrowIf(_disposed, this);
@@ -538,6 +735,8 @@ public partial class XenoEngine : IDisposable
                 NeedsAnimationFrame = true;
             }
         }
+        }
+        finally { FlushEvents(); }
         immediate?.Invoke();
         return incoming.Root.Id;
     }
@@ -550,13 +749,16 @@ public partial class XenoEngine : IDisposable
     internal NavTransition? ActiveNavigationTransition => _navigationTransition.Spec;
 
     /// <summary>Publishes an incoming scene while retaining the outgoing scene for animation.</summary>
-    internal int TransitionTo(Func<int> build, NavTransition transition, Action completed)
+    internal int TransitionTo(Func<int> build, NavTransition transition, Action completed,
+        object? owner = null)
     {
         ArgumentNullException.ThrowIfNull(build);
         ArgumentNullException.ThrowIfNull(transition);
         ArgumentNullException.ThrowIfNull(completed);
         Action? immediate = null;
         int nextRoot;
+        try
+        {
         lock (_syncRoot)
         {
             ObjectDisposedException.ThrowIf(_disposed, this);
@@ -567,7 +769,7 @@ public partial class XenoEngine : IDisposable
             int oldRoot = _rootEntityId;
             int oldScene = _activeSceneId;
             int nextScene = NextSceneId();
-            nextRoot = BuildSceneCore(build, nextScene);
+            nextRoot = BuildSceneCore(build, nextScene, owner);
             _rootEntityId = nextRoot;
             _activeSceneId = nextScene;
             SetSceneInteractive(oldScene, false);
@@ -599,6 +801,8 @@ public partial class XenoEngine : IDisposable
                 NeedsAnimationFrame = true;
             }
         }
+        }
+        finally { FlushEvents(); }
         immediate?.Invoke();
         return nextRoot;
     }
@@ -609,22 +813,91 @@ public partial class XenoEngine : IDisposable
         if (explicitState != null) return explicitState;
 
         string callSite = $"{callerFile}:{callerLine}:{callerMember}";
-        _implicitLazyOccurrences.TryGetValue(callSite, out int occurrence);
-        _implicitLazyOccurrences[callSite] = occurrence + 1;
-        string identity = $"{callSite}:{occurrence}";
-        if (!_implicitLazyStates.TryGetValue(identity, out var state))
+        var counter = (_lazyScopeToken, callSite);
+        _implicitLazyOccurrences.TryGetValue(counter, out int occurrence);
+        _implicitLazyOccurrences[counter] = occurrence + 1;
+        var identity = new ImplicitLazyIdentity(_compositionOwner, _lazyScopeState,
+            _lazyScopeKey, _lazyScopeKey == null ? _lazyScopeIndex : -1, callSite, occurrence);
+        if (_implicitLazyStates.TryGetValue(identity, out var entry))
         {
-            state = new LazyListState();
-            _implicitLazyStates.Add(identity, state);
+            entry.LastUsed = ++_implicitLazyClock;
+            return entry.State;
         }
-        return state;
+        entry = new ImplicitLazyEntry(new LazyListState()) { LastUsed = ++_implicitLazyClock };
+        _implicitLazyStates.Add(identity, entry);
+        if (identity.ParentState != 0 &&
+            ++_nestedImplicitLazyStates > MaxNestedImplicitLazyStates)
+            TrimNestedImplicitLazyStates();
+        return entry.State;
     }
 
-    private int ReplaceTreeCore(Func<int> build)
+    /// <summary>
+    /// Opens the identity scope of one lazy item. Implicit states composed by the
+    /// item are keyed by the parent list and the item key (or index), so a
+    /// rebuilt item finds its previous state instead of creating a new one.
+    /// </summary>
+    internal LazyItemScope EnterLazyItemScope(LazyListState parent, object? key, int index)
+    {
+        var saved = new LazyItemScope(_lazyScopeToken, _lazyScopeState,
+            _lazyScopeKey, _lazyScopeIndex, _compositionOwner);
+        _lazyScopeToken = ++_lazyScopeSeed;
+        _lazyScopeState = parent.Id;
+        _lazyScopeKey = key;
+        _lazyScopeIndex = index;
+        return saved;
+    }
+
+    internal void ExitLazyItemScope(in LazyItemScope saved)
+    {
+        _lazyScopeToken = saved.Token;
+        _lazyScopeState = saved.ParentState;
+        _lazyScopeKey = saved.ItemKey;
+        _lazyScopeIndex = saved.ItemIndex;
+        _compositionOwner = saved.Owner;
+    }
+
+    internal object? CurrentCompositionOwner => _compositionOwner;
+
+    /// <summary>
+    /// Nested implicit states belong to items that may scroll away forever. Keep
+    /// the most recently used ones and those still bound to a live viewport.
+    /// </summary>
+    private void TrimNestedImplicitLazyStates()
+    {
+        var candidates = new List<(ImplicitLazyIdentity Identity, long LastUsed)>();
+        foreach (var (identity, entry) in _implicitLazyStates)
+        {
+            if (identity.ParentState == 0) continue;
+            var scroll = entry.State.Scroll;
+            if (scroll.EntityId >= 0 &&
+                ReferenceEquals(XenoUICacheMemory.ScrollTable.Get(scroll.EntityId), scroll))
+                continue; // currently mounted
+            candidates.Add((identity, entry.LastUsed));
+        }
+        candidates.Sort(static (a, b) => a.LastUsed.CompareTo(b.LastUsed));
+        int target = MaxNestedImplicitLazyStates * 3 / 4;
+        for (int i = 0; i < candidates.Count && _nestedImplicitLazyStates > target; i++)
+        {
+            _implicitLazyStates.Remove(candidates[i].Identity);
+            _nestedImplicitLazyStates--;
+        }
+    }
+
+    private void ResetLazyCompositionScope(object? owner)
+    {
+        _implicitLazyOccurrences.Clear();
+        _lazyScopeToken = ++_lazyScopeSeed;
+        _lazyScopeState = 0;
+        _lazyScopeKey = null;
+        _lazyScopeIndex = -1;
+        _compositionOwner = owner;
+    }
+
+    private int ReplaceTreeCore(Func<int> build, object? owner = null)
     {
         ResetCore();
         _activeSceneId = NextSceneId();
-        int nextRoot = BuildSceneCore(build, _activeSceneId);
+        int nextRoot = BuildSceneCore(build, _activeSceneId, owner);
         _rootEntityId = nextRoot;
         if (_activeTextController != null &&
             !XenoUICacheMemory.TextEditors.Values.Any(node =>
@@ -632,19 +905,21 @@ public partial class XenoEngine : IDisposable
         {
             _activeTextController = null;
             StopCaretBlinkCore();
-            TextInputDismissed?.Invoke();
+            EnqueueEvent(new EngineEvent(EngineEventKind.TextInputDismissed));
         }
         else if (_activeTextController != null)
             _revealFocusedEditor = true;
         return nextRoot;
     }
 
-    private int BuildSceneCore(Func<int> build, int sceneId)
+    private int BuildSceneCore(Func<int> build, int sceneId, object? owner = null)
     {
         int previousScene = _buildingSceneId;
+        var previousScope = new LazyItemScope(_lazyScopeToken, _lazyScopeState,
+            _lazyScopeKey, _lazyScopeIndex, _compositionOwner);
         _buildingSceneId = sceneId;
         _sceneEntities[sceneId] = new List<int>();
-        _implicitLazyOccurrences.Clear();
+        ResetLazyCompositionScope(owner);
         try
         {
             using var composition = Compose.Enter(this);
@@ -664,6 +939,7 @@ public partial class XenoEngine : IDisposable
         finally
         {
             _buildingSceneId = previousScene;
+            ExitLazyItemScope(previousScope);
         }
     }
 
@@ -707,8 +983,9 @@ public partial class XenoEngine : IDisposable
                     _selectionTransition = default;
                 }
             }
-            RedrawRequested?.Invoke();
+            RequestRedrawCore();
         }
+        FlushEvents();
     }
 
     /// <summary>
@@ -739,6 +1016,27 @@ public partial class XenoEngine : IDisposable
         _entityBuildTransaction?.Add(new EntityHandle(id, state.Generation));
 
         return id;
+    }
+
+    /// <summary>
+    /// Binds a persistent scroll state to the container being composed. One state
+    /// driving two live containers of the same scene makes their metrics fight
+    /// (the last one composed wins), so that misuse is reported.
+    /// </summary>
+    internal void RegisterScrollState(int entityId, ScrollState state)
+    {
+        int previous = state.EntityId;
+        if (previous >= 0 && previous != entityId && _buildingSceneId != 0 &&
+            (uint)previous < (uint)XenoUICacheMemory.EntityCount &&
+            ReferenceEquals(XenoUICacheMemory.ScrollTable.Get(previous), state))
+        {
+            ref var owner = ref XenoUICacheMemory.EntityStates.Get(previous);
+            if (owner.IsAlive && owner.SceneId == _buildingSceneId)
+                Trace.TraceWarning("XenoUI: one ScrollState/LazyListState is attached to two " +
+                    "containers of the same screen; give each scrollable its own state.");
+        }
+        state.EntityId = entityId;
+        XenoUICacheMemory.ScrollTable.Register(entityId, state);
     }
 
     internal EntityHandle GetEntityHandle(int id)
@@ -939,6 +1237,7 @@ public partial class XenoEngine : IDisposable
         // Dirty the former parent so it relayouts without this child
         if (parentId >= 0)
             MarkDirty(parentId, LayoutDirtyFlags.All);
+        FlushEvents();
     }
 
     private void DestroyEntitySubtree(int id)
@@ -970,7 +1269,9 @@ public partial class XenoEngine : IDisposable
             {
                 _activeTextController = null;
                 StopCaretBlinkCore();
-                TextInputDismissed?.Invoke();
+                // May run on the render thread (lazy rewindow): never call the
+                // platform keyboard from here, queue it for the control thread.
+                EnqueueEvent(new EngineEvent(EngineEventKind.TextInputDismissed));
             }
         }
 
@@ -1109,6 +1410,7 @@ public partial class XenoEngine : IDisposable
     internal void RegisterTextEditor(int entityId, EditableTextNode node)
     {
         XenoUICacheMemory.TextEditors.Add(entityId, node);
+        node.CompositionOrder = ++_editorSequence;
         node.IsFocused = ReferenceEquals(node.Controller, _activeTextController);
         int version = _treeVersion;
         EntityHandle handle = GetEntityHandle(entityId);
@@ -1125,8 +1427,9 @@ public partial class XenoEngine : IDisposable
                     : LayoutDirtyFlags.Visual);
                 if (ReferenceEquals(node.Controller, _activeTextController))
                     UpdateCaretBlinkCore(change.Value);
-                RedrawRequested?.Invoke();
+                RequestRedrawCore();
             }
+            FlushEvents();
         }
         node.Controller.Changed += OnChanged;
         RegisterEntitySubscription(entityId, () => node.Controller.Changed -= OnChanged);
@@ -1156,27 +1459,41 @@ public partial class XenoEngine : IDisposable
         if (node.Viewport.ScrollVertical(fingerDelta, node.Paragraph(width), height))
         {
             MarkDirty(entityId, LayoutDirtyFlags.Visual);
-            RedrawRequested?.Invoke();
+            RequestRedrawCore();
         }
     }
 
-    internal void FocusTextEditor(int entityId)
+    /// <summary>
+    /// Focuses an editor from its tap callback. Tap callbacks run outside the
+    /// engine lock, so this method takes it and validates the entity generation:
+    /// the slot may have been recycled by a rebuild since composition.
+    /// </summary>
+    internal void FocusTextEditor(EntityHandle editor)
     {
-        if (!XenoUICacheMemory.TextEditors.TryGetValue(entityId, out var node)) return;
-        // Resolve the tap against the viewport the user actually touched.
-        // Revealing the previous caret first would scroll a newly focused
-        // long document before hit testing and select the wrong character.
-        int position = HitTestTextPosition(entityId, node,
-            InputSystem.LastTapX, InputSystem.LastTapY);
-        foreach (var editor in XenoUICacheMemory.TextEditors.Values)
-            editor.IsFocused = false;
-        node.IsFocused = true;
-        _activeTextController = node.Controller;
-        _revealFocusedEditor = true;
-        node.Controller.SetSelection(new TextSelection(position, position));
-        UpdateCaretBlinkCore(node.Controller.Value);
-        TextInputRequested?.Invoke(node.Controller, node.Configuration);
-        RedrawRequested?.Invoke();
+        bool focused = false;
+        lock (_syncRoot)
+        {
+            if (_disposed || !IsAlive(editor) ||
+                !XenoUICacheMemory.TextEditors.TryGetValue(editor.Id, out var node)) return;
+            int entityId = editor.Id;
+            // Resolve the tap against the viewport the user actually touched.
+            // Revealing the previous caret first would scroll a newly focused
+            // long document before hit testing and select the wrong character.
+            int position = HitTestTextPosition(entityId, node,
+                InputSystem.LastTapX, InputSystem.LastTapY);
+            foreach (var other in XenoUICacheMemory.TextEditors.Values)
+                other.IsFocused = false;
+            node.IsFocused = true;
+            _activeTextController = node.Controller;
+            _revealFocusedEditor = true;
+            node.Controller.SetSelection(new TextSelection(position, position));
+            UpdateCaretBlinkCore(node.Controller.Value);
+            EnqueueEvent(new EngineEvent(EngineEventKind.TextInputRequested,
+                node.Controller, node.Configuration));
+            focused = true;
+        }
+        if (focused) RequestRedrawCore();
+        FlushEvents();
     }
 
     /// <summary>
@@ -1187,22 +1504,28 @@ public partial class XenoEngine : IDisposable
     public void HandleTextInputAction(NativeInputAction action)
     {
         TextEditController activeController;
-        KeyValuePair<int, EditableTextNode> activeEntry;
-        EntityHandle activeHandle;
+        EditableTextNode? activeNode = null;
+        EntityHandle activeHandle = EntityHandle.None;
         lock (_syncRoot)
         {
             ObjectDisposedException.ThrowIf(_disposed, this);
             if (_activeTextController == null) return;
 
             activeController = _activeTextController;
-            activeEntry = XenoUICacheMemory.TextEditors
-                .OrderBy(entry => entry.Key)
-                .FirstOrDefault(entry => ReferenceEquals(
-                    entry.Value.Controller, activeController));
-            if (activeEntry.Value == null) return;
-            activeHandle = GetEntityHandle(activeEntry.Key);
+            foreach (var (entityId, node) in XenoUICacheMemory.TextEditors)
+            {
+                if (!ReferenceEquals(node.Controller, activeController)) continue;
+                // Prefer the focused instance when one controller is shown twice.
+                if (activeNode == null || (node.IsFocused && !activeNode.IsFocused))
+                {
+                    activeNode = node;
+                    activeHandle = GetEntityHandle(entityId);
+                }
+            }
+            if (activeNode == null) return;
         }
-        activeEntry.Value.OnAction?.Invoke(action);
+        activeNode.OnAction?.Invoke(action);
+        bool redraw = false;
         lock (_syncRoot)
         {
             if (_disposed || !IsAlive(activeHandle)) return;
@@ -1212,28 +1535,39 @@ public partial class XenoEngine : IDisposable
             if (action == NativeInputAction.Done)
             {
                 BlurTextEditor();
-                return;
             }
-
-            if (action != NativeInputAction.Next) return;
-            var next = XenoUICacheMemory.TextEditors
-                .OrderBy(entry => entry.Key)
-                .FirstOrDefault(entry => entry.Key > activeEntry.Key);
-            if (next.Value == null)
+            else if (action == NativeInputAction.Next)
             {
-                BlurTextEditor();
-                return;
+                // Composition order, restricted to editors the user can reach.
+                // Entity ids are recycled and say nothing about field order.
+                EditableTextNode? next = null;
+                foreach (var (entityId, node) in XenoUICacheMemory.TextEditors)
+                {
+                    if (node.CompositionOrder <= activeNode.CompositionOrder ||
+                        !IsEntityInteractive(entityId)) continue;
+                    if (next == null || node.CompositionOrder < next.CompositionOrder)
+                        next = node;
+                }
+                if (next == null)
+                {
+                    BlurTextEditor();
+                }
+                else
+                {
+                    foreach (var editor in XenoUICacheMemory.TextEditors.Values)
+                        editor.IsFocused = false;
+                    next.IsFocused = true;
+                    _activeTextController = next.Controller;
+                    _revealFocusedEditor = true;
+                    UpdateCaretBlinkCore(next.Controller.Value);
+                    EnqueueEvent(new EngineEvent(EngineEventKind.TextInputRequested,
+                        next.Controller, next.Configuration));
+                    redraw = true;
+                }
             }
-
-            foreach (var editor in XenoUICacheMemory.TextEditors.Values)
-                editor.IsFocused = false;
-            next.Value.IsFocused = true;
-            _activeTextController = next.Value.Controller;
-            _revealFocusedEditor = true;
-            UpdateCaretBlinkCore(next.Value.Controller.Value);
-            TextInputRequested?.Invoke(next.Value.Controller, next.Value.Configuration);
-            RedrawRequested?.Invoke();
         }
+        if (redraw) RequestRedrawCore();
+        FlushEvents();
     }
 
     internal int GetTextPositionAt(int entityId, float x, float y)
@@ -1251,7 +1585,8 @@ public partial class XenoEngine : IDisposable
         entityId = -1;
         fixedOffset = 0;
 
-        foreach (var (candidateId, node) in XenoUICacheMemory.TextEditors.Reverse())
+        // Allocation-free: only the focused editor can own selection handles.
+        foreach (var (candidateId, node) in XenoUICacheMemory.TextEditors)
         {
             var selection = node.Controller.Value.Selection;
             if (!node.IsFocused || selection.IsCollapsed ||
@@ -1295,7 +1630,8 @@ public partial class XenoEngine : IDisposable
             _activeTextController.SetSelection(new TextSelection(0, length));
             return;
         }
-        TextEditingCommandRequested?.Invoke(command, _activeTextController);
+        EnqueueEvent(new EngineEvent(EngineEventKind.TextEditingCommand,
+            _activeTextController, Command: command));
     }
 
     internal bool TryGetSelectionHandleCenters(int entityId,
@@ -1382,7 +1718,7 @@ public partial class XenoEngine : IDisposable
                 node.Paragraph(width), width, height))
         {
             MarkDirty(entityId, LayoutDirtyFlags.Visual);
-            RedrawRequested?.Invoke();
+            RequestRedrawCore();
         }
     }
 
@@ -1454,15 +1790,16 @@ public partial class XenoEngine : IDisposable
     {
         lock (_syncRoot)
         {
-            if (_activeTextController == null) return;
+            if (_disposed || _activeTextController == null) return;
             _activeTextController = null;
             _revealFocusedEditor = false;
             StopCaretBlinkCore();
             foreach (var editor in XenoUICacheMemory.TextEditors.Values)
                 editor.IsFocused = false;
-            TextInputDismissed?.Invoke();
-            RedrawRequested?.Invoke();
+            EnqueueEvent(new EngineEvent(EngineEventKind.TextInputDismissed));
+            RequestRedrawCore();
         }
+        FlushEvents();
     }
 
     /// <summary>
@@ -1472,11 +1809,14 @@ public partial class XenoEngine : IDisposable
     /// </summary>
     public void HandlePointerDown(float logicalX, float logicalY)
     {
+        if (_disposed) return;
         if (DrawerPointerDown(logicalX, logicalY)) return;
         lock (_syncRoot)
         {
+            if (_disposed) return;
             InputSystem.OnPointerDown(logicalX, logicalY, XenoUICacheMemory, this);
         }
+        FlushEvents();
     }
 
     /// <summary>
@@ -1486,13 +1826,16 @@ public partial class XenoEngine : IDisposable
     /// </summary>
     public void HandlePointerUp(float logicalX, float logicalY)
     {
+        if (_disposed) return;
         if (DrawerPointerUp(logicalX, logicalY, cancelled: false)) return;
         InputSystem.TapDispatch dispatch;
         lock (_syncRoot)
         {
+            if (_disposed) return;
             InputSystem.OnPointerUp(logicalX, logicalY, XenoUICacheMemory, this);
             dispatch = InputSystem.TakePendingTap();
         }
+        FlushEvents();
         dispatch.Callback?.Invoke();
         if (dispatch.WordTarget.IsValid)
             lock (_syncRoot)
@@ -1510,11 +1853,14 @@ public partial class XenoEngine : IDisposable
     /// </summary>
     public void HandlePointerMove(float logicalX, float logicalY)
     {
+        if (_disposed) return;
         if (DrawerPointerMove(logicalX, logicalY)) return;
         lock (_syncRoot)
         {
+            if (_disposed) return;
             InputSystem.OnPointerMove(logicalX, logicalY, XenoUICacheMemory, this);
         }
+        FlushEvents();
     }
 
     /// <summary>
@@ -1523,9 +1869,14 @@ public partial class XenoEngine : IDisposable
     /// </summary>
     public void HandlePointerCancel()
     {
+        if (_disposed) return;
         if (DrawerPointerUp(0, 0, cancelled: true)) return;
         lock (_syncRoot)
+        {
+            if (_disposed) return;
             InputSystem.OnPointerCancel(XenoUICacheMemory, this);
+        }
+        FlushEvents();
     }
 
     internal void MapPointerForEntity(int entityId, ref float x, ref float y)
@@ -1580,6 +1931,10 @@ public partial class XenoEngine : IDisposable
 
     private (float width, float height) MeasureDisplayText(int id, float width, float height)
     {
+        ref var shaped = ref XenoUICacheMemory.LayoutCache.Get(id);
+        shaped.TextLayoutWidth = width;
+        shaped.TextLayoutHeight = height;
+        shaped.HasTextLayout = true;
         ref var descriptor = ref XenoUICacheMemory.Texts.Get(id);
         string text = XenoUICacheMemory.Strings.Get(descriptor.StringId);
         var intrinsic = LayoutSystem.TextMeasurer!(text, descriptor.FontSize, descriptor.TypefaceId);
@@ -1618,7 +1973,7 @@ public partial class XenoEngine : IDisposable
         Action? completed = null;
         lock (_syncRoot)
         {
-            if (_rootEntityId < 0) return;
+            if (_disposed || _rootEntityId < 0) return;
             bool nativeVideoAllowed = !_navigationTransition.IsActive &&
                 !_chromeTransition.IsActive && !_drawerDragging && !_drawerSettling &&
                 _drawerState?.IsDrawerOpen != true;
@@ -1665,6 +2020,9 @@ public partial class XenoEngine : IDisposable
                 NeedsAnimationFrame = true;
             NeedsAnimationFrame |= _drawerState?.HasPendingDrawerNavigation == true;
         }
+        // Keyboard/clipboard notifications produced by this frame (for example an
+        // editor recycled by a lazy rewindow) go to the control thread.
+        FlushEventsFromRenderPath();
         // A frame may finish on a GL thread. It must never run page lifecycles,
         // native commands or drawer composition directly on that thread.
         if (completed != null)
@@ -1700,10 +2058,12 @@ public partial class XenoEngine : IDisposable
     {
         lock (_syncRoot)
         {
+            if (_disposed) return;
             RenderSystem.BeginNativeVideoFrame(true);
             var identity = SceneVisualState.Identity;
             RefreshCore(canvas, width, height, rootPageEntityId, identity);
         }
+        FlushEventsFromRenderPath();
     }
 
     private void RefreshCore(SKCanvas canvas, float width, float height, int rootPageEntityId,
@@ -1739,13 +2099,26 @@ public partial class XenoEngine : IDisposable
         // list's child window before painting so a frame never exposes a hole.
         if (rootPageEntityId == _rootEntityId)
         {
-            int lazyPasses = 0;
-            while (RewindowLazyLists() && lazyPasses++ < 4)
+            if (DeferStructuralWorkToControlThread && ControlDispatcher is { } dispatcher)
             {
-                LayoutSystem.Measure(rootPageEntityId, contentWidth, contentHeight, XenoUICacheMemory);
-                LayoutSystem.ArrangeEntity(rootPageEntityId, contentX, 0f,
-                    contentWidth, contentHeight, XenoUICacheMemory);
-                ClearDirtyFlags(rootPageEntityId);
+                // Render thread: numeric window check only. Item builders are
+                // developer code and run on the control thread; this frame keeps
+                // painting the current window, which the cache extent covers.
+                if (HasPendingLazyWindow() &&
+                    Interlocked.CompareExchange(ref _rewindowQueued, 1, 0) == 0)
+                    dispatcher.Post(_rewindowOnControlThread);
+            }
+            else
+            {
+                // Every mutation is laid out before painting; never paint an
+                // unarranged window after the pass budget is exhausted.
+                for (int lazyPasses = 0; lazyPasses < 4 && RewindowLazyLists(); lazyPasses++)
+                {
+                    LayoutSystem.Measure(rootPageEntityId, contentWidth, contentHeight, XenoUICacheMemory);
+                    LayoutSystem.ArrangeEntity(rootPageEntityId, contentX, 0f,
+                        contentWidth, contentHeight, XenoUICacheMemory);
+                    ClearDirtyFlags(rootPageEntityId);
+                }
             }
         }
 
@@ -2048,9 +2421,31 @@ public partial class XenoEngine : IDisposable
         }
 
         _caretVisible = true;
+        if (!_hostVisible) return; // resumed by SetHostVisible(true)
         _caretBlinkTimer ??= new Timer(OnCaretBlink, null,
             Timeout.InfiniteTimeSpan, Timeout.InfiniteTimeSpan);
         _caretBlinkTimer.Change(CaretBlinkInterval, CaretBlinkInterval);
+    }
+
+    /// <summary>
+    /// Host foreground/background notification. A hidden host keeps its focus
+    /// and selection but stops periodic work (caret blink wake-ups).
+    /// </summary>
+    internal void SetHostVisible(bool visible)
+    {
+        lock (_syncRoot)
+        {
+            if (_disposed || _hostVisible == visible) return;
+            _hostVisible = visible;
+            if (!visible)
+            {
+                _caretBlinkTimer?.Change(Timeout.InfiniteTimeSpan, Timeout.InfiniteTimeSpan);
+                return;
+            }
+            if (_activeTextController != null)
+                UpdateCaretBlinkCore(_activeTextController.Value);
+            _lastPhysicsTimestamp = 0;
+        }
     }
 
     private void StopCaretBlinkCore()
@@ -2113,13 +2508,21 @@ public partial class XenoEngine : IDisposable
         }
     }
 
+    private const LayoutDirtyFlags LayoutFlags =
+        LayoutDirtyFlags.Measure | LayoutDirtyFlags.Arrange | LayoutDirtyFlags.Children;
+
     /// <summary>
-    /// Recursively clears all dirty flags after a successful layout pass.
+    /// Clears dirty flags after a successful layout pass, visiting only dirty
+    /// subtrees. MarkDirty propagates layout flags to every ancestor, so a node
+    /// without layout flags has no layout-dirty descendant. Visual-only flags
+    /// left below it are never read by layout.
     /// </summary>
     private void ClearDirtyFlags(int id)
     {
         ref var state = ref XenoUICacheMemory.EntityStates.Get(id);
+        bool layoutDirty = (state.Dirty & LayoutFlags) != 0;
         state.Dirty = LayoutDirtyFlags.None;
+        if (!layoutDirty) return;
 
         if (XenoUICacheMemory.ChildrenMap.TryGetValue(id, out var children))
         {
@@ -2144,12 +2547,9 @@ public partial class XenoEngine : IDisposable
         }
     }
 
-    private bool RewindowLazyLists()
+    /// <summary>Numeric-only check, safe on the render thread.</summary>
+    private bool HasPendingLazyWindow()
     {
-        // Rewindowing is a structural cold-path mutation. The builder scope is
-        // explicit and restored before layout/render resumes.
-        using var composition = Compose.Enter(this);
-        _pendingLazyLists.Clear();
         using var enumerator = XenoUICacheMemory.LazyLists.GetEnumerator();
         while (enumerator.MoveNext())
         {
@@ -2157,87 +2557,142 @@ public partial class XenoEngine : IDisposable
             if (!IsEntityInteractive(entityId)) continue;
             var node = enumerator.Current.Value;
             float gap = XenoUICacheMemory.Styles.Get(entityId).Gap;
-            if (node.State.UpdateDesiredWindow(gap))
-                _pendingLazyLists.Add((entityId, node));
+            if (node.State.UpdateDesiredWindow(gap) && !node.IsFaultedWindow) return true;
         }
+        return false;
+    }
 
+    private bool RewindowLazyLists()
+    {
+        // Rewindowing is a structural cold-path mutation. The builder scope is
+        // explicit and restored before layout/render resumes.
+        using var composition = Compose.Enter(this);
+        _pendingLazyLists.Clear();
+        using (var enumerator = XenoUICacheMemory.LazyLists.GetEnumerator())
+        {
+            while (enumerator.MoveNext())
+            {
+                int entityId = enumerator.Current.Key;
+                if (!IsEntityInteractive(entityId)) continue;
+                var node = enumerator.Current.Value;
+                float gap = XenoUICacheMemory.Styles.Get(entityId).Gap;
+                if (node.State.UpdateDesiredWindow(gap) && !node.IsFaultedWindow)
+                    _pendingLazyLists.Add((entityId, node));
+            }
+        }
+        if (_pendingLazyLists.Count == 0) return false;
+
+        // Occurrence counters are per item scope; reset them for this pass so
+        // they never accumulate while the user scrolls.
+        _implicitLazyOccurrences.Clear();
+        bool mutated = false;
         foreach (var (entityId, node) in _pendingLazyLists)
         {
-            int first = node.State.DesiredFirst;
-            int last = node.State.DesiredLast;
-            _nextLazyItems.Clear();
-            _pendingLazyKeys.Clear();
-            int previousBuildingScene = _buildingSceneId;
-            var previousTransaction = _entityBuildTransaction;
-            var createdEntities = _availableLazyBuildJournal ?? new List<EntityHandle>(64);
-            _availableLazyBuildJournal = null;
-            _entityBuildTransaction = createdEntities;
-            _buildingSceneId = XenoUICacheMemory.EntityStates.Get(entityId).SceneId;
-            try
+            if (!ReferenceEquals(XenoUICacheMemory.LazyLists.Get(entityId), node))
+                continue; // destroyed while an earlier list was rewindowed
+            if (TryRewindowLazyList(entityId, node)) mutated = true;
+        }
+        return mutated;
+    }
+
+    private bool TryRewindowLazyList(int entityId, LazyListNode node)
+    {
+        int first = node.State.DesiredFirst;
+        int last = node.State.DesiredLast;
+        _nextLazyItems.Clear();
+        _pendingLazyKeys.Clear();
+        int previousBuildingScene = _buildingSceneId;
+        var previousTransaction = _entityBuildTransaction;
+        var previousScope = new LazyItemScope(_lazyScopeToken, _lazyScopeState,
+            _lazyScopeKey, _lazyScopeIndex, _compositionOwner);
+        var createdEntities = _availableLazyBuildJournal ?? new List<EntityHandle>(64);
+        _availableLazyBuildJournal = null;
+        _entityBuildTransaction = createdEntities;
+        _buildingSceneId = XenoUICacheMemory.EntityStates.Get(entityId).SceneId;
+        _compositionOwner = node.Owner;
+        try
+        {
+            // Build detached first. If a builder fails, the previously
+            // published window stays valid instead of becoming half-built.
+            for (int index = first; index < last; index++)
             {
-                // Build detached first. If a builder fails, the previously
-                // published window stays valid instead of becoming half-built.
-                for (int index = first; index < last; index++)
-                {
-                    object? key = node.KeyBuilder?.Invoke(index);
-                    if (key != null && node.KeyBuilder != null && !_pendingLazyKeys.Add(key))
-                        throw new InvalidOperationException(
-                            $"Lazy list key '{key}' is duplicated in the materialized window.");
-                    int retainedId = -1;
-                    foreach (var oldItem in node.Items)
-                        if (key != null ? Equals(key, oldItem.Key) : oldItem.Index == index)
-                        {
-                            retainedId = oldItem.EntityId;
-                            break;
-                        }
-                    if (retainedId >= 0)
+                object? key = node.KeyBuilder?.Invoke(index);
+                if (key != null && node.KeyBuilder != null && !_pendingLazyKeys.Add(key))
+                    throw new InvalidOperationException(
+                        $"Lazy list key '{key}' is duplicated in the materialized window.");
+                int retainedId = -1;
+                foreach (var oldItem in node.Items)
+                    if (key != null ? Equals(key, oldItem.Key) : oldItem.Index == index)
                     {
-                        _nextLazyItems.Add(new LazyItemEntry(index, retainedId, key));
-                        continue;
+                        // Generation check: never adopt a recycled slot.
+                        if (IsAlive(new EntityHandle(oldItem.EntityId, oldItem.Generation)))
+                            retainedId = oldItem.EntityId;
+                        break;
                     }
-                    var child = node.ItemBuilder(index);
-                    if (child.IsNone) continue;
-                    _nextLazyItems.Add(new LazyItemEntry(index, child.Id, key));
+                if (retainedId >= 0)
+                {
+                    _nextLazyItems.Add(new LazyItemEntry(index, retainedId, key,
+                        XenoUICacheMemory.EntityStates.Get(retainedId).Generation));
+                    continue;
                 }
-                previousTransaction?.AddRange(createdEntities);
+                var scope = EnterLazyItemScope(node.State, key, index);
+                XenoUI.Core.Compositor.Widgets.XenoComponent child;
+                try { child = node.ItemBuilder(index); }
+                finally
+                {
+                    ExitLazyItemScope(scope);
+                    _compositionOwner = node.Owner;
+                }
+                if (child.IsNone) continue;
+                _nextLazyItems.Add(new LazyItemEntry(index, child.Id, key,
+                    XenoUICacheMemory.EntityStates.Get(child.Id).Generation));
             }
-            catch
-            {
-                for (int i = createdEntities.Count - 1; i >= 0; i--)
-                    if (IsAlive(createdEntities[i])) DestroyEntity(createdEntities[i].Id);
-                throw;
-            }
-            finally
-            {
-                _buildingSceneId = previousBuildingScene;
-                _entityBuildTransaction = previousTransaction;
-                createdEntities.Clear();
-                _availableLazyBuildJournal ??= createdEntities;
-            }
-
-            InputSystem.PrepareForLazyMutation(node.State.Scroll);
-            foreach (var item in node.Items)
-            {
-                bool retained = false;
-                foreach (var next in _nextLazyItems)
-                    if (next.EntityId == item.EntityId) { retained = true; break; }
-                if (!retained) DestroyEntity(item.EntityId);
-            }
-            node.Items.Clear();
-            if (XenoUICacheMemory.ChildrenMap.TryGetValue(entityId, out var children))
-                children.Clear();
-
-            foreach (var item in _nextLazyItems)
-            {
-                AddChild(entityId, item.EntityId);
-                node.Items.Add(item);
-            }
-            node.State.MaterializedFirst = first;
-            node.State.MaterializedLast = last;
-            MarkDirty(entityId, LayoutDirtyFlags.All);
+            previousTransaction?.AddRange(createdEntities);
+        }
+        catch (Exception error)
+        {
+            for (int i = createdEntities.Count - 1; i >= 0; i--)
+                if (IsAlive(createdEntities[i])) DestroyEntity(createdEntities[i].Id);
+            // Never fail the frame: this may be the render thread. Keep the
+            // published window, report once per requested window, retry when
+            // the requested window changes or the list is recomposed.
+            node.FaultedFirst = first;
+            node.FaultedLast = last;
+            EnqueueEvent(new EngineEvent(EngineEventKind.CompositionFailed, Error: error));
+            return false;
+        }
+        finally
+        {
+            _buildingSceneId = previousBuildingScene;
+            _entityBuildTransaction = previousTransaction;
+            ExitLazyItemScope(previousScope);
+            createdEntities.Clear();
+            _availableLazyBuildJournal ??= createdEntities;
         }
 
-        return _pendingLazyLists.Count > 0;
+        node.FaultedFirst = node.FaultedLast = -1;
+        InputSystem.PrepareForLazyMutation(node.State.Scroll);
+        foreach (var item in node.Items)
+        {
+            bool retained = false;
+            foreach (var next in _nextLazyItems)
+                if (next.EntityId == item.EntityId) { retained = true; break; }
+            if (!retained && IsAlive(new EntityHandle(item.EntityId, item.Generation)))
+                DestroyEntity(item.EntityId);
+        }
+        node.Items.Clear();
+        if (XenoUICacheMemory.ChildrenMap.TryGetValue(entityId, out var children))
+            children.Clear();
+
+        foreach (var item in _nextLazyItems)
+        {
+            AddChild(entityId, item.EntityId);
+            node.Items.Add(item);
+        }
+        node.State.MaterializedFirst = first;
+        node.State.MaterializedLast = last;
+        MarkDirty(entityId, LayoutDirtyFlags.All);
+        return true;
     }
 
     private void ResetCore()
@@ -2278,6 +2733,7 @@ public partial class XenoEngine : IDisposable
         float dt = _lastPhysicsTimestamp == 0 ? 1f / 60f :
             Math.Clamp((float)((now - _lastPhysicsTimestamp) / (double)Stopwatch.Frequency), 0, 0.05f);
         _lastPhysicsTimestamp = now;
+        bool moving = false;
         using var enumerator = XenoUICacheMemory.ScrollTable.GetEnumerator();
         while (enumerator.MoveNext())
         {
@@ -2286,12 +2742,16 @@ public partial class XenoEngine : IDisposable
 
             bool needsAnotherFrame = scroll.AdvancePhysics(dt, out bool changed);
             NeedsAnimationFrame |= needsAnotherFrame;
+            moving |= needsAnotherFrame;
 
             if (changed)
             {
                 MarkDirty(entityId, LayoutDirtyFlags.Visual);
             }
         }
+        // Idle: the next motion starts with a nominal step instead of integrating
+        // the whole idle gap (capped at 50 ms) in its first frame.
+        if (!moving) _lastPhysicsTimestamp = 0;
     }
 
     internal void TrimRenderCaches()
@@ -2319,6 +2779,14 @@ public partial class XenoEngine : IDisposable
             _selectionTransition = default;
             _sceneEntities.Clear();
             _sceneRecords.Dispose();
+            _implicitLazyStates.Clear();
+            _implicitLazyOccurrences.Clear();
+            _drawerState = null;
+            lock (_eventSync)
+            {
+                _events.Clear();
+                _pendingEventCount = 0;
+            }
             ReleaseSubscriptions();
             Compose.Unmount(this);
             _measurementFont.Dispose();

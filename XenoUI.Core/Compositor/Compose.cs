@@ -133,6 +133,7 @@ public static partial class Compose
     /// <param name="fontSize">Font size in dp. Default: 14.</param>
     public static XenoComponent Text(string text, float fontSize = 14f)
     {
+        text ??= string.Empty; // null renders as empty text instead of failing composition
         var style = new StyleComponent(); // size determined by text measurement
         var visual = new VisualComponent { Color = 0x00000000 }; // transparent bg
         int id = Engine.CreateEntity(style, visual);
@@ -153,7 +154,8 @@ public static partial class Compose
     /// </summary>
     public static XenoComponent Text(XenoUI.Core.Hooks.State<string> textState, float fontSize = 14f)
     {
-        var component = Text(textState.Value, fontSize);
+        ArgumentNullException.ThrowIfNull(textState);
+        var component = Text(textState.Value ?? string.Empty, fontSize);
         int entityId = component.Id;
 
         var engine = Engine;
@@ -162,7 +164,7 @@ public static partial class Compose
             if (engine.XenoUICacheMemory.EntityStates.Get(entityId).IsAlive)
             {
                 ref var textComp = ref engine.XenoUICacheMemory.Texts.Get(entityId);
-                engine.XenoUICacheMemory.Strings.Set(textComp.StringId, textState.Value);
+                engine.XenoUICacheMemory.Strings.Set(textComp.StringId, textState.Value ?? string.Empty);
                 engine.MarkDirty(entityId, LayoutDirtyFlags.Measure | LayoutDirtyFlags.Arrange | LayoutDirtyFlags.Visual);
             }
         });
@@ -549,9 +551,12 @@ public static partial class Compose
         itemContent ??= item => Text(item?.ToString() ?? string.Empty);
         var resolvedState = Engine.ResolveLazyListState(
             state, callerFile, callerLine, callerMember);
+        // Later rewindows read the list again. A mutable list changed without
+        // recomposition must not index past its end; the next composition
+        // publishes the new count.
         return CreateVirtualizedLazyContainer(resolvedState, items, items.Count,
-            index => itemContent(items[index]),
-            key == null ? null : index => key(items[index]),
+            index => index < items.Count ? itemContent(items[index]) : XenoComponent.None,
+            key == null ? null : index => index < items.Count ? key(items[index]) : null!,
             LayoutDirection.LazyVertical, isHorizontal: false);
     }
 
@@ -572,15 +577,19 @@ public static partial class Compose
         itemContent ??= item => Text(item?.ToString() ?? string.Empty);
         var resolvedState = Engine.ResolveLazyListState(
             state, callerFile, callerLine, callerMember);
+        // Later rewindows read the list again. A mutable list changed without
+        // recomposition must not index past its end; the next composition
+        // publishes the new count.
         return CreateVirtualizedLazyContainer(resolvedState, items, items.Count,
-            index => itemContent(items[index]),
-            key == null ? null : index => key(items[index]),
+            index => index < items.Count ? itemContent(items[index]) : XenoComponent.None,
+            key == null ? null : index => index < items.Count ? key(items[index]) : null!,
             LayoutDirection.LazyHorizontal, isHorizontal: true);
     }
 
     /// <summary>
-    /// Creates a scrollable vertical list. Until subtree recycling is available,
-    /// all items are materialized so the list never scrolls into an empty window.
+    /// Creates a virtualized vertical list from an index-based builder. Only the
+    /// visible window (plus a cache extent) is materialized; item sizes are
+    /// measured, <paramref name="estimatedItemHeight"/> is only a hint.
     /// Scroll offset persists across Rebuild() because ScrollState lives in page fields.
     ///
     /// <code>
@@ -606,8 +615,8 @@ public static partial class Compose
     }
 
     /// <summary>
-    /// Creates a scrollable horizontal list. Until subtree recycling is available,
-    /// all items are materialized so the list never scrolls into an empty window.
+    /// Creates a virtualized horizontal list from an index-based builder. Only the
+    /// visible window (plus a cache extent) is materialized.
     ///
     /// <code>
     /// private readonly ScrollState _scroll = new();
@@ -633,11 +642,13 @@ public static partial class Compose
 
     // ── Internal helpers ────────────────────────────────────────────
 
+    // Index-based overloads keep their ScrollState as the persistent scroll owner;
+    // the list metrics live in a LazyListState attached to it.
+    private static readonly ConditionalWeakTable<ScrollState, LazyListState> s_indexedLazyStates = new();
+
     /// <summary>
-    /// Creates a lazy (virtualized) scrollable container. Phase 2 virtualization:
-    /// uses ScrollState's cached viewport size from the previous frame to compute
-    /// the visible window, and only calls itemBuilder for items in that window.
-    /// First frame uses a default buffer (20 items) since viewport is unknown.
+    /// Index-based lazy container. It used to materialize the whole collection;
+    /// it now shares the virtualized path of the data overloads.
     /// </summary>
     private static XenoComponent CreateLazyContainer(
         ScrollState scrollState,
@@ -652,36 +663,11 @@ public static partial class Compose
         ArgumentOutOfRangeException.ThrowIfNegative(itemCount);
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(estimatedItemSize);
 
-        var style = new StyleComponent { LayoutDirection = direction };
-        var visual = new VisualComponent { Color = 0x00000000 };
-        int id = Engine.CreateEntity(style, visual);
-
-        // Bind scroll state
-        scrollState.EntityId = id;
-        scrollState.IsHorizontal = isHorizontal;
-        scrollState.EstimatedItemHeight = estimatedItemSize;
-        scrollState.TotalItemCount = itemCount;
-        Engine.XenoUICacheMemory.ScrollTable.Register(id, scrollState);
-
-        // Correctness-first v1 behavior: materialize the complete collection.
-        // The previous partial window had no rewindow trigger and exposed blank
-        // space after the first 20 items.
-        int firstIndex = 0;
-        int lastIndex = itemCount;
-
-        // Track created range for NeedsRewindow() checks
-        scrollState.FirstCreatedIndex = firstIndex;
-        scrollState.LastCreatedIndex = lastIndex;
-
-        // Create entities ONLY for the visible window
-        for (int i = firstIndex; i < lastIndex; i++)
-        {
-            var child = itemBuilder(i);
-            if (!child.IsNone)
-                Engine.AddChild(id, child.Id);
-        }
-
-        return new XenoComponent(id);
+        _ = estimatedItemSize; // sizes are measured; the estimate is no longer needed
+        var state = s_indexedLazyStates.GetValue(scrollState,
+            static scroll => new LazyListState(scroll));
+        return CreateVirtualizedLazyContainer(state, scrollState, itemCount,
+            itemBuilder, keyBuilder: null, direction, isHorizontal);
     }
 
     private static XenoComponent CreateVirtualizedLazyContainer(
@@ -703,27 +689,39 @@ public static partial class Compose
         var visual = new VisualComponent { Color = 0x00000000 };
         int id = Engine.CreateEntity(style, visual);
 
-        state.Scroll.EntityId = id;
         state.Scroll.IsHorizontal = isHorizontal;
-        Engine.XenoUICacheMemory.ScrollTable.Register(id, state.Scroll);
+        Engine.RegisterScrollState(id, state.Scroll);
 
-        var node = new XenoUI.Core.Memory.LazyListNode(state, itemBuilder, keyBuilder);
-        Engine.XenoUICacheMemory.LazyLists.Register(id, node);
+        var engine = Engine;
+        var node = new XenoUI.Core.Memory.LazyListNode(state, itemBuilder, keyBuilder)
+        {
+            Owner = engine.CurrentCompositionOwner
+        };
+        engine.XenoUICacheMemory.LazyLists.Register(id, node);
 
         int first = state.DesiredFirst;
         int last = state.DesiredLast;
         state.MaterializedFirst = first;
         state.MaterializedLast = last;
 
+        HashSet<object>? keys = keyBuilder == null ? null : new HashSet<object>();
         for (int index = first; index < last; index++)
         {
-            var child = itemBuilder(index);
-            if (child.IsNone) continue;
+            // Keys are validated here, during composition, exactly like a later
+            // rewindow does; a duplicate must not surface on the render thread.
             object? key = keyBuilder?.Invoke(index);
+            if (key != null && !keys!.Add(key))
+                throw new InvalidOperationException(
+                    $"Lazy list key '{key}' is duplicated in the materialized window.");
+            var scope = engine.EnterLazyItemScope(state, key, index);
+            XenoComponent child;
+            try { child = itemBuilder(index); }
+            finally { engine.ExitLazyItemScope(scope); }
+            if (child.IsNone) continue;
             state.PrepareItem(index, key);
-            Engine.AddChild(id, child.Id);
-            node.Items.Add(new XenoUI.Core.Memory.LazyItemEntry(
-                index, child.Id, key));
+            engine.AddChild(id, child.Id);
+            node.Items.Add(new XenoUI.Core.Memory.LazyItemEntry(index, child.Id, key,
+                engine.XenoUICacheMemory.EntityStates.Get(child.Id).Generation));
         }
 
         return new XenoComponent(id);

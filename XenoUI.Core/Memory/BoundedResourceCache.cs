@@ -1,31 +1,40 @@
 namespace XenoUI.Core.Memory;
 
-/// <summary>Bounded resource ownership with allocation-free hits and LRU eviction.</summary>
+/// <summary>
+/// Bounded resource ownership with allocation-free hits and O(1) LRU eviction.
+/// Recency is an intrusive doubly linked list stored in parallel arrays
+/// (head = most recently used, tail = eviction candidate).
+/// </summary>
 internal sealed class BoundedResourceCache<TKey, TValue> where TKey : notnull where TValue : class, IDisposable
 {
     private readonly Dictionary<TKey, int> _indices;
     private readonly TKey[] _keys;
     private readonly TValue?[] _values;
-    private readonly long[] _used;
+    private readonly int[] _previous;
+    private readonly int[] _next;
     private readonly Action<TValue> _release;
-    private long _clock;
+    private int _head = -1;
+    private int _tail = -1;
     private int _count;
 
     internal BoundedResourceCache(int capacity, Action<TValue>? release = null)
     {
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(capacity);
         _indices = new(capacity);
         _keys = new TKey[capacity];
         _values = new TValue[capacity];
-        _used = new long[capacity];
+        _previous = new int[capacity];
+        _next = new int[capacity];
         _release = release ?? (static value => value.Dispose());
     }
 
     internal int Count => _count;
+
     internal bool TryGetValue(TKey key, out TValue value)
     {
         if (_indices.TryGetValue(key, out int slot))
         {
-            _used[slot] = ++_clock;
+            MoveToFront(slot);
             value = _values[slot]!;
             return true;
         }
@@ -33,22 +42,38 @@ internal sealed class BoundedResourceCache<TKey, TValue> where TKey : notnull wh
         return false;
     }
 
+    /// <summary>
+    /// Adds or replaces <paramref name="key"/>. A replaced or evicted value is
+    /// released; adding the same instance again is a no-op.
+    /// </summary>
     internal void Add(TKey key, TValue value)
     {
-        int slot = _count;
-        if (_count == _values.Length)
+        ArgumentNullException.ThrowIfNull(value);
+        if (_indices.TryGetValue(key, out int existing))
         {
-            slot = 0;
-            for (int i = 1; i < _used.Length; i++)
-                if (_used[i] < _used[slot]) slot = i;
+            var previous = _values[existing]!;
+            if (!ReferenceEquals(previous, value)) _release(previous);
+            _values[existing] = value;
+            MoveToFront(existing);
+            return;
+        }
+
+        int slot;
+        if (_count < _values.Length)
+        {
+            slot = _count++;
+        }
+        else
+        {
+            slot = _tail;
+            Unlink(slot);
             _indices.Remove(_keys[slot]);
             _release(_values[slot]!);
         }
-        else _count++;
         _keys[slot] = key;
         _values[slot] = value;
-        _used[slot] = ++_clock;
         _indices.Add(key, slot);
+        LinkFront(slot);
     }
 
     internal void Clear()
@@ -61,5 +86,31 @@ internal sealed class BoundedResourceCache<TKey, TValue> where TKey : notnull wh
         }
         _indices.Clear();
         _count = 0;
+        _head = _tail = -1;
+    }
+
+    private void MoveToFront(int slot)
+    {
+        if (slot == _head) return;
+        Unlink(slot);
+        LinkFront(slot);
+    }
+
+    private void LinkFront(int slot)
+    {
+        _previous[slot] = -1;
+        _next[slot] = _head;
+        if (_head >= 0) _previous[_head] = slot;
+        _head = slot;
+        if (_tail < 0) _tail = slot;
+    }
+
+    private void Unlink(int slot)
+    {
+        int previous = _previous[slot];
+        int next = _next[slot];
+        if (previous >= 0) _next[previous] = next; else _head = next;
+        if (next >= 0) _previous[next] = previous; else _tail = previous;
+        _previous[slot] = _next[slot] = -1;
     }
 }

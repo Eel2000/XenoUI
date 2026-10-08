@@ -1,5 +1,6 @@
 // Auto-generated Android entry point for XenoUI apps
 using Android.App;
+using Android.Content.PM;
 using Android.OS;
 using Android.Window;
 using Android.Views;
@@ -7,8 +8,17 @@ using System.Runtime.Versioning;
 
 namespace XenoUI.Android;
 
+// The engine owns navigation, scroll positions, text input and media for the
+// lifetime of the activity. Letting Android recreate the activity on rotation,
+// dark mode, font scale or locale changes would restart the whole app at its
+// initial page; XenoView.OnConfigurationChanged adapts in place instead.
 [Activity(MainLauncher = true, Theme = "@android:style/Theme.NoTitleBar",
-    WindowSoftInputMode = SoftInput.AdjustResize)]
+    WindowSoftInputMode = SoftInput.AdjustResize,
+    ConfigurationChanges = ConfigChanges.Orientation | ConfigChanges.ScreenSize |
+        ConfigChanges.ScreenLayout | ConfigChanges.SmallestScreenSize |
+        ConfigChanges.UiMode | ConfigChanges.Density | ConfigChanges.FontScale |
+        ConfigChanges.Locale | ConfigChanges.LayoutDirection | ConfigChanges.Keyboard |
+        ConfigChanges.KeyboardHidden | ConfigChanges.Navigation)]
 public class MainActivity : Activity
 {
     private Xeno.XenoView? _xenoView;

@@ -8,7 +8,8 @@ public interface INativeVideoOutputCapability : INativeCapability
 
 /// <summary>Physical surface pixels. Default means hidden; handle includes generation.</summary>
 public readonly record struct NativeVideoPlacement(MediaHandle Handle, float X, float Y,
-    float Width, float Height)
+    float Width, float Height, bool HasClip = false, float ClipX = 0, float ClipY = 0,
+    float ClipWidth = 0, float ClipHeight = 0)
 {
     public bool IsVisible => Handle.IsValid && Width > 0 && Height > 0;
 }

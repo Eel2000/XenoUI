@@ -29,20 +29,53 @@ public class LayoutSystem
     /// </summary>
     public void Measure(int id, float maxWidth, float maxHeight, XenoUICacheMemory cacheMemory)
     {
+        _measurePass = unchecked(_measurePass + 1);
+        MeasureCore(id, maxWidth, maxHeight, cacheMemory);
+    }
+
+    // Identifies one top-level Measure call. A result computed during the current
+    // pass is valid even while the entity is still flagged dirty (flags are
+    // cleared after the pass), so a Row measuring a child twice never recomputes it.
+    private int _measurePass;
+
+    private void MeasureCore(int id, float maxWidth, float maxHeight, XenoUICacheMemory cacheMemory)
+    {
         ref var entityState = ref cacheMemory.EntityStates.Get(id);
 
         // Skip dead entities
         if (!entityState.IsAlive) return;
 
-        // Skip clean subtrees — cached DesiredWidth/Height still valid
+        // Two cached constraints per entity (like Flutter's layout cache). A Row
+        // measures each child at its natural constraint, then at its allocated
+        // width; one entry made every nested Row remeasure its subtree twice per
+        // level, O(2^depth).
         ref var measurement = ref cacheMemory.LayoutCache.Get(id);
+        bool clean = (entityState.Dirty & (LayoutDirtyFlags.Measure | LayoutDirtyFlags.Children)) == 0;
         if (measurement.HasMeasureCache && measurement.LastMeasureMaxWidth == maxWidth &&
             measurement.LastMeasureMaxHeight == maxHeight &&
-            (entityState.Dirty & (LayoutDirtyFlags.Measure | LayoutDirtyFlags.Children)) == 0)
+            (clean || measurement.MeasurePass == _measurePass))
             return;
+        if (measurement.HasAltMeasureCache && measurement.AltMeasureMaxWidth == maxWidth &&
+            measurement.AltMeasureMaxHeight == maxHeight &&
+            (clean || measurement.AltMeasurePass == _measurePass))
+        {
+            SwapMeasureEntries(ref measurement);
+            return;
+        }
+        if (measurement.HasMeasureCache && (clean || measurement.MeasurePass == _measurePass))
+        {
+            measurement.HasAltMeasureCache = true;
+            measurement.AltMeasureMaxWidth = measurement.LastMeasureMaxWidth;
+            measurement.AltMeasureMaxHeight = measurement.LastMeasureMaxHeight;
+            measurement.AltDesiredWidth = measurement.DesiredWidth;
+            measurement.AltDesiredHeight = measurement.DesiredHeight;
+            measurement.AltMeasurePass = measurement.MeasurePass;
+        }
+        else measurement.HasAltMeasureCache = false;
         measurement.HasMeasureCache = true;
         measurement.LastMeasureMaxWidth = maxWidth;
         measurement.LastMeasureMaxHeight = maxHeight;
+        measurement.MeasurePass = _measurePass;
 
         ref var style = ref cacheMemory.Styles.Get(id);
 
@@ -113,7 +146,7 @@ public class LayoutSystem
                 // the child should fill the cross axis. We pass the full inner cross size as the max.
                 // (The child's DesiredSize will be set to this if no explicit size is given.)
 
-                Measure(childId, childMaxW, childMaxH, cacheMemory);
+                MeasureCore(childId, childMaxW, childMaxH, cacheMemory);
 
                 ref var childCache = ref cacheMemory.LayoutCache.Get(childId);
 
@@ -166,7 +199,7 @@ public class LayoutSystem
                     if (free > 0 && grow > 0) allocated += free * Math.Max(0, cs.FlexGrow) / grow;
                     if (free < 0 && shrink > 0) allocated += free * ShrinkFactor(cs) * bw / shrink;
                     allocated = Math.Max(0, allocated);
-                    Measure(childId, allocated, innerH, cacheMemory);
+                    MeasureCore(childId, allocated, innerH, cacheMemory);
                     ref var cc = ref cacheMemory.LayoutCache.Get(childId);
                     // Preserve assigned width for flex sizing, without enlarging fixed children.
                     if (cs.FlexGrow <= 0 && (cs.Width <= 0 || cs.HasFlexShrink)) cc.DesiredWidth = allocated;
@@ -203,6 +236,15 @@ public class LayoutSystem
         cache.DesiredHeight = style.Height > 0 ? style.Height : accumulatedHeight;
     }
 
+    private static void SwapMeasureEntries(ref LayoutCache cache)
+    {
+        (cache.LastMeasureMaxWidth, cache.AltMeasureMaxWidth) = (cache.AltMeasureMaxWidth, cache.LastMeasureMaxWidth);
+        (cache.LastMeasureMaxHeight, cache.AltMeasureMaxHeight) = (cache.AltMeasureMaxHeight, cache.LastMeasureMaxHeight);
+        (cache.DesiredWidth, cache.AltDesiredWidth) = (cache.AltDesiredWidth, cache.DesiredWidth);
+        (cache.DesiredHeight, cache.AltDesiredHeight) = (cache.AltDesiredHeight, cache.DesiredHeight);
+        (cache.MeasurePass, cache.AltMeasurePass) = (cache.AltMeasurePass, cache.MeasurePass);
+    }
+
     /// <summary>
     /// Pass 2: Arrange (Top-Down)
     /// Distributes layout positions with flex alignment and writes them straight to the Transform slab.
@@ -233,12 +275,18 @@ public class LayoutSystem
         transform.Height = h;
         ref var arrangedStyle = ref cacheMemory.Styles.Get(id);
         ref var arrangedText = ref cacheMemory.Texts.Get(id);
-        if (arrangedText.StringId >= 0 && ConstrainedTextMeasurer != null &&
-            (arrangement.LastMeasureMaxWidth != w || arrangement.LastMeasureMaxHeight != h))
+        if (arrangedText.StringId >= 0 && ConstrainedTextMeasurer != null)
         {
-            ConstrainedTextMeasurer(id,
-                Math.Max(0, w - arrangedStyle.PaddingLeft - arrangedStyle.PaddingRight),
-                arrangedStyle.Height > 0 ? Math.Max(0, h - arrangedStyle.PaddingTop - arrangedStyle.PaddingBottom) : float.PositiveInfinity);
+            // Reshape only when the content box differs from the one the current
+            // layout was shaped for. Comparing the measure constraint with the
+            // arranged size reshaped (and reallocated) text on almost every arrange.
+            float contentWidth = Math.Max(0, w - arrangedStyle.PaddingLeft - arrangedStyle.PaddingRight);
+            float contentHeight = arrangedStyle.Height > 0
+                ? Math.Max(0, h - arrangedStyle.PaddingTop - arrangedStyle.PaddingBottom)
+                : float.PositiveInfinity;
+            if (!arrangement.HasTextLayout || arrangement.TextLayoutWidth != contentWidth ||
+                arrangement.TextLayoutHeight != contentHeight)
+                ConstrainedTextMeasurer(id, contentWidth, contentHeight);
         }
 
         ref var style = ref cacheMemory.Styles.Get(id);
@@ -398,7 +446,7 @@ public class LayoutSystem
             float childMarginMainEnd = isHorizontal ? childStyle.MarginRight : childStyle.MarginBottom;
 
             // Resolve cross-axis alignment (AlignSelf overrides parent's CrossAxisAlignment)
-            CrossAxisAlignment childCrossAlign = childStyle.AlignSelf != CrossAxisAlignment.Start
+            CrossAxisAlignment childCrossAlign = (childStyle.HasAlignSelf || childStyle.AlignSelf != CrossAxisAlignment.Start)
                 ? childStyle.AlignSelf
                 : style.CrossAxisAlignment;
 
@@ -484,7 +532,7 @@ public class LayoutSystem
             // Resolve alignment — AlignSelf overrides parent CrossAxisAlignment
             // For ZStack, CrossAxisAlignment controls both axes via a combined approach,
             // and MainAxisAlignment provides the primary axis alignment.
-            CrossAxisAlignment childAlign = childStyle.AlignSelf != CrossAxisAlignment.Start
+            CrossAxisAlignment childAlign = (childStyle.HasAlignSelf || childStyle.AlignSelf != CrossAxisAlignment.Start)
                 ? childStyle.AlignSelf
                 : parentStyle.CrossAxisAlignment;
 
@@ -637,7 +685,7 @@ public class LayoutSystem
             float childMarginCrossEnd = isHorizontal ? childStyle.MarginBottom : childStyle.MarginRight;
 
             // Cross-axis: stretch to fill
-            CrossAxisAlignment childCrossAlign = childStyle.AlignSelf != CrossAxisAlignment.Start
+            CrossAxisAlignment childCrossAlign = (childStyle.HasAlignSelf || childStyle.AlignSelf != CrossAxisAlignment.Start)
                 ? childStyle.AlignSelf
                 : parentStyle.CrossAxisAlignment;
 

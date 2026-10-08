@@ -288,7 +288,7 @@ public sealed class NavigationScaffoldState
         {
             _pendingDestination = index;
             _pendingBehavior = behavior;
-            _selectionReadyAt = 0;
+            Volatile.Write(ref _selectionReadyAt, 0);
             CloseDrawer();
             if (_app!.Engine?.IsChromeTransitionActive != true && DrawerNavigationDelay == TimeSpan.Zero)
                 CommitPendingDrawerNavigation();
@@ -303,12 +303,19 @@ public sealed class NavigationScaffoldState
     }
 
     // Numeric scheduler work only; structural navigation runs on the control thread.
+    // Called from the render thread too: the deadline is published once with a
+    // compare-exchange so it never races the control thread resetting it.
     internal bool IsPendingDrawerNavigationReady(long now, bool closing)
     {
         if (!HasPendingDrawerNavigation || closing) return false;
-        if (_selectionReadyAt == 0)
-            _selectionReadyAt = now + (long)(DrawerNavigationDelay.TotalSeconds * System.Diagnostics.Stopwatch.Frequency);
-        return now >= _selectionReadyAt;
+        long readyAt = Volatile.Read(ref _selectionReadyAt);
+        if (readyAt == 0)
+        {
+            long candidate = now + (long)(DrawerNavigationDelay.TotalSeconds * System.Diagnostics.Stopwatch.Frequency);
+            readyAt = Interlocked.CompareExchange(ref _selectionReadyAt, candidate, 0);
+            if (readyAt == 0) readyAt = candidate;
+        }
+        return now >= readyAt;
     }
 
     private void CommitPendingDrawerNavigation()
@@ -323,7 +330,11 @@ public sealed class NavigationScaffoldState
         }
     }
 
-    internal void CancelPendingDrawerNavigation() { _pendingDestination = -1; _selectionReadyAt = 0; }
+    internal void CancelPendingDrawerNavigation()
+    {
+        _pendingDestination = -1;
+        Volatile.Write(ref _selectionReadyAt, 0);
+    }
     internal void OpenDrawerForGesture()
     {
         CancelPendingDrawerNavigation();
@@ -586,17 +597,19 @@ public sealed class NavigationScaffoldState
             throw new ArgumentOutOfRangeException(nameof(index));
         var engine = _app?.Engine ?? throw new InvalidOperationException(
             "Chrome handles can only be registered while the scaffold is composed.");
+        // XenoComponent.None converts to id 0: never let an absent slot target
+        // whichever entity happens to own slab index 0.
         _chromeItems![index] = new NavigationChromeItemHandles(
-            engine.GetEntityHandle(surface), engine.GetEntityHandle(indicator),
-            engine.GetEntityHandle(icon), engine.GetEntityHandle(label),
-            engine.GetEntityHandle(badge));
+            HandleOf(engine, surface), HandleOf(engine, indicator),
+            HandleOf(engine, icon), HandleOf(engine, label),
+            HandleOf(engine, badge));
     }
 
     internal void RegisterFab(XenoComponent fab, int[] visibleDestinations)
     {
         var engine = _app?.Engine ?? throw new InvalidOperationException(
             "The FAB can only be registered while the scaffold is composed.");
-        _fabHandle = engine.GetEntityHandle(fab);
+        _fabHandle = HandleOf(engine, fab);
         Array.Clear(_fabVisible!);
         if (visibleDestinations.Length == 0)
         {
@@ -616,7 +629,7 @@ public sealed class NavigationScaffoldState
     {
         var engine = _app?.Engine ?? throw new InvalidOperationException(
             "The shared indicator can only be registered while the scaffold is composed.");
-        _sharedIndicatorHandle = engine.GetEntityHandle(indicator);
+        _sharedIndicatorHandle = HandleOf(engine, indicator);
     }
 
     private void ClearChromeRegistrations()
@@ -718,11 +731,14 @@ public sealed class NavigationScaffoldState
         var engine = _app?.Engine;
         if (engine != null && _chromeItems != null)
             _chromeItems[index] = new NavigationChromeItemHandles(
-                engine.GetEntityHandle(surface), EntityHandle.None,
-                engine.GetEntityHandle(icon), engine.GetEntityHandle(label),
-                engine.GetEntityHandle(badge));
+                HandleOf(engine, surface), EntityHandle.None,
+                HandleOf(engine, icon), HandleOf(engine, label),
+                HandleOf(engine, badge));
         return surface;
     }
+
+    private static EntityHandle HandleOf(XenoUI.Core.Pillars.XenoEngine engine, XenoComponent component) =>
+        component.IsNone ? EntityHandle.None : engine.GetEntityHandle(component.Id);
 
     private void EnsureStack(int index) =>
         _stacks![index] ??= _createStack!(_destinations[index].PageType);

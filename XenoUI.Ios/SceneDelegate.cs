@@ -39,6 +39,12 @@ namespace XenoUI.Ios
             // This occurs shortly after the scene enters the background, or when its session is discarded.
             // Release any resources associated with this scene that can be re-created the next time the scene connects.
             // The scene may re-connect later, as its session was not neccessarily discarded (see UIApplicationDelegate `DidDiscardSceneSessions` instead).
+            // A reconnection creates a new XenoView (WillConnect): release this
+            // one, otherwise its engine (native slabs, timers) leaks.
+            if (Window != null) Window.RootViewController = null;
+            _xenoView?.Dispose();
+            _xenoView = null;
+            Window = null;
         }
 
         [Export("sceneDidBecomeActive:")]

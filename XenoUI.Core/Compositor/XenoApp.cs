@@ -108,6 +108,7 @@ public abstract class XenoApp
 
     private void NavigateCore(XenoPage target, NavigationOptions options, NavigationArguments? arguments)
     {
+        if (MarshalToControlThread(() => NavigateCore(target, options, arguments))) return;
         arguments?.Apply(target);
         var stack = ActiveStack;
         XenoPage? source = stack.Entries.Count == 0 ? null : stack.Entries[^1].Page;
@@ -123,16 +124,24 @@ public abstract class XenoApp
         }
     }
 
-    public void GoBack() => TryGoBack();
+    public void GoBack()
+    {
+        if (!MarshalToControlThread(GoBack)) TryGoBack();
+    }
     public void OpenNavigationDrawer() => _scaffold?.OpenDrawer();
 
     public bool TryGoBack()
     {
+        if (IsOffControlThread)
+            throw new InvalidOperationException(
+                "TryGoBack must run on the UI thread; use GoBack() from other threads.");
         if (_scaffold?.TryCloseDrawer() == true) return true;
         var stack = ActiveStack;
         if (stack.Entries.Count <= 1) return _scaffold?.TryGoBackAtRoot() == true;
         var outgoing = stack.Entries[^1];
         stack.Entries.RemoveAt(stack.Entries.Count - 1);
+        // Implicit lazy states composed for the popped entry die with it.
+        Engine?.ReleaseCompositionOwner(outgoing);
         var targetEntry = stack.Entries[^1];
         var target = targetEntry.Page;
         targetEntry.Arguments?.Apply(target);
@@ -145,6 +154,22 @@ public abstract class XenoApp
         return true;
     }
 
+    // Navigation stacks and the committed page are owned by the thread that built
+    // the app. Hosts with a UI dispatcher get calls from other threads (thread-pool
+    // continuations, timers) re-posted to it instead of racing a tap.
+    private int _controlThreadId;
+
+    private bool IsOffControlThread => _controlThreadId != 0 &&
+        Engine?.ControlDispatcher != null &&
+        Environment.CurrentManagedThreadId != _controlThreadId;
+
+    private bool MarshalToControlThread(Action action)
+    {
+        if (!IsOffControlThread) return false;
+        Engine!.ControlDispatcher!.Post(action);
+        return true;
+    }
+
     public virtual XenoComponent Body()
     {
         return ActivePage?.Body() ?? Compose.Column();
@@ -153,7 +178,9 @@ public abstract class XenoApp
     internal void Rebuild()
     {
         if (Engine == null) return;
-        RootEntityId = Engine.ReplaceActiveTree(() => Body());
+        // Typically called after an await without a synchronization context.
+        if (MarshalToControlThread(Rebuild)) return;
+        RootEntityId = Engine.ReplaceActiveTree(() => Body(), ActiveEntry);
         if (_scaffold != null)
         {
             ActiveEntry!.Scene = Engine.ActiveSceneHandle;
@@ -164,6 +191,7 @@ public abstract class XenoApp
 
     internal int InitialBuild()
     {
+        _controlThreadId = Environment.CurrentManagedThreadId;
         _isStarting = true;
         try
         {
@@ -176,18 +204,20 @@ public abstract class XenoApp
             throw new InvalidOperationException("OnStart() must navigate to an initial page or configure a NavigationScaffold.");
         if (_scaffold == null)
         {
-            RootEntityId = Engine!.ReplaceTree(() => Body());
+            RootEntityId = Engine!.ReplaceTree(() => Body(), ActiveEntry);
         }
         else
         {
-            var content = Engine!.MountRetainedScene(() => Body(), interactive: true);
+            var content = Engine!.MountRetainedScene(() => Body(), interactive: true,
+                owner: ActiveEntry);
             ActiveEntry!.Scene = content;
             _scaffold.ActiveScene.Scene = content;
             _scaffold.ActiveScene.IsInteractive = true;
             _scaffold.ActiveScene.LifecycleState = DestinationLifecycleState.Active;
             RootEntityId = Engine.ActivateRetainedScene(RetainedSceneHandle.None,
                 content, NavTransitions.None, static () => { });
-            var chrome = Engine.MountRetainedScene(() => _scaffold.BuildChrome(), interactive: true);
+            var chrome = Engine.MountRetainedScene(() => _scaffold.BuildChrome(), interactive: true,
+                owner: _scaffold);
             _scaffold.SetChromeScene(chrome);
             Engine.AttachScaffoldChrome(chrome, _scaffold.ContentInset);
             _scaffold.InitializeChromeSelection();
@@ -215,7 +245,8 @@ public abstract class XenoApp
         var incoming = _scaffold.SceneAt(index);
         if (!incoming.IsMounted)
         {
-            incoming.Scene = Engine!.MountRetainedScene(() => target.Body(), interactive: false);
+            incoming.Scene = Engine!.MountRetainedScene(() => target.Body(), interactive: false,
+                owner: ActiveEntry);
             ActiveEntry!.Scene = incoming.Scene;
         }
         outgoing.IsInteractive = false;
@@ -260,6 +291,7 @@ public abstract class XenoApp
     {
         if (_disposed || _foreground) return;
         _foreground = true;
+        Engine?.SetHostVisible(true);
         OnForeground();
     }
 
@@ -268,6 +300,7 @@ public abstract class XenoApp
         if (_disposed || !_foreground) return;
         _scaffold?.CancelPendingDrawerNavigation();
         Engine?.HandlePointerCancel();
+        Engine?.SetHostVisible(false);
         _foreground = false;
         OnBackground();
     }
@@ -298,7 +331,8 @@ public abstract class XenoApp
     private void PresentNavigation(XenoPage target, NavTransition transition)
     {
         if (Engine == null) return;
-        RootEntityId = Engine.TransitionTo(() => Body(), transition, NavigationCommit(target));
+        RootEntityId = Engine.TransitionTo(() => Body(), transition, NavigationCommit(target),
+            ActiveEntry);
         if (_scaffold != null)
         {
             ActiveEntry!.Scene = Engine.ActiveSceneHandle;
@@ -315,7 +349,8 @@ public abstract class XenoApp
         RetainedSceneHandle outgoing = explicitOutgoing.IsValid
             ? explicitOutgoing : _scaffold.ActiveScene.Scene;
         if (!incomingEntry.Scene.IsValid)
-            incomingEntry.Scene = Engine.MountRetainedScene(() => target.Body(), interactive: false);
+            incomingEntry.Scene = Engine.MountRetainedScene(() => target.Body(), interactive: false,
+                owner: incomingEntry);
         _scaffold.ActiveScene.Scene = incomingEntry.Scene;
         RootEntityId = Engine.ActivateRetainedScene(outgoing, incomingEntry.Scene,
             transition, NavigationCommit(target), destroyOutgoing);
@@ -331,7 +366,11 @@ public abstract class XenoApp
         NavigationEntry root = stack.Entries[0];
         root.Arguments?.Apply(root.Page);
         for (int i = 1; i < stack.Entries.Count - 1; i++)
+        {
             Engine.DestroyRetainedScene(stack.Entries[i].Scene);
+            Engine.ReleaseCompositionOwner(stack.Entries[i]);
+        }
+        Engine.ReleaseCompositionOwner(outgoing);
         stack.Entries.RemoveRange(1, stack.Entries.Count - 1);
         _scaffold.ActiveScene.Scene = root.Scene;
         RootEntityId = Engine.ActivateRetainedScene(outgoing.Scene, root.Scene,

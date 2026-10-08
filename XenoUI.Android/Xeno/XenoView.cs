@@ -57,6 +57,9 @@ namespace XenoUI.Android.Xeno
             _app.Engine = _engine;
             _app.Native.Register<IUiDispatcherCapability>(new UiDispatcherCapability(action => { Post(action); }));
             _engine.ControlDispatcher = _app.Native.Require<IUiDispatcherCapability>();
+            // Refresh runs on the GLSurfaceView render thread: developer item
+            // builders and keyboard/clipboard notifications go to the UI thread.
+            _engine.DeferStructuralWorkToControlThread = true;
             _app.Native.Register<INavigationPlatformCapability>(new NavigationPlatformCapability(true));
             _app.Native.Register<ITextInputCapability>(new AndroidTextInputCapability(this));
             _app.Native.Register<IClipboardCapability>(new AndroidClipboardCapability(context));
@@ -75,7 +78,7 @@ namespace XenoUI.Android.Xeno
             {
                 CanGoBackChanged?.Invoke(_app.CanGoBack);
                 UpdateDrawerGestureExclusion();
-                Invalidate();
+                RequestFrame();
             };
 
             // Initialize asset pipeline — loads images + fonts from embedded resources
@@ -85,9 +88,44 @@ namespace XenoUI.Android.Xeno
             configureNative?.Invoke(_app);
             _mediaLifecycle = _app.Native.Get<IMediaPlaybackCapability>() as IMediaPlaybackHostLifecycle;
             _videoOutput = _app.Native.Get<INativeVideoOutputCapability>();
+            if (_videoOutput != null)
+            {
+                // SKGLSurfaceView already chooses RGBA8888. Configure window
+                // ordering before attachment so ordinary TextureView video is below UI.
+                SetZOrderOnTop(true);
+                Holder?.SetFormat(global::Android.Graphics.Format.Translucent);
+                _engine.RenderSystem.NativeVideoUnderlay = true;
+            }
+
+            // Render on demand. GLSurfaceView defaults to RENDERMODE_CONTINUOUSLY,
+            // which repaints the whole tree at display rate even when idle.
+            // Invalidate() does not drive a GLSurfaceView renderer: RequestFrame does.
+            RenderMode = global::Android.Opengl.Rendermode.WhenDirty;
 
             // OnStart() → Page<>() → Navigate<>() → Body()
             _app.InitialBuild();
+        }
+
+        /// <summary>Thread-safe request for one GL frame.</summary>
+        private void RequestFrame()
+        {
+            if (!_runtimeReleased) RequestRender();
+        }
+
+        protected override void OnConfigurationChanged(global::Android.Content.Res.Configuration? newConfig)
+        {
+            base.OnConfigurationChanged(newConfig);
+            if (_runtimeReleased) return;
+            // The activity handles configuration changes itself (rotation, density,
+            // dark mode, font scale): keep the engine, its navigation and state.
+            float density = Resources?.DisplayMetrics?.Density ?? _engine.ScreenDensity;
+            if (density > 0 && Math.Abs(density - _engine.ScreenDensity) > 0.001f)
+            {
+                _engine.SetDensity(density);
+                _engine.TrimRenderCaches(); // drop density-specific glyph/shadow caches
+            }
+            RequestApplyInsets();
+            RequestFrame();
         }
 
         public override bool OnTouchEvent(MotionEvent? e)
@@ -103,7 +141,7 @@ namespace XenoUI.Android.Xeno
             {
                 _engine.HandlePointerCancel();
                 _activePointerId = -1;
-                Invalidate();
+                RequestFrame();
                 return true;
             }
             if (pointerIndex < 0 && e.ActionMasked != MotionEventActions.Cancel) return true;
@@ -115,21 +153,21 @@ namespace XenoUI.Android.Xeno
             {
                 case MotionEventActions.Down:
                     _engine.HandlePointerDown(logicalX, logicalY);
-                    Invalidate();
+                    RequestFrame();
                     break;
                 case MotionEventActions.Move:
                     _engine.HandlePointerMove(logicalX, logicalY);
-                    Invalidate();
+                    RequestFrame();
                     break;
                 case MotionEventActions.Up:
                     _engine.HandlePointerUp(logicalX, logicalY);
                     _activePointerId = -1;
-                    Invalidate();
+                    RequestFrame();
                     break;
                 case MotionEventActions.Cancel:
                     _engine.HandlePointerCancel();
                     _activePointerId = -1;
-                    Invalidate();
+                    RequestFrame();
                     break;
             }
 
@@ -219,7 +257,7 @@ namespace XenoUI.Android.Xeno
             }
         }
 
-        private void OnRedrawRequested() => PostInvalidate();
+        private void OnRedrawRequested() => RequestFrame();
 
         /// <summary>
         /// Handles a native platform back request. Returns true when the
@@ -231,8 +269,10 @@ namespace XenoUI.Android.Xeno
         public void HandleForeground()
         {
             if (_runtimeReleased) return;
+            OnResume(); // GLSurfaceView contract: resume the GL thread with the activity
             _mediaLifecycle?.Foreground();
             _app.HandleForeground();
+            RequestFrame();
             UpdateDrawerGestureExclusion();
         }
         public void HandleBackground()
@@ -240,6 +280,7 @@ namespace XenoUI.Android.Xeno
             if (_runtimeReleased) return;
             _app.HandleBackground();
             _mediaLifecycle?.Background();
+            OnPause(); // GLSurfaceView contract: stop the GL thread in background
         }
         public void HandleLowMemory() { if (!_runtimeReleased) _app.HandleLowMemory(); }
 
@@ -306,7 +347,7 @@ namespace XenoUI.Android.Xeno
 
             // Keep rendering if momentum scroll or bounce animation is active
             if (_engine.NeedsAnimationFrame)
-                Invalidate();
+                RequestFrame();
         }
 
         /// <summary>

@@ -14,6 +14,7 @@ public class AssetLoader
     private readonly Assembly _consumerAssembly;
     private readonly Dictionary<string, string> _shortNameToFullName;
     private const string AssetPrefix = "XenoAsset/";
+    private readonly HashSet<string> _missingImages = new(StringComparer.OrdinalIgnoreCase);
 
     public AssetLoader(Assembly consumerAssembly)
     {
@@ -54,23 +55,50 @@ public class AssetLoader
     /// </summary>
     public int LoadImage(string assetName, ImageTable imageTable)
     {
-        // Check if already loaded
+        ArgumentNullException.ThrowIfNull(assetName);
+        // Check if already loaded under this exact name or alias.
         int existing = imageTable.GetId(assetName);
         if (existing >= 0) return existing;
 
-        // Resolve the full resource name
+        // Resolve the full resource name. The resolved name is the canonical
+        // key, so "avatar", "Images/avatar.png" and "AVATAR" share one decode.
         string resourceName = ResolveAssetName(assetName);
+        existing = imageTable.GetId(resourceName);
+        if (existing >= 0)
+        {
+            imageTable.AddAlias(assetName, existing);
+            return existing;
+        }
+        if (_missingImages.Contains(resourceName)) return -1;
 
         using var stream = _consumerAssembly.GetManifestResourceStream(resourceName);
         if (stream == null)
-            return -1; // silently fail — image not found
+        {
+            _missingImages.Add(resourceName); // negative cache: no rescan per composition
+            return -1;
+        }
 
         using var data = SKData.Create(stream);
-        var image = SKImage.FromEncodedData(data);
-        if (image == null)
-            return -1; // silently fail — decode error
+        var encoded = SKImage.FromEncodedData(data);
+        if (encoded == null)
+        {
+            _missingImages.Add(resourceName);
+            return -1;
+        }
 
-        return imageTable.Add(assetName, image);
+        // FromEncodedData is lazily decoded at draw time (and decoded again when
+        // Skia purges its resource cache). Decode once, here, on the cold path.
+        SKImage image = encoded;
+        var raster = encoded.ToRasterImage(true);
+        if (raster != null && !ReferenceEquals(raster, encoded))
+        {
+            encoded.Dispose();
+            image = raster;
+        }
+
+        int id = imageTable.Add(resourceName, image);
+        imageTable.AddAlias(assetName, id);
+        return id;
     }
 
     // ═══════════════════════════════════════════════════════════════

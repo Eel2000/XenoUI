@@ -9,15 +9,29 @@ namespace XenoUI.Core.Hooks;
 /// A magical interpolated string handler that tracks any State<T> embedded within it.
 /// It can re-evaluate itself whenever any of the embedded states change.
 /// Allows writing clean UI code like: Text($"Count: {count}") without lambdas.
+/// Format specifiers and alignment are supported, e.g. <c>$"{price:N2}"</c>.
 /// </summary>
 [InterpolatedStringHandler]
 public class ReactiveString
 {
-    // Holds literal strings and State<T> objects in order
+    /// <summary>A segment that renders its current value on demand.</summary>
+    private interface ISegment
+    {
+        void AppendTo(StringBuilder builder);
+    }
+
+    private sealed class StateSegment<T>(State<T> state, string? format, int alignment) : ISegment
+    {
+        public void AppendTo(StringBuilder builder) =>
+            AppendValue(builder, state.Value, format, alignment);
+    }
+
+    // Holds literal strings, pre-formatted values and live State<T> segments in order
     private readonly List<object> _segments;
     // Holds subscription setup functions for any embedded states
     private readonly List<Action<Action>> _subscribers;
     private readonly List<Action<Action>> _unsubscribers = new();
+    private StringBuilder? _builder;
 
     public ReactiveString(int literalLength, int formattedCount)
     {
@@ -30,16 +44,42 @@ public class ReactiveString
         _segments.Add(s);
     }
 
-    public void AppendFormatted<T>(State<T> t)
+    public void AppendFormatted<T>(State<T> t) => AppendFormatted(t, 0, null);
+
+    public void AppendFormatted<T>(State<T> t, string? format) => AppendFormatted(t, 0, format);
+
+    public void AppendFormatted<T>(State<T> t, int alignment) => AppendFormatted(t, alignment, null);
+
+    public void AppendFormatted<T>(State<T> t, int alignment, string? format)
     {
-        _segments.Add(t);
+        ArgumentNullException.ThrowIfNull(t);
+        _segments.Add(new StateSegment<T>(t, format, alignment));
         _subscribers.Add(cb => t.OnChanged += cb);
         _unsubscribers.Add(cb => t.OnChanged -= cb);
     }
 
-    public void AppendFormatted<T>(T t)
+    public void AppendFormatted<T>(T t) => AppendFormatted(t, 0, null);
+
+    public void AppendFormatted<T>(T t, string? format) => AppendFormatted(t, 0, format);
+
+    public void AppendFormatted<T>(T t, int alignment) => AppendFormatted(t, alignment, null);
+
+    public void AppendFormatted<T>(T t, int alignment, string? format)
     {
-        _segments.Add(t ?? (object)"");
+        // Non-reactive values are formatted once, at composition.
+        var builder = new StringBuilder();
+        AppendValue(builder, t, format, alignment);
+        _segments.Add(builder.ToString());
+    }
+
+    private static void AppendValue<T>(StringBuilder builder, T value, string? format, int alignment)
+    {
+        string text = value is IFormattable formattable
+            ? formattable.ToString(format, null)
+            : value?.ToString() ?? string.Empty;
+        if (alignment > 0) builder.Append(text.PadLeft(alignment));
+        else if (alignment < 0) builder.Append(text.PadRight(-alignment));
+        else builder.Append(text);
     }
 
     /// <summary>
@@ -47,15 +87,12 @@ public class ReactiveString
     /// </summary>
     public string GetText()
     {
-        var sb = new StringBuilder();
+        var sb = _builder ??= new StringBuilder();
+        sb.Clear();
         foreach (var segment in _segments)
         {
-            if (segment is State<int> si) sb.Append(si.Value);
-            else if (segment is State<string> ss) sb.Append(ss.Value);
-            else if (segment is State<float> sf) sb.Append(sf.Value);
-            else if (segment is State<double> sd) sb.Append(sd.Value);
-            else if (segment is State<bool> sb2) sb.Append(sb2.Value);
-            else sb.Append(segment);
+            if (segment is ISegment live) live.AppendTo(sb);
+            else sb.Append((string)segment);
         }
         return sb.ToString();
     }

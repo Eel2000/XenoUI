@@ -18,13 +18,24 @@ public class ImageTable
     /// </summary>
     public int Add(string name, SKImage image)
     {
+        ArgumentNullException.ThrowIfNull(image);
         if (_nameToId.TryGetValue(name, out int existing))
+        {
+            // The table owns registered images; a duplicate would otherwise leak.
+            if (!ReferenceEquals(_images[existing], image)) image.Dispose();
             return existing;
+        }
 
         int id = _images.Count;
         _images.Add(image);
         _nameToId[name] = id;
         return id;
+    }
+
+    /// <summary>Registers another lookup name for an already loaded image.</summary>
+    public void AddAlias(string alias, int id)
+    {
+        if ((uint)id < (uint)_images.Count) _nameToId.TryAdd(alias, id);
     }
 
     /// <summary>Gets an image by ID. Returns null if out of range.</summary>

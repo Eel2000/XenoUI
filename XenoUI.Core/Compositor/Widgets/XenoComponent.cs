@@ -38,8 +38,12 @@ public readonly partial struct XenoComponent
     /// <summary>
     /// Implicit conversion to int — extracts the entity ID without exposing .Id in DX code.
     /// Enables: <c>_rootPageEntityId = Column(...).Padding(50);</c>
+    /// <see cref="None"/> has no entity: converting it throws instead of silently
+    /// naming entity 0, which belongs to an unrelated element.
     /// </summary>
-    public static implicit operator int(XenoComponent c) => c.Id;
+    public static implicit operator int(XenoComponent c) => c._valid ? c.Id :
+        throw new InvalidOperationException(
+            "XenoComponent.None has no entity id. Check IsNone before using it as an entity.");
 
     /// <summary>
     /// Reserves a rectangular native video overlay. Reference backend only:
@@ -156,6 +160,7 @@ public readonly partial struct XenoComponent
         if (IsNone) return this;
         ref var s = ref Compose.Engine.GetStyle(Id);
         s.AlignSelf = align;
+        s.HasAlignSelf = true;
         Compose.Engine.MarkDirty(Id, LayoutDirtyFlags.Measure | LayoutDirtyFlags.Arrange);
         return this;
     }
@@ -252,7 +257,7 @@ public readonly partial struct XenoComponent
         if (IsNone) return this;
         ref var t = ref Compose.Engine.XenoUICacheMemory.Texts.Get(Id);
         t.Alignment = alignment;
-        Compose.Engine.MarkDirty(Id, LayoutDirtyFlags.Measure | LayoutDirtyFlags.Visual);
+        Compose.Engine.MarkDirty(Id, LayoutDirtyFlags.Measure | LayoutDirtyFlags.Arrange | LayoutDirtyFlags.Visual);
         return this;
     }
 
@@ -333,12 +338,18 @@ public readonly partial struct XenoComponent
     /// ).Scrollable(_scroll)
     /// </code>
     /// </summary>
-    public XenoComponent Scrollable(XenoUI.Core.Compositor.ScrollState scrollState, bool isHorizontal = false)
+    /// <param name="isHorizontal">
+    /// Scroll axis. When omitted it follows the container: <c>Row</c> scrolls
+    /// horizontally, <c>Column</c>/<c>Box</c>/<c>ZStack</c> vertically.
+    /// </param>
+    public XenoComponent Scrollable(XenoUI.Core.Compositor.ScrollState scrollState, bool? isHorizontal = null)
     {
         if (IsNone) return this;
-        scrollState.EntityId = Id;
-        scrollState.IsHorizontal = isHorizontal;
-        Compose.Engine.XenoUICacheMemory.ScrollTable.Register(Id, scrollState);
+        ArgumentNullException.ThrowIfNull(scrollState);
+        var direction = Compose.Engine.GetStyle(Id).LayoutDirection;
+        scrollState.IsHorizontal = isHorizontal ?? direction is LayoutDirection.Horizontal
+            or LayoutDirection.LazyHorizontal;
+        Compose.Engine.RegisterScrollState(Id, scrollState);
         return this;
     }
 

@@ -32,7 +32,7 @@ public class CallbackTable
     /// <summary>
     /// Retrieves the callback at the given index.
     /// </summary>
-    public Action? Get(int id) => _callbacks[id];
+    public Action? Get(int id) => (uint)id < (uint)_callbacks.Count ? _callbacks[id] : null;
 
     public void Remove(int id)
     {

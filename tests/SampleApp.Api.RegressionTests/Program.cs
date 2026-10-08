@@ -6,6 +6,18 @@ using SampleApp.Services;
 try
 {
 int passed = 0;
+await Test("Feed uses unique online MP4 clips under one minute", () =>
+{
+    Check(FeedCatalog.Clips.Length >= 3);
+    var urls = new HashSet<string>();
+    foreach (var clip in FeedCatalog.Clips)
+    {
+        Check(clip.Seconds is > 0 and <= 60 && urls.Add(clip.Url));
+        var uri = new Uri(clip.Url);
+        Check(uri.Scheme == "https" && uri.AbsolutePath.EndsWith(".mp4"));
+    }
+    return Task.CompletedTask;
+});
 await Test("HTTP GET and generated JSON", async () =>
 {
     using var client = new HttpClient(new Handler((request, _) =>
@@ -158,7 +170,7 @@ if (args.Contains("--live"))
         Check(comments.Length > 0 && comments.All(comment => comment.PostId == articles[0].Id));
         Console.WriteLine($"LIVE {comments.Length} comments received for article {articles[0].Id}");
     });
-Console.WriteLine($"{passed}/{(args.Contains("--live") ? 14 : 13)} passed");
+Console.WriteLine($"{passed}/{(args.Contains("--live") ? 15 : 14)} passed");
 
 async Task Test(string name, Func<Task> work) { await work(); passed++; Console.WriteLine("PASS " + name); }
 static HttpResponseMessage Response(string json) => new(HttpStatusCode.OK) { Content = new StringContent(json) };

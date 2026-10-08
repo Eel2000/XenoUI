@@ -148,9 +148,12 @@ public class XenoUICacheMemory : IDisposable
     public int CreateEntity(StyleComponent style, VisualComponent visual)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
-        if (visual.ScaleX == 0) visual.ScaleX = 1;
-        if (visual.ScaleY == 0) visual.ScaleY = 1;
-        if (visual.Opacity == 0) visual.Opacity = 1;
+        if (!visual.HasPresentation)
+        {
+            if (visual.ScaleX == 0) visual.ScaleX = 1;
+            if (visual.ScaleY == 0) visual.ScaleY = 1;
+            if (visual.Opacity == 0) visual.Opacity = 1;
+        }
         if (_freeEntityIds.TryPop(out int recycledId))
         {
             uint generation = EntityStates.Get(recycledId).Generation;
@@ -206,6 +209,11 @@ public class XenoUICacheMemory : IDisposable
         state.Generation = state.Generation == uint.MaxValue ? 1u : state.Generation + 1u;
         state.ParentId = -1;
         state.Dirty = LayoutDirtyFlags.None;
+        // A late pointer-up or callback must not observe the previous owner's
+        // tap target, string or image while the slot waits for reuse.
+        Interactions.Get(id) = new InteractionComponent { TapCallbackId = -1, IsEnabled = false };
+        Texts.Get(id) = new TextComponent { StringId = -1, TypefaceId = -1 };
+        Images.Get(id) = new ImageComponent { ImageId = -1 };
         _freeEntityIds.Push(id);
     }
 

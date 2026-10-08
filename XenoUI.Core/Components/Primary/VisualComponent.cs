@@ -16,6 +16,13 @@ public struct VisualComponent
     public float ScaleY;
     public float Opacity;
 
+    /// <summary>
+    /// Set when <see cref="Opacity"/>, <see cref="ScaleX"/> and <see cref="ScaleY"/>
+    /// are explicit. Otherwise zero means "unset" and entity creation uses 1, so
+    /// an element can only start invisible or at scale 0 with this flag.
+    /// </summary>
+    public bool HasPresentation;
+
     // ── Elevation / Shadow ──────────────────────────────────
     // Computed by .Elevation() or set directly by .Shadow()
     // RenderSystem skips shadow when ShadowBlurRadius == 0

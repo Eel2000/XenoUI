@@ -309,8 +309,9 @@ public static class NavigationSelectionTransitions
                 .ForegroundColor(0xFF6B7280, 0xFF5B21B6))
             .Label(x => x.Opacity(0.55f, 1)
                 .ForegroundColor(0xFF6B7280, 0xFF5B21B6))
-            .Surface(x => x.Opacity(0, 1)
-                .BackgroundColor(0x00FFFFFF, 0xFFEDE9FE))
+            // Opacity applies to the whole subtree (icon + label). Fading the
+            // surface would hide every unselected destination; tint only.
+            .Surface(x => x.BackgroundColor(0x00FFFFFF, 0xFFEDE9FE))
             .Duration(duration).Build();
 
     public static NavigationSelectionTransition SpringIndicator(int duration = 280,
@@ -320,7 +321,8 @@ public static class NavigationSelectionTransitions
             float baseValue = 1 - MathF.Pow(1 - t, 3);
             return baseValue + MathF.Sin(t * MathF.PI) * overshoot;
         })
-        .Surface(x => x.Scale(0.94f, 1).CornerRadius(14, 22).Opacity(0, 1))
+        .Surface(x => x.Scale(0.94f, 1).CornerRadius(14, 22)
+            .BackgroundColor(0x00FFFFFF, 0xFFEDE9FE))
         .Icon(x => x.Scale(0.88f, 1).Opacity(0.68f, 1))
         .Label(x => x.Opacity(0.58f, 1))
         .Badge(x => x.Scale(0.82f, 1).Opacity(0.7f, 1))
@@ -328,7 +330,8 @@ public static class NavigationSelectionTransitions
 
     public static NavigationSelectionTransition SlideHighlight(int duration = 240) =>
         NavigationSelectionTransition.Create()
-            .Surface(x => x.TranslateX(-6, 0).Opacity(0, 1).CornerRadius(12, 18))
+            .Surface(x => x.TranslateX(-6, 0).CornerRadius(12, 18)
+                .BackgroundColor(0x00FFFFFF, 0xFFEDE9FE))
             .Icon(x => x.TranslateX(-3, 0).Scale(0.9f, 1))
             .Label(x => x.TranslateX(-4, 0).Opacity(0.6f, 1))
             .Duration(duration).Build();

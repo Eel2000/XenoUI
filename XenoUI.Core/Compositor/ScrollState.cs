@@ -37,17 +37,7 @@ public class ScrollState
     /// <summary>Visible viewport height in dp.</summary>
     internal float ViewportHeight;
 
-    // ── Virtualization window ──────────────────────────────────
-    // Used by LazyColumn to know which items were created in the last Body().
-
-    /// <summary>First item index created during last Body() call.</summary>
-    internal int FirstCreatedIndex;
-
-    /// <summary>Last item index (exclusive) created during last Body() call.</summary>
-    internal int LastCreatedIndex;
-
-    /// <summary>Estimated height per item in dp. Used for window calculation.</summary>
-    internal float EstimatedItemHeight;
+    // ── Virtualization ─────────────────────────────────────────
 
     /// <summary>Total number of items in the data source.</summary>
     internal int TotalItemCount;
@@ -171,11 +161,16 @@ public class ScrollState
             return;
         }
 
+        // Bounds moved (content measured, lazy anchor correction). Clamp, and stop
+        // only motion heading further out of that edge: a fling travelling back
+        // into the content must survive a correction of the estimated extent.
         float clamped = Math.Clamp(Offset, MinOffset, 0);
         if (clamped != Offset)
         {
+            bool outward = clamped < Offset ? Velocity > 0 : Velocity < 0;
             Offset = clamped;
-            StopMotion();
+            OverscrollAmount = 0;
+            if (outward) StopMotion();
         }
     }
 
@@ -259,24 +254,4 @@ public class ScrollState
         changed = true;
         return needsAnotherFrame;
     }
-
-    /// <summary>
-    /// Checks whether a given item index needs the visible window to shift.
-    /// Returns true when scrolling has moved past the buffer zone.
-    /// </summary>
-    internal bool NeedsRewindow(float newOffset)
-    {
-        if (EstimatedItemHeight <= 0 || TotalItemCount <= 0) return false;
-
-        // Compute the ideal visible window at the new offset
-        int idealFirst = Math.Max(0, (int)(-newOffset / EstimatedItemHeight) - OverscanCount);
-        int idealLast = Math.Min(TotalItemCount,
-            idealFirst + (int)(ViewportHeight / EstimatedItemHeight) + OverscanCount * 2 + 1);
-
-        // Rewindow if the ideal range has moved outside the created range
-        return idealFirst < FirstCreatedIndex || idealLast > LastCreatedIndex;
-    }
-
-    /// <summary>Number of items to create above/below the visible window as buffer.</summary>
-    internal const int OverscanCount = 5;
 }

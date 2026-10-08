@@ -10,8 +10,10 @@ namespace XenoUI.Core.Text;
 public sealed class TextEditController
 {
     private readonly object _sync = new();
-    private readonly Stack<TextEditingValue> _undo = new();
-    private readonly Stack<TextEditingValue> _redo = new();
+    // History stores the edited span only (a UTF-16 diff), not the whole
+    // document: 100 undo steps over a 1 MB text must not retain 100 MB.
+    private readonly List<HistoryEntry> _undo = new();
+    private readonly List<HistoryEntry> _redo = new();
     private readonly int _historyLimit;
     private TextEditingValue _value;
     private TextEditingValue? _compositionBase;
@@ -53,26 +55,22 @@ public sealed class TextEditController
     }
 
     /// <summary>
-    /// Coalesces synchronous edits into one Changed notification and one undo
-    /// transaction. Dispose the returned scope on the same thread.
+    /// Coalesces edits into one Changed notification and one undo transaction
+    /// until the returned scope is disposed. No lock is held while the batch is
+    /// open: the batch body may call the engine or await, and edits made by other
+    /// threads meanwhile join the same transaction.
     /// </summary>
     public IDisposable BeginBatchEdit()
     {
-        Monitor.Enter(_sync);
-        try
+        lock (_sync)
         {
             if (_batchDepth++ == 0)
             {
                 _batchStartValue = _value;
                 _batchLastChange = null;
             }
-            return new BatchEditScope(this);
         }
-        catch
-        {
-            Monitor.Exit(_sync);
-            throw;
-        }
+        return new BatchEditScope(this);
     }
 
     /// <summary>Replaces the value supplied by the application or a platform adapter.</summary>
@@ -99,7 +97,7 @@ public sealed class TextEditController
             }
             if (_value.Text != value.Text)
             {
-                PushHistory(_undo, _compositionBase ?? _value);
+                PushHistory(_undo, _compositionBase ?? _value, value.Text);
                 _redo.Clear();
             }
             _compositionBase = null;
@@ -128,14 +126,14 @@ public sealed class TextEditController
             {
                 if (before.Text != value.Text)
                 {
-                    PushHistory(_undo, before);
+                    PushHistory(_undo, before, value.Text);
                     _redo.Clear();
                 }
                 _compositionBase = null;
             }
             else if (_value.Text != value.Text)
             {
-                PushHistory(_undo, _value);
+                PushHistory(_undo, _value, value.Text);
                 _redo.Clear();
             }
             change = Publish(value, TextEditOrigin.InputMethod);
@@ -170,7 +168,7 @@ public sealed class TextEditController
             if (result == _value) return;
             if (_value.Text != result.Text)
             {
-                PushHistory(_undo, _compositionBase ?? _value);
+                PushHistory(_undo, _compositionBase ?? _value, result.Text);
                 _redo.Clear();
             }
             _compositionBase = null;
@@ -232,7 +230,7 @@ public sealed class TextEditController
             var result = new TextEditingValue(next, new TextSelection(caret, caret));
             if (before.Text != result.Text)
             {
-                PushHistory(_undo, before);
+                PushHistory(_undo, before, result.Text);
                 _redo.Clear();
             }
             _compositionBase = null;
@@ -250,7 +248,7 @@ public sealed class TextEditController
             if (_value.Composing == null) return;
             if (_compositionBase is { } before && before.Text != _value.Text)
             {
-                PushHistory(_undo, before);
+                PushHistory(_undo, before, _value.Text);
                 _redo.Clear();
             }
             _compositionBase = null;
@@ -272,11 +270,18 @@ public sealed class TextEditController
             if (start == end)
             {
                 if (start == 0) return;
+                // Extended grapheme clusters (UAX #29): one Backspace removes a
+                // whole emoji ZWJ sequence, flag or combining sequence.
+                // ParseCombiningCharacters only knew combining marks.
                 int previous = 0;
-                foreach (int boundary in StringInfo.ParseCombiningCharacters(_value.Text))
+                int boundary = 0;
+                var text = _value.Text.AsSpan();
+                while (boundary < start)
                 {
-                    if (boundary >= start) break;
                     previous = boundary;
+                    int length = StringInfo.GetNextTextElementLength(text[boundary..]);
+                    if (length <= 0) break;
+                    boundary += length;
                 }
                 start = previous;
             }
@@ -285,7 +290,7 @@ public sealed class TextEditController
                 new TextRange(start, end), ""), new TextSelection(start, start));
             if (before.Text != result.Text)
             {
-                PushHistory(_undo, before);
+                PushHistory(_undo, before, result.Text);
                 _redo.Clear();
             }
             _compositionBase = null;
@@ -316,7 +321,7 @@ public sealed class TextEditController
                 _value.Text.AsSpan(to));
             int start = from;
             int end = from + selection.End - selection.Start;
-            PushHistory(_undo, _compositionBase ?? _value);
+            PushHistory(_undo, _compositionBase ?? _value, next);
             _redo.Clear();
             _compositionBase = null;
             change = Publish(new TextEditingValue(next, new TextSelection(start, end)),
@@ -357,7 +362,7 @@ public sealed class TextEditController
             string next = string.Concat(_value.Text.AsSpan(0, from),
                 _value.Text.AsSpan(selection.Start, selection.End - selection.Start),
                 _value.Text.AsSpan(to));
-            PushHistory(_undo, _compositionBase ?? _value);
+            PushHistory(_undo, _compositionBase ?? _value, next);
             _redo.Clear();
             _compositionBase = null;
             change = Publish(new TextEditingValue(next,
@@ -389,7 +394,7 @@ public sealed class TextEditController
             int caret = (int)Math.Clamp(rawCaret, 0, next.Length);
             if (before.Text != next)
             {
-                PushHistory(_undo, before);
+                PushHistory(_undo, before, next);
                 _redo.Clear();
             }
             _compositionBase = null;
@@ -437,7 +442,7 @@ public sealed class TextEditController
                 throw new InvalidOperationException("Undo is unavailable inside a batch edit.");
             if (_compositionBase is { } before && before.Text != _value.Text)
             {
-                PushHistory(_redo, new TextEditingValue(_value.Text, _value.Selection));
+                PushHistory(_redo, _value, before.Text);
                 _compositionBase = null;
                 change = Publish(new TextEditingValue(before.Text, before.Selection),
                     TextEditOrigin.UndoRedo);
@@ -453,7 +458,7 @@ public sealed class TextEditController
     }
     public bool Redo() => Restore(_redo, _undo);
 
-    private bool Restore(Stack<TextEditingValue> source, Stack<TextEditingValue> destination)
+    private bool Restore(List<HistoryEntry> source, List<HistoryEntry> destination)
     {
         TextEditingChangedEventArgs change;
         lock (_sync)
@@ -461,10 +466,24 @@ public sealed class TextEditController
             if (_batchDepth > 0)
                 throw new InvalidOperationException("Undo and redo are unavailable inside a batch edit.");
             if (source.Count == 0) return false;
-            PushHistory(destination, new TextEditingValue(_value.Text, _value.Selection));
-            var restored = source.Pop();
+            var entry = source[^1];
+            source.RemoveAt(source.Count - 1);
+            string current = _value.Text;
+            if (entry.Start + entry.AfterLength > current.Length)
+            {
+                // The history no longer describes this text; never corrupt it.
+                _undo.Clear();
+                _redo.Clear();
+                return false;
+            }
+            string restored = string.Concat(current.AsSpan(0, entry.Start),
+                entry.BeforeSegment, current.AsSpan(entry.Start + entry.AfterLength));
+            PushHistory(destination, _value, restored);
             _compositionBase = null;
-            change = Publish(new TextEditingValue(restored.Text, restored.Selection), TextEditOrigin.UndoRedo);
+            int length = restored.Length;
+            var selection = new TextSelection(Math.Min(entry.BeforeSelection.Start, length),
+                Math.Min(entry.BeforeSelection.End, length));
+            change = Publish(new TextEditingValue(restored, selection), TextEditOrigin.UndoRedo);
         }
         RaiseChanged(change);
         FlushDeferredExternalValue();
@@ -477,18 +496,30 @@ public sealed class TextEditController
         return new TextEditingChangedEventArgs(value, origin, ++_version);
     }
 
-    private void PushHistory(Stack<TextEditingValue> stack, TextEditingValue value)
+    /// <summary>
+    /// Records how to turn <paramref name="afterText"/> back into
+    /// <paramref name="before"/>: only the span between their common prefix and
+    /// suffix is stored.
+    /// </summary>
+    private void PushHistory(List<HistoryEntry> stack, TextEditingValue before, string afterText)
     {
         if (_batchDepth > 0 && ReferenceEquals(stack, _undo)) return;
-        if (stack.Count == _historyLimit)
-        {
-            var newestFirst = stack.ToArray();
-            stack.Clear();
-            for (int i = newestFirst.Length - 2; i >= 0; i--)
-                stack.Push(newestFirst[i]);
-        }
-        stack.Push(value);
+        if (stack.Count == _historyLimit) stack.RemoveAt(0); // oldest
+        string beforeText = before.Text;
+        int max = Math.Min(beforeText.Length, afterText.Length);
+        int prefix = beforeText.AsSpan(0, max).CommonPrefixLength(afterText.AsSpan(0, max));
+        int suffix = 0;
+        int maxSuffix = max - prefix;
+        while (suffix < maxSuffix &&
+               beforeText[beforeText.Length - 1 - suffix] == afterText[afterText.Length - 1 - suffix])
+            suffix++;
+        stack.Add(new HistoryEntry(prefix, afterText.Length - prefix - suffix,
+            beforeText.Substring(prefix, beforeText.Length - prefix - suffix), before.Selection));
     }
+
+    /// <summary>Replaces [Start, Start + AfterLength) of the current text with BeforeSegment.</summary>
+    private readonly record struct HistoryEntry(int Start, int AfterLength,
+        string BeforeSegment, TextSelection BeforeSelection);
 
     private void RaiseChanged(TextEditingChangedEventArgs change)
     {
@@ -520,7 +551,7 @@ public sealed class TextEditController
     private void EndBatchEdit()
     {
         TextEditingChangedEventArgs? change = null;
-        try
+        lock (_sync)
         {
             if (_batchDepth <= 0)
                 throw new InvalidOperationException("No batch edit is active.");
@@ -529,17 +560,13 @@ public sealed class TextEditController
                 if (_batchStartValue is { } start && start.Text != _value.Text &&
                     _value.Composing == null)
                 {
-                    PushHistory(_undo, start);
+                    PushHistory(_undo, start, _value.Text);
                     _redo.Clear();
                 }
                 change = _batchLastChange;
                 _batchStartValue = null;
                 _batchLastChange = null;
             }
-        }
-        finally
-        {
-            Monitor.Exit(_sync);
         }
 
         if (change != null)

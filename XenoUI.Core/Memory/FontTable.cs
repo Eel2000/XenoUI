@@ -18,8 +18,13 @@ public class FontTable
     /// </summary>
     public int Add(string name, SKTypeface typeface)
     {
+        ArgumentNullException.ThrowIfNull(typeface);
         if (_nameToId.TryGetValue(name, out int existing))
+        {
+            // The table owns registered handles; a duplicate would otherwise leak.
+            if (!ReferenceEquals(_typefaces[existing], typeface)) typeface.Dispose();
             return existing;
+        }
 
         int id = _typefaces.Count;
         _typefaces.Add(typeface);

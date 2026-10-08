@@ -98,4 +98,10 @@ public struct StyleComponent
     /// overrides the parent's CrossAxisAlignment for this specific child.
     /// </summary>
     public CrossAxisAlignment AlignSelf;
+
+    /// <summary>
+    /// True when <see cref="AlignSelf"/> was set explicitly. Without this flag
+    /// <c>Start</c> doubled as "unset" and could not override a centered parent.
+    /// </summary>
+    public bool HasAlignSelf;
 }

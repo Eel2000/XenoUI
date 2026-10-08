@@ -29,6 +29,10 @@ internal sealed class AndroidTextInputCapability(XenoView surface) : ITextInputC
         private readonly ViewGroup _parent;
         private bool _syncing;
         private bool _scheduled;
+        // Programmatic controller updates queued for the EditText. While one is
+        // pending, the EditText still shows older text: importing it would revert
+        // the application's value (for example clearing a field after "Send").
+        private int _pendingProgrammatic;
         private bool _disposed;
         private bool _configured;
         private TextInputConfiguration _configuration;
@@ -92,7 +96,7 @@ internal sealed class AndroidTextInputCapability(XenoView surface) : ITextInputC
             _editor.Post(() =>
             {
                 _scheduled = false;
-                if (_disposed || _syncing) return;
+                if (_disposed || _syncing || Volatile.Read(ref _pendingProgrammatic) > 0) return;
                 string text = _editor.Text ?? "";
                 int start = Math.Clamp(_editor.SelectionStart, 0, text.Length);
                 int end = Math.Clamp(_editor.SelectionEnd, 0, text.Length);
@@ -113,18 +117,25 @@ internal sealed class AndroidTextInputCapability(XenoView surface) : ITextInputC
         private void OnControllerChanged(object? sender, TextEditingChangedEventArgs change)
         {
             if (_disposed || change.Origin == TextEditOrigin.InputMethod) return;
+            Interlocked.Increment(ref _pendingProgrammatic);
             _editor.Post(() =>
             {
-                if (_disposed) return;
-                _syncing = true;
                 try
                 {
-                    if (_editor.Text != change.Value.Text)
-                        _editor.Text = change.Value.Text;
-                    _editor.SetSelection(change.Value.Selection.Start,
-                        change.Value.Selection.End);
+                    if (_disposed) return;
+                    // Apply the controller's latest value, not this event's
+                    // snapshot: several programmatic updates may be queued.
+                    var value = _controller.Value;
+                    _syncing = true;
+                    try
+                    {
+                        if (_editor.Text != value.Text)
+                            _editor.Text = value.Text;
+                        _editor.SetSelection(value.Selection.Start, value.Selection.End);
+                    }
+                    finally { _syncing = false; }
                 }
-                finally { _syncing = false; }
+                finally { Interlocked.Decrement(ref _pendingProgrammatic); }
             });
         }
 

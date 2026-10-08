@@ -27,6 +27,7 @@ public sealed class AndroidMediaPlaybackCapability : IMediaPlaybackCapability, I
     private readonly global::Android.Views.TextureView? _videoView;
     private NativeVideoPlacement _placement;
     private Session? _videoSession;
+    private readonly global::Android.Graphics.Rect _videoClip = new();
 
     public AndroidMediaPlaybackCapability(Context context, Assembly assets, global::Android.Widget.FrameLayout? videoHost = null)
     {
@@ -35,7 +36,10 @@ public sealed class AndroidMediaPlaybackCapability : IMediaPlaybackCapability, I
         _assets = assets;
         _handler = new Handler(Looper.MainLooper!);
         _pump = new PumpRunnable(this);
-        _cacheDirectory = Path.Combine(_context.CacheDir!.AbsolutePath, "xeno-media-" + Guid.NewGuid().ToString("N"));
+        string cacheRoot = _context.CacheDir!.AbsolutePath;
+        _cacheDirectory = Path.Combine(cacheRoot, "xeno-media-" + Guid.NewGuid().ToString("N"));
+        s_liveCacheDirectories.Add(_cacheDirectory);
+        DeleteOrphanedCacheDirectories(cacheRoot);
         if (videoHost != null)
         {
             _videoView = new global::Android.Views.TextureView(context)
@@ -109,9 +113,20 @@ public sealed class AndroidMediaPlaybackCapability : IMediaPlaybackCapability, I
         int x = (int)Math.Round(placement.X + (placement.Width - width) * .5f);
         int y = (int)Math.Round(placement.Y + (placement.Height - height) * .5f);
         if (_videoView.LayoutParameters is not global::Android.Widget.FrameLayout.LayoutParams p ||
-            p.Width != w || p.Height != h || p.LeftMargin != x || p.TopMargin != y)
-            _videoView.LayoutParameters = new global::Android.Widget.FrameLayout.LayoutParams(w, h)
-                { LeftMargin = x, TopMargin = y };
+            p.Width != w || p.Height != h)
+            _videoView.LayoutParameters = new global::Android.Widget.FrameLayout.LayoutParams(w, h);
+        // Translation, not native layout/allocation, for scrolling geometry.
+        _videoView.TranslationX = x;
+        _videoView.TranslationY = y;
+        if (placement.HasClip)
+        {
+            _videoClip.Set(Math.Clamp((int)Math.Ceiling(placement.ClipX - x), 0, w),
+                Math.Clamp((int)Math.Ceiling(placement.ClipY - y), 0, h),
+                Math.Clamp((int)Math.Floor(placement.ClipX + placement.ClipWidth - x), 0, w),
+                Math.Clamp((int)Math.Floor(placement.ClipY + placement.ClipHeight - y), 0, h));
+            _videoView.ClipBounds = _videoClip;
+        }
+        else _videoView.ClipBounds = null;
         _videoView.Visibility = global::Android.Views.ViewStates.Visible;
     }
 
@@ -198,7 +213,26 @@ public sealed class AndroidMediaPlaybackCapability : IMediaPlaybackCapability, I
             try { System.IO.File.Delete(path); } catch (IOException) { } catch (UnauthorizedAccessException) { }
         }
         _materializedAssets.Clear();
-        try { if (Directory.Exists(_cacheDirectory)) Directory.Delete(_cacheDirectory, recursive: false); }
+        s_liveCacheDirectories.Remove(_cacheDirectory);
+        try { if (Directory.Exists(_cacheDirectory)) Directory.Delete(_cacheDirectory, recursive: true); }
+        catch (IOException) { } catch (UnauthorizedAccessException) { }
+    }
+
+    // Extraction directories of this process (main thread only). Any other
+    // xeno-media-* directory belongs to a process killed before Dispose.
+    private static readonly HashSet<string> s_liveCacheDirectories = new(StringComparer.Ordinal);
+
+    private static void DeleteOrphanedCacheDirectories(string cacheRoot)
+    {
+        try
+        {
+            foreach (var directory in Directory.EnumerateDirectories(cacheRoot, "xeno-media-*"))
+            {
+                if (s_liveCacheDirectories.Contains(directory)) continue;
+                try { Directory.Delete(directory, recursive: true); }
+                catch (IOException) { } catch (UnauthorizedAccessException) { }
+            }
+        }
         catch (IOException) { } catch (UnauthorizedAccessException) { }
     }
 

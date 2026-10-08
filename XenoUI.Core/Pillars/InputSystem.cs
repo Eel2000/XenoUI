@@ -31,6 +31,13 @@ public class InputSystem
     public float LastTapX { get; private set; }
     public float LastTapY { get; private set; }
     private int _pressedEntityId = -1;
+    // Generations of the gesture targets. Entity ids are recycled by rebuilds,
+    // lazy rewindows and navigation: an id alone may name another element at
+    // pointer-up time.
+    private EntityHandle _pressedHandle = EntityHandle.None;
+    private EntityHandle _scrollingHandle = EntityHandle.None;
+    private ScrollState? _scrollingState;
+    private EntityHandle _selectionHandle = EntityHandle.None;
 
     // ── Scroll tracking ────────────────────────────────────────
     private int _scrollingEntityId = -1;
@@ -63,8 +70,85 @@ public class InputSystem
         _selectingText = false;
         _pendingTextCommand = null;
         _scrollCandidates.Clear();
+        _pressedHandle = EntityHandle.None;
+        _selectionHandle = EntityHandle.None;
         _ = listScroll;
     }
+
+    /// <summary>
+    /// The active scene was replaced by a rebuild. Press and text targets are
+    /// dropped (their entities are gone); a drag on a persistent ScrollState
+    /// follows that state to the container composed by the new tree.
+    /// </summary>
+    internal void OnTreeReplaced(XenoUICacheMemory cache, XenoEngine engine)
+    {
+        if (_pressedEntityId >= 0 && !engine.IsAlive(_pressedHandle))
+        {
+            _pressedEntityId = -1;
+            _pressedHandle = EntityHandle.None;
+        }
+        if (_selectionEntityId >= 0 && !engine.IsAlive(_selectionHandle))
+        {
+            _selectionEntityId = -1;
+            _selectionHandle = EntityHandle.None;
+            _selectingText = false;
+        }
+        if (_textScrollingEntityId >= 0 && !IsLiveEditor(_textScrollingEntityId, cache))
+            _textScrollingEntityId = -1;
+        if (_scrollingEntityId >= 0 && !engine.IsAlive(_scrollingHandle))
+        {
+            int rebound = -1;
+            if (_scrollingState != null)
+            {
+                using var enumerator = cache.ScrollTable.GetEnumerator();
+                while (enumerator.MoveNext())
+                {
+                    if (ReferenceEquals(enumerator.Current.Value, _scrollingState) &&
+                        engine.IsEntityInteractive(enumerator.Current.Key))
+                    {
+                        rebound = enumerator.Current.Key;
+                        break;
+                    }
+                }
+            }
+            if (rebound >= 0) SetScrollingTarget(rebound, cache, engine);
+            else
+            {
+                if (_scrollingState != null)
+                {
+                    _scrollingState.IsDragging = false;
+                    _scrollingState.StopMotion();
+                }
+                ClearScrollingTarget();
+            }
+        }
+        _scrollCandidates.Clear();
+    }
+
+    private static bool IsLiveEditor(int id, XenoUICacheMemory cache) =>
+        (uint)id < (uint)cache.EntityCount && cache.EntityStates.Get(id).IsAlive &&
+        cache.TextEditors.ContainsKey(id);
+
+    private void SetScrollingTarget(int id, XenoUICacheMemory cache, XenoEngine engine)
+    {
+        _scrollingEntityId = id;
+        _scrollingHandle = engine.GetEntityHandle(id);
+        _scrollingState = cache.ScrollTable.Get(id);
+    }
+
+    private void ClearScrollingTarget()
+    {
+        _scrollingEntityId = -1;
+        _scrollingHandle = EntityHandle.None;
+        _scrollingState = null;
+    }
+
+    private bool IsPressedTargetValid(XenoEngine engine) =>
+        _pressedEntityId >= 0 && engine.IsAlive(_pressedHandle) &&
+        engine.IsEntityInteractive(_pressedEntityId);
+
+    private bool IsSelectionTargetValid(XenoEngine engine) =>
+        _selectionEntityId >= 0 && engine.IsAlive(_selectionHandle);
 
     /// <summary>
     /// Hit-tests in reverse entity order (top-most-first Z-order).
@@ -96,6 +180,7 @@ public class InputSystem
                 out int handleEntityId, out int fixedOffset))
         {
             _selectionEntityId = handleEntityId;
+            _selectionHandle = engine.GetEntityHandle(handleEntityId);
             _selectionAnchor = fixedOffset;
             _selectingText = true;
             _dragStarted = true;
@@ -109,13 +194,16 @@ public class InputSystem
                 HitTestEntity(logicalX, logicalY, i, cache, engine))
             {
                 _selectionEntityId = i;
+                _selectionHandle = engine.GetEntityHandle(i);
                 break;
             }
         }
 
         // 1. Find the deepest scrollable container under the touch point
         CollectScrollablesAt(logicalX, logicalY, cache, engine, _scrollCandidates);
-        _scrollingEntityId = SelectDeepestScrollable(cache, preferredHorizontal: null);
+        int deepest = SelectDeepestScrollable(cache, preferredHorizontal: null);
+        if (deepest >= 0) SetScrollingTarget(deepest, cache, engine);
+        else ClearScrollingTarget();
         if (_scrollingEntityId >= 0)
         {
             var scrollState = cache.ScrollTable.Get(_scrollingEntityId);
@@ -143,6 +231,7 @@ public class InputSystem
                 if (target >= 0)
                 {
                     _pressedEntityId = target;
+                    _pressedHandle = engine.GetEntityHandle(target);
                     ref var interaction = ref cache.Interactions.Get(target);
                     interaction.State = InteractionState.Pressed;
                     engine.MarkDirty(target, LayoutDirtyFlags.Visual);
@@ -174,11 +263,26 @@ public class InputSystem
 
         if (_selectingText)
         {
+            if (!IsSelectionTargetValid(engine))
+            {
+                _selectingText = false;
+                _selectionEntityId = -1;
+                return;
+            }
             engine.MapPointerForEntity(_selectionEntityId, ref logicalX, ref logicalY);
             engine.UpdateTextSelection(_selectionEntityId,
                 _selectionAnchor, logicalX, logicalY);
             return;
         }
+
+        if (_textScrollingEntityId >= 0 && !IsLiveEditor(_textScrollingEntityId, cache))
+            _textScrollingEntityId = -1;
+        if (_selectionEntityId >= 0 && !IsSelectionTargetValid(engine))
+            _selectionEntityId = -1;
+        if (_scrollingEntityId >= 0 && !engine.IsAlive(_scrollingHandle))
+            ClearScrollingTarget();
+        if (_pressedEntityId >= 0 && !engine.IsAlive(_pressedHandle))
+            _pressedEntityId = -1;
 
         if (_textScrollingEntityId >= 0)
         {
@@ -271,7 +375,7 @@ public class InputSystem
                     previous.StopMotion();
                 }
 
-                _scrollingEntityId = directionalTarget;
+                SetScrollingTarget(directionalTarget, cache, engine);
                 var selected = cache.ScrollTable.Get(directionalTarget)!;
                 selected.IsDragging = true;
                 selected.Velocity = 0;
@@ -410,12 +514,14 @@ public class InputSystem
             return;
         }
 
-        if (_selectingText)
+        if (_selectingText && IsSelectionTargetValid(engine))
         {
             engine.MapPointerForEntity(_selectionEntityId, ref logicalX, ref logicalY);
             engine.UpdateTextSelection(_selectionEntityId,
                 _selectionAnchor, logicalX, logicalY);
         }
+        if (_scrollingEntityId >= 0 && !engine.IsAlive(_scrollingHandle))
+            ClearScrollingTarget();
         // End scrolling
         if (_scrollingEntityId >= 0)
         {
@@ -446,6 +552,11 @@ public class InputSystem
             }
             _scrollingEntityId = -1;
         }
+
+        // A rebuild may have destroyed (and recycled) the pressed slot: its
+        // stale interaction data must neither be touched nor fire a callback.
+        if (_pressedEntityId >= 0 && !IsPressedTargetValid(engine))
+            _pressedEntityId = -1;
 
         // Handle tap (only if no drag occurred)
         if (_pressedEntityId >= 0)
@@ -514,7 +625,8 @@ public class InputSystem
     {
         if (_scrollingEntityId >= 0)
         {
-            var scrollState = cache.ScrollTable.Get(_scrollingEntityId);
+            // The persistent state, not whatever now owns a possibly recycled id.
+            var scrollState = _scrollingState;
             if (scrollState != null)
             {
                 scrollState.IsDragging = false;
@@ -522,7 +634,7 @@ public class InputSystem
             }
         }
 
-        if (_pressedEntityId >= 0)
+        if (_pressedEntityId >= 0 && engine.IsAlive(_pressedHandle))
         {
             ref var interaction = ref cache.Interactions.Get(_pressedEntityId);
             interaction.State = InteractionState.Idle;
@@ -530,7 +642,8 @@ public class InputSystem
         }
 
         _pressedEntityId = -1;
-        _scrollingEntityId = -1;
+        _pressedHandle = EntityHandle.None;
+        ClearScrollingTarget();
         _dragStarted = false;
         _selectionEntityId = -1;
         _textScrollingEntityId = -1;

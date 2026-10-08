@@ -20,5 +20,19 @@ public struct LayoutCache
     public float LastMeasureMaxHeight;
     public bool HasMeasureCache;
     public bool HasArrangeCache;
+    internal int MeasurePass;
+
+    // Second measure entry: a Row measures each child at two constraints.
+    internal float AltMeasureMaxWidth;
+    internal float AltMeasureMaxHeight;
+    internal float AltDesiredWidth;
+    internal float AltDesiredHeight;
+    internal int AltMeasurePass;
+    internal bool HasAltMeasureCache;
+
+    /// <summary>Content box the current display-text layout was shaped for.</summary>
+    public float TextLayoutWidth;
+    public float TextLayoutHeight;
+    public bool HasTextLayout;
 
 }

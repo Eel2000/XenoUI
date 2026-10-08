@@ -60,51 +60,72 @@ public partial class XenoEngine
         _drawerPanel = _drawerScrim = EntityHandle.None;
         _drawerCandidate = _drawerDragging = _drawerSettling = _drawerCommitClose = false;
     }
-    private float DrawerSign => _drawerState!.DrawerDirection == DrawerSlideDirection.FromRight ? -1 : 1;
+    private float DrawerSign => _drawerState?.DrawerDirection == DrawerSlideDirection.FromRight ? -1 : 1;
 
+    // Gesture state is read by the render thread (Refresh); every access is
+    // serialized by the engine lock. Composition (opening the drawer) happens
+    // outside it, exactly once, when the gesture is acquired.
     private bool DrawerPointerDown(float x, float y)
     {
-        _drawerCandidate = false;
-        var state = _drawerState;
-        if (state == null) return false;
-        if (state.HasPendingDrawerNavigation || _drawerSettling ||
-            _chromeTransition.IsActive) return true;
-        if (!state.DrawerGesturesEnabled || IsScaffoldChromeHidden ||
-            (state.EffectiveMode != NavigationMode.Drawer && !state.EnableModalDrawer) ||
-            state.DrawerDirection is not (DrawerSlideDirection.FromLeft or DrawerSlideDirection.FromRight)) return false;
-        _drawerStartedOpen = state.IsDrawerOpen;
-        float edgeX = DrawerSign > 0 ? x : _lastLogicalWidth - x;
-        _drawerCandidate = edgeX >= 0 && edgeX <= (_drawerStartedOpen ? DrawerWidth : state.DrawerEdgeWidth);
-        _drawerDownX = _drawerLastX = x;
-        _drawerDownY = y;
-        _drawerLastAt = Stopwatch.GetTimestamp();
-        _drawerVelocity = 0;
-        return false;
+        lock (_syncRoot)
+        {
+            _drawerCandidate = false;
+            var state = _drawerState;
+            if (_disposed || state == null) return false;
+            if (state.HasPendingDrawerNavigation || _drawerSettling ||
+                _chromeTransition.IsActive) return true;
+            if (!state.DrawerGesturesEnabled || IsScaffoldChromeHidden ||
+                (state.EffectiveMode != NavigationMode.Drawer && !state.EnableModalDrawer) ||
+                state.DrawerDirection is not (DrawerSlideDirection.FromLeft or DrawerSlideDirection.FromRight)) return false;
+            _drawerStartedOpen = state.IsDrawerOpen;
+            float edgeX = DrawerSign > 0 ? x : _lastLogicalWidth - x;
+            _drawerCandidate = edgeX >= 0 && edgeX <= (_drawerStartedOpen ? DrawerWidth : state.DrawerEdgeWidth);
+            _drawerDownX = _drawerLastX = x;
+            _drawerDownY = y;
+            _drawerLastAt = Stopwatch.GetTimestamp();
+            _drawerVelocity = 0;
+            return false;
+        }
     }
 
     private bool DrawerPointerMove(float x, float y)
     {
-        if (_drawerState?.HasPendingDrawerNavigation == true || _drawerSettling) return true;
-        if (!_drawerCandidate && !_drawerDragging) return false;
-        float dx = (x - _drawerDownX) * DrawerSign;
-        if (!_drawerDragging)
+        NavigationScaffoldState? openForGesture = null;
+        lock (_syncRoot)
         {
-            if (Math.Abs(y - _drawerDownY) > 8 && Math.Abs(y - _drawerDownY) > Math.Abs(dx))
-            { _drawerCandidate = false; return false; }
-            if (Math.Abs(dx) < 8) return false;
-            if ((_drawerStartedOpen && dx > 0) || (!_drawerStartedOpen && dx < 0))
-            { _drawerCandidate = false; return false; }
-            lock (_syncRoot) InputSystem.OnPointerCancel(XenoUICacheMemory, this);
-            if (!_drawerStartedOpen) _drawerState!.OpenDrawerForGesture(); // composition only once, at acquisition
-            lock (_syncRoot)
+            var state = _drawerState;
+            if (_disposed) return false;
+            if (state?.HasPendingDrawerNavigation == true || _drawerSettling) return true;
+            if (!_drawerCandidate && !_drawerDragging) return false;
+            if (state == null)
+            {
+                _drawerCandidate = _drawerDragging = false;
+                return false;
+            }
+            if (!_drawerDragging)
+            {
+                float dx0 = (x - _drawerDownX) * DrawerSign;
+                if (Math.Abs(y - _drawerDownY) > 8 && Math.Abs(y - _drawerDownY) > Math.Abs(dx0))
+                { _drawerCandidate = false; return false; }
+                if (Math.Abs(dx0) < 8) return false;
+                if ((_drawerStartedOpen && dx0 > 0) || (!_drawerStartedOpen && dx0 < 0))
+                { _drawerCandidate = false; return false; }
+                InputSystem.OnPointerCancel(XenoUICacheMemory, this);
+                if (!_drawerStartedOpen) openForGesture = state;
+            }
+        }
+        // Composition only once, at acquisition, outside the lock it re-enters.
+        openForGesture?.OpenDrawerForGesture();
+        lock (_syncRoot)
+        {
+            if (_disposed || _drawerState == null) return false;
+            if (!_drawerDragging)
             {
                 CancelChromeTransitionCore();
                 _drawerDragging = true;
                 _drawerCandidate = false;
             }
-        }
-        lock (_syncRoot)
-        {
+            float dx = (x - _drawerDownX) * DrawerSign;
             long now = Stopwatch.GetTimestamp();
             double dt = (now - _drawerLastAt) / (double)Stopwatch.Frequency;
             if (dt > 0) _drawerVelocity = (x - _drawerLastX) * DrawerSign / (float)dt;
@@ -118,11 +139,22 @@ public partial class XenoEngine
 
     private bool DrawerPointerUp(float x, float y, bool cancelled)
     {
-        _drawerCandidate = false;
-        if (!_drawerDragging) return _drawerSettling || _drawerState?.HasPendingDrawerNavigation == true;
-        if (!cancelled && Math.Abs(x - _drawerLastX) > 0.01f) DrawerPointerMove(x, y);
+        bool forwardMove;
         lock (_syncRoot)
         {
+            _drawerCandidate = false;
+            if (!_drawerDragging) return _drawerSettling || _drawerState?.HasPendingDrawerNavigation == true;
+            forwardMove = !cancelled && Math.Abs(x - _drawerLastX) > 0.01f;
+        }
+        if (forwardMove) DrawerPointerMove(x, y);
+        lock (_syncRoot)
+        {
+            var state = _drawerState;
+            if (_disposed || state == null || !_drawerDragging)
+            {
+                _drawerDragging = false;
+                return true;
+            }
             bool freshVelocity = Stopwatch.GetTimestamp() - _drawerLastAt < Stopwatch.Frequency / 10;
             bool open = cancelled ? _drawerStartedOpen :
                 freshVelocity && Math.Abs(_drawerVelocity) > 400 ? _drawerVelocity > 0 : _drawerProgress >= 0.5f;
@@ -131,8 +163,8 @@ public partial class XenoEngine
             _drawerSettleFrom = _drawerProgress;
             _drawerSettleTo = open ? 1 : 0;
             _drawerSettleAt = Stopwatch.GetTimestamp();
-            double duration = _drawerState!.ReducedMotion ? 0 :
-                (open ? _drawerState.DrawerOpenTransition : _drawerState.DrawerCloseTransition).Duration.TotalSeconds;
+            double duration = state.ReducedMotion ? 0 :
+                (open ? state.DrawerOpenTransition : state.DrawerCloseTransition).Duration.TotalSeconds;
             _drawerSettleTicks = Math.Max(1, (long)(Stopwatch.Frequency * duration * Math.Abs(_drawerSettleTo - _drawerProgress)));
             NeedsAnimationFrame = true;
         }
