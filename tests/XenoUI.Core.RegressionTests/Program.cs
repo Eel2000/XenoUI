@@ -27,6 +27,7 @@ if (args.Contains("--benchmark"))
 
 var tests = new (string Name, Action Run)[]
 {
+    ("GPU cache recovery preserves ECS scenes, navigation, editing and scroll without recomposition", FrameworkContractsTests.GraphicsRecoveryRetainsUi),
     ("Native video placement follows layout, coalesces without allocation and refuses unsupported ancestors", FrameworkContractsTests.NativeVideoPlacement),
     ("Native lifecycle runs on the host control thread, not the renderer", FrameworkContractsTests.NativeLifecycleDispatch),
     ("Queued navigation commits reject popped entries and disposed applications", FrameworkContractsTests.StaleLifecycleDispatch),

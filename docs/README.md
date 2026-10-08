@@ -27,6 +27,7 @@ Cet index est le point d’entrée officiel de la documentation du dépôt. Il d
 7. [Benchmark A15](runtime-benchmark-a15.md) : référence mobile Release, CPU/thread OpenGL, allocations et startup ; [baseline PC comparative](runtime-benchmark.md).
 8. [Suivi de stabilisation](runtime-critical-stabilization.md) : correctifs vérifiés et gates encore ouverts.
 9. [Plan lecteurs vidéo et audio](media-playback-implementation.md) : socle portable, audio foreground Android, interop GPU et gates préalables au feed Shorts. [Contrôleur média](media-controller.md) : API, SDK, threading et limites actuelles.
+10. [Reprise graphique Android](android-graphics-lifecycle.md) : perte du contexte EGL, ownership GPU et conservation des scènes après verrouillage.
 
 ## Statut des documents
 

@@ -1,7 +1,6 @@
 using Android.Content;
 using Android.Views;
 using SkiaSharp;
-using SkiaSharp.Views.Android;
 using XenoUI.Core.Compositor;
 using XenoUI.Core.Pillars;
 using XenoUI.Core.NativeTunnel;
@@ -9,7 +8,7 @@ using XenoUI.Core.Text;
 
 namespace XenoUI.Android.Xeno
 {
-    public class XenoView : SKGLSurfaceView
+    public class XenoView : XenoGLSurfaceView
     {
         private readonly XenoEngine _engine;
         private readonly XenoApp _app;
@@ -90,7 +89,7 @@ namespace XenoUI.Android.Xeno
             _videoOutput = _app.Native.Get<INativeVideoOutputCapability>();
             if (_videoOutput != null)
             {
-                // SKGLSurfaceView already chooses RGBA8888. Configure window
+                // XenoGLSurfaceView chooses RGBA8888. Configure window
                 // ordering before attachment so ordinary TextureView video is below UI.
                 SetZOrderOnTop(true);
                 Holder?.SetFormat(global::Android.Graphics.Format.Translucent);
@@ -324,15 +323,22 @@ namespace XenoUI.Android.Xeno
             SystemGestureExclusionRects = _drawerGestureRects;
         }
 
-        protected override void OnPaintSurface(SKPaintGLSurfaceEventArgs e)
+        protected override void OnGraphicsContextCreated()
         {
-            base.OnPaintSurface(e);
+            // Cold GPU-generation boundary, not a page rebuild or a layout invalidation.
+            _engine.TrimRenderCaches();
+            _lastTextGeometry = null;
+            _videoPlacement.Publish(default);
+        }
+
+        protected override void OnPaintSurface(SKSurface surface, SKSizeI size)
+        {
             if (_runtimeReleased) return;
 
-            var canvas = e.Surface.Canvas;
+            var canvas = surface.Canvas;
             canvas.Clear(SKColors.Transparent);
 
-            _engine.Refresh(canvas, e.Info.Width, e.Info.Height);
+            _engine.Refresh(canvas, size.Width, size.Height);
             if (_videoOutput != null && _videoPlacement.Publish(_engine.RenderSystem.NativeVideoPlacement) &&
                 Interlocked.CompareExchange(ref _videoPresentQueued, 1, 0) == 0)
                 Post(_presentVideo);
@@ -357,8 +363,9 @@ namespace XenoUI.Android.Xeno
         public void Shutdown()
         {
             if (_runtimeReleased) return;
-            OnPause(); // Join the GL thread before releasing engine/slabs.
+            OnPause(); // Wait for the GL thread to pause before releasing engine/slabs.
             _runtimeReleased = true;
+            ReleaseGraphicsResources();
             _videoOutput?.Present(default);
             StopObservingWindowLayout();
             _engine.TextInputRequested -= OnTextInputRequested;

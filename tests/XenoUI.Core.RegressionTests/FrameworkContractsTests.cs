@@ -7,6 +7,66 @@ using XenoUI.Core.Text;
 
 internal static class FrameworkContractsTests
 {
+    internal static void GraphicsRecoveryRetainsUi()
+    {
+        using var engine = new XenoEngine();
+        var app = new RecoveryApp { Engine = engine };
+        app.InitialBuild();
+        var root = (RecoveryRoot)app.ActivePage!;
+        using var bitmap = new SKBitmap(300, 480);
+        using var canvas = new SKCanvas(bitmap);
+        engine.Refresh(canvas, 300, 480);
+        root.Scroll.Offset = -20;
+        app.Navigate<RecoveryDetails>(NavTransitions.None);
+        engine.Refresh(canvas, 300, 480);
+        var details = (RecoveryDetails)app.ActivePage!;
+        int rootId = app.RootEntityId, generation = (int)engine.XenoUICacheMemory.EntityStates.Get(rootId).Generation;
+        int entities = engine.XenoUICacheMemory.EntityCount;
+        int rootBuilds = root.Builds, detailBuilds = details.Builds;
+        int activated = details.Activated;
+        for (int i = 0; i < 10; i++)
+        {
+            app.HandleBackground();
+            engine.TrimRenderCaches(); // GPU-generation cold boundary: never replace the tree.
+            app.HandleForeground();
+            canvas.Clear(SKColors.Transparent);
+            engine.Refresh(canvas, 300, 480);
+            Check(ReferenceEquals(app.ActivePage, details) && app.RootEntityId == rootId && app.CanGoBack,
+                "Recovery replaced the active page or navigation stack");
+            Check(engine.XenoUICacheMemory.EntityCount == entities &&
+                (int)engine.XenoUICacheMemory.EntityStates.Get(rootId).Generation == generation,
+                "Recovery destroyed or recreated ECS entities");
+            Check(bitmap.GetPixel(290, 470).Alpha != 0, "Recovered scene did not paint");
+        }
+        Check(root.Builds == rootBuilds && details.Builds == detailBuilds && details.Activated == activated,
+            "Recovery recomposed a page or repeated activation lifecycle");
+        app.GoBack(); engine.Refresh(canvas, 300, 480);
+        Check(ReferenceEquals(app.ActivePage, root) && root.Editor.Value.Text == "Retained text 👋" && root.Scroll.Offset == -20,
+            "Recovery lost editor/scroll state on the retained page");
+        app.Detach();
+    }
+
+    private sealed class RecoveryApp : XenoApp
+    {
+        public override void OnStart()
+        { Page<RecoveryRoot>(); Page<RecoveryDetails>(); Navigate<RecoveryRoot>(NavTransitions.None); }
+    }
+    public class RecoveryRoot : XenoPage
+    {
+        internal int Builds, Activated;
+        internal readonly TextEditController Editor = new("Retained text 👋");
+        internal readonly ScrollState Scroll = new();
+        public override void OnActivated() => Activated++;
+        public override XenoComponent Body()
+        {
+            Builds++;
+            return Compose.Column(Compose.TextField(Editor).Height(50),
+                Compose.Column(Compose.Box(100, 400)).Height(64).Scrollable(Scroll))
+                .Background(0xFF123456);
+        }
+    }
+    public sealed class RecoveryDetails : RecoveryRoot;
+
     internal static void NativeVideoPlacement()
     {
         using var engine = new XenoEngine();
