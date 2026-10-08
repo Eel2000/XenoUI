@@ -14,7 +14,8 @@ namespace SampleApp.Pages;
 /// autoplays on loop, a tap pauses, a double tap likes with a heart burst, and the
 /// right rail carries follow, like, comments, save and share.
 /// A single native player follows the settled page; other pages show a poster.
-/// Playback, progress and counters update reactive state: only page changes rebuild.
+/// Every page owns reactive state (video slot, overlays, progress), so settling on
+/// another page flips a few values instead of rebuilding the screen mid-gesture.
 /// </summary>
 public sealed class FeedPage : XenoPage
 {
@@ -32,10 +33,19 @@ public sealed class FeedPage : XenoPage
     private readonly State<string>[] _followGlyph = new State<string>[FeedCatalog.Clips.Length];
     private readonly State<uint>[] _followColor = NewStates(FeedCatalog.Clips.Length, Theme.Accent);
 
-    private readonly State<float> _progress = new(0);
-    private readonly State<string> _centerGlyph = new("");
-    private readonly State<string> _heart = new("");
-    private readonly State<string> _status = new("");
+    // Per-page playback overlays; only the active page's values are non-empty.
+    private readonly State<bool>[] _videoOn = NewStates(FeedCatalog.Clips.Length, false);
+    // Poster painted over the video slot until the settled clip's first frames.
+    private readonly State<uint>[] _posterTint = new State<uint>[FeedCatalog.Clips.Length];
+    private readonly State<uint>[] _posterIcon = NewStates(FeedCatalog.Clips.Length, PosterIcon);
+    private readonly State<uint>[] _posterTitle = NewStates(FeedCatalog.Clips.Length, PosterTitle);
+    private const uint PosterIcon = 0x66FFFFFF, PosterTitle = 0x99FFFFFF;
+    private readonly State<string>[] _centerGlyph = NewStates(FeedCatalog.Clips.Length, "");
+    private readonly State<string>[] _heart = NewStates(FeedCatalog.Clips.Length, "");
+    private readonly State<string>[] _status = NewStates(FeedCatalog.Clips.Length, "");
+    private readonly State<float>[] _progress = NewStates(FeedCatalog.Clips.Length, 0f);
+    private int _activeClip = -1; // catalog index carrying the native video
+    private bool _firstFrameShown;
     private readonly State<string> _toast = new("");
     private readonly State<uint> _toastBackground = new(0x00000000);
 
@@ -74,6 +84,7 @@ public sealed class FeedPage : XenoPage
             _likeCount[i] = new(Ui.Count(clip.Likes));
             _saveCount[i] = new(Ui.Count(clip.Saves));
             _followGlyph[i] = new("\uf067");
+            _posterTint[i] = new(clip.Tint);
         }
         _forYouState.PageChanged += page => OnPageSettled(0, page);
         _followingState.PageChanged += page => OnPageSettled(1, page);
@@ -83,7 +94,8 @@ public sealed class FeedPage : XenoPage
     {
         if (Native.Get<INativeVideoOutputCapability>() == null)
         {
-            _status.Value = "Video playback is available on Android";
+            if (Current is { } clip)
+                _status[Array.IndexOf(FeedCatalog.Clips, clip)].Value = "Video playback is available on Android";
             return;
         }
         bool mount = _player == null;
@@ -92,6 +104,7 @@ public sealed class FeedPage : XenoPage
         _player.Changed += UpdatePlayback;
         _player.Resume();
         // Another screen (Video lab) may have used the shared player meanwhile.
+        ActivateCurrentPage();
         if (_sourceRevision == 0 || _sourceRevision != _player.Snapshot.SourceRevision)
             LoadCurrent();
         if (mount) Rebuild();
@@ -116,6 +129,7 @@ public sealed class FeedPage : XenoPage
         _forYouIndex = index;
         _forYouState.ScrollToPage(index);
         _userPaused = false;
+        ActivateCurrentPage();
         if (_player != null) LoadCurrent();
         Rebuild();
     }
@@ -138,35 +152,37 @@ public sealed class FeedPage : XenoPage
     private XenoComponent BuildPage(FeedClip clip, int index)
     {
         int catalogIndex = Array.IndexOf(FeedCatalog.Clips, clip);
-        bool active = index == ActiveIndex && _player != null;
         return ZStack(
-            active ? Box(0, 0).Background(Theme.Black).NativeVideo(_player!.Handle) : Poster(clip),
+            // Video slot under the poster: the surface is attached as soon as the
+            // page settles, the poster fades out once new frames are playing.
+            _player != null ? Box(0, 0).Background(Theme.Black)
+                .NativeVideo(_player.Handle, _videoOn[catalogIndex]) : XenoComponent.None,
+            Poster(clip, catalogIndex),
             Shade(top: true),
             Shade(top: false),
             // Tap layer below the controls: single tap pauses, double tap likes.
             Box(0, 0).Clickable(() => OnSurfaceTap(catalogIndex)),
-            active ? Box(0, 0, Text(_centerGlyph, 64).FontFamily(Theme.Fa).TextColor(0xB3FFFFFF))
-                .CenterContent() : XenoComponent.None,
-            active ? Box(0, 0, Text(_heart, 104).FontFamily(Theme.Fa).TextColor(Theme.Accent))
-                .CenterContent() : XenoComponent.None,
+            Box(0, 0, Text(_centerGlyph[catalogIndex], 64).FontFamily(Theme.Fa).TextColor(0xB3FFFFFF))
+                .CenterContent(),
+            Box(0, 0, Text(_heart[catalogIndex], 104).FontFamily(Theme.Fa).TextColor(Theme.Accent))
+                .CenterContent(),
             Column(
                 Spacer(),
                 Row(Details(clip).FlexGrow(1), Rail(clip, catalogIndex))
                     .Gap(12).CrossAxis(CrossAxisAlignment.End)
                     .Padding(Spacing.Only(left: 14, right: 10, bottom: 14)),
-                active ? Text(_status, 11).TextColor(Theme.Amber).Padding(Spacing.Only(left: 14, bottom: 6))
-                    : XenoComponent.None,
-                active ? LinearProgress(_progress, 2, 0x33FFFFFF, Theme.White) : Box(0, 2).Background(0x33FFFFFF))
+                Text(_status[catalogIndex], 11).TextColor(Theme.Amber).Padding(Spacing.Only(left: 14, bottom: 4)),
+                LinearProgress(_progress[catalogIndex], 2, 0x33FFFFFF, Theme.White))
                 .CrossAxis(CrossAxisAlignment.Stretch)
         ).CrossAxis(CrossAxisAlignment.Stretch).Background(Theme.Black);
     }
 
-    /// <summary>Tinted poster with the clip's mark, shown until a page becomes active.</summary>
-    private static XenoComponent Poster(FeedClip clip) =>
+    /// <summary>Tinted poster with the clip's mark, covering the page until it plays.</summary>
+    private XenoComponent Poster(FeedClip clip, int catalogIndex) =>
         Column(
-            Icon(Theme.Glyph("\uf04b"), 46).TextColor(0x66FFFFFF),
-            Text(clip.Title, 15).TextColor(0x99FFFFFF))
-        .Gap(14).CenterContent().Background(clip.Tint);
+            Icon(Theme.Glyph("\uf04b"), 46).TextColor(_posterIcon[catalogIndex]),
+            Text(clip.Title, 15).TextColor(_posterTitle[catalogIndex]))
+        .Gap(14).CenterContent().Background(_posterTint[catalogIndex]);
 
     /// <summary>Stepped translucent band so white text stays readable on bright frames.</summary>
     private static XenoComponent Shade(bool top)
@@ -334,7 +350,7 @@ public sealed class FeedPage : XenoPage
             _lastTapAt = 0;
             _tapSerial++; // cancels the pending single tap
             if (!_liked[catalogIndex]) ToggleLike(catalogIndex, burst: true);
-            else ShowHeart();
+            else ShowHeart(catalogIndex);
             return;
         }
         _lastTapAt = now;
@@ -355,14 +371,15 @@ public sealed class FeedPage : XenoPage
         var clip = FeedCatalog.Clips[index];
         _likeColor[index].Value = _liked[index] ? Theme.Accent : Theme.White;
         _likeCount[index].Value = Ui.Count(clip.Likes + (_liked[index] ? 1 : 0));
-        if (burst) ShowHeart();
+        if (burst) ShowHeart(index);
     }
 
-    private void ShowHeart()
+    private void ShowHeart(int index)
     {
-        _heart.Value = "\uf004";
+        var heart = _heart[index];
+        heart.Value = "\uf004";
         int serial = ++_heartSerial;
-        After(650, () => { if (serial == _heartSerial) _heart.Value = ""; });
+        After(650, () => { if (serial == _heartSerial) heart.Value = ""; });
     }
 
     private void ToggleSave(int index)
@@ -433,6 +450,7 @@ public sealed class FeedPage : XenoPage
         _tab = tab;
         _commentsOpen = false;
         _userPaused = false;
+        ActivateCurrentPage();
         if (Current != null) LoadCurrent();
         else _player?.Pause();
         Rebuild();
@@ -442,11 +460,44 @@ public sealed class FeedPage : XenoPage
     {
         if (tab != _tab || page == ActiveIndex || page >= Items.Length) return;
         ActiveIndex = page;
-        _commentsOpen = false;
         _userPaused = false;
-        _heart.Value = "";
+        // No rebuild: the video slot and overlays of both pages are reactive.
+        ActivateCurrentPage();
         LoadCurrent();
-        Rebuild(); // moves the single native video surface to the settled page
+    }
+
+    /// <summary>Moves the native video slot and playback overlays to the current page.</summary>
+    private void ActivateCurrentPage()
+    {
+        int next = Current is { } clip ? Array.IndexOf(FeedCatalog.Clips, clip) : -1;
+        if (next == _activeClip) return;
+        if (_activeClip >= 0)
+        {
+            _videoOn[_activeClip].Value = false;
+            _posterTint[_activeClip].Value = FeedCatalog.Clips[_activeClip].Tint;
+            _posterIcon[_activeClip].Value = PosterIcon;
+            _posterTitle[_activeClip].Value = PosterTitle;
+            _centerGlyph[_activeClip].Value = "";
+            _heart[_activeClip].Value = "";
+            _status[_activeClip].Value = "";
+            _progress[_activeClip].Value = 0;
+        }
+        _activeClip = next;
+        // The surface is attached now (the decoder needs it to report a size) but
+        // the poster stays over it until the new clip plays: until then the
+        // surface still holds the previous clip's last frame.
+        _firstFrameShown = false;
+        if (next >= 0) _videoOn[next].Value = true;
+    }
+
+    /// <summary>Uncovers the native video once the settled clip is playing.</summary>
+    private void RevealVideo()
+    {
+        if (_firstFrameShown || _activeClip < 0) return;
+        _firstFrameShown = true;
+        _posterTint[_activeClip].Value = 0x00000000;
+        _posterIcon[_activeClip].Value = 0x00000000;
+        _posterTitle[_activeClip].Value = 0x00000000;
     }
 
     // ── Playback ─────────────────────────────────────────────────────
@@ -454,9 +505,9 @@ public sealed class FeedPage : XenoPage
     private void LoadCurrent()
     {
         var clip = Current;
-        if (clip == null || _player == null) return;
-        _progress.Value = 0;
-        _centerGlyph.Value = "";
+        if (clip == null || _player == null || _activeClip < 0) return;
+        _progress[_activeClip].Value = 0;
+        _centerGlyph[_activeClip].Value = "";
         Run(p =>
         {
             p.Configure(p.Configuration with { Loop = true, Volume = 1 });
@@ -475,28 +526,29 @@ public sealed class FeedPage : XenoPage
         if (_player == null) return;
         try { action(_player); UpdatePlayback(); }
         catch (Exception e) when (e is InvalidOperationException or NotSupportedException or ArgumentException or IOException)
-        { _status.Value = "Can't play this video. Check your connection."; }
+        { if (_activeClip >= 0) _status[_activeClip].Value = "Can't play this video. Check your connection."; }
     }
 
     private void UpdatePlayback()
     {
-        if (_player == null) return;
+        if (_player == null || _activeClip < 0) return;
         _player.Synchronize();
         var s = _player.Snapshot;
         if (s.DurationMilliseconds > 60_000)
         {
             _player.Pause();
-            _status.Value = "Clip rejected: longer than one minute";
+            _status[_activeClip].Value = "Clip rejected: longer than one minute";
             return;
         }
-        _status.Value = s.State switch
+        _status[_activeClip].Value = s.State switch
         {
             // Like the reference apps: buffering is silent, only failures speak.
             MediaPlaybackState.Failed => "Can't play this video · swipe to the next one",
             _ => ""
         };
-        _centerGlyph.Value = _userPaused && !_player.DesiredPlay ? "\uf04b" : "";
-        _progress.Value = s.DurationMilliseconds > 0
+        if (s.State == MediaPlaybackState.Playing && s.VideoWidth > 0) RevealVideo();
+        _centerGlyph[_activeClip].Value = _userPaused && !_player.DesiredPlay ? "\uf04b" : "";
+        _progress[_activeClip].Value = s.DurationMilliseconds > 0
             ? Math.Clamp(s.PositionMilliseconds / (float)s.DurationMilliseconds, 0, 1) : 0;
     }
 
@@ -508,10 +560,10 @@ public sealed class FeedPage : XenoPage
         _ = Task.Delay(milliseconds).ContinueWith(_ => post(action), TaskScheduler.Default);
     }
 
-    private static State<uint>[] NewStates(int count, uint value)
+    private static State<T>[] NewStates<T>(int count, T value)
     {
-        var states = new State<uint>[count];
-        for (int i = 0; i < count; i++) states[i] = new State<uint>(value);
+        var states = new State<T>[count];
+        for (int i = 0; i < count; i++) states[i] = new State<T>(value);
         return states;
     }
 }

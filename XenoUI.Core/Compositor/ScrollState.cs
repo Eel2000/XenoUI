@@ -199,17 +199,27 @@ public class ScrollState
     }
 
     /// <summary>
-    /// Chooses the page to settle on after a drag: a fling moves exactly one
-    /// page in its direction, a slow drag settles on the nearest page.
+    /// Chooses the page to settle on after a drag, like the short-video apps: a
+    /// fling moves one page in its direction (unless it reverses the drag), and a
+    /// slow drag moves on once it has travelled a fifth of the page.
     /// </summary>
     internal void SettleToPage(float velocity)
     {
         float extent = PageExtent;
         if (!PageSnapping || extent <= 0) return;
-        const float flingThreshold = 350f;
-        int target = MathF.Abs(velocity) > flingThreshold
-            ? _dragStartPage + (velocity < 0 ? 1 : -1)
-            : (int)MathF.Round(-Offset / extent);
+        const float flingThreshold = 300f;
+        const float distanceThreshold = 0.2f;
+        // Positive: towards the next page.
+        float travelled = -Offset / extent - _dragStartPage;
+        int target = _dragStartPage;
+        if (MathF.Abs(velocity) > flingThreshold)
+        {
+            int direction = velocity < 0 ? 1 : -1;
+            if (MathF.Abs(travelled) < 0.05f || MathF.Sign(travelled) == direction)
+                target += direction;
+        }
+        else if (travelled > distanceThreshold) target++;
+        else if (travelled < -distanceThreshold) target--;
         target = Math.Clamp(target, _dragStartPage - 1, _dragStartPage + 1);
         target = Math.Clamp(target, 0, Math.Max(0, PageCount - 1));
         _snapPage = target;

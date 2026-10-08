@@ -2568,18 +2568,55 @@ var tests = new (string Name, Action Run)[]
         Settle();
         Equal(1, state.CurrentPage);
         Equal(-200f, state.CurrentOffset);
-        // Slow, short drag: snaps back to the same page.
+        // Slow, short drag (15% of a page): snaps back to the same page.
         engine.HandlePointerDown(50, 150);
         for (int step = 1; step <= 3; step++)
+        {
+            engine.HandlePointerMove(50, 150 - step * 10);
+            Thread.Sleep(40);
+        }
+        Thread.Sleep(160);
+        engine.HandlePointerUp(50, 120);
+        Settle();
+        Equal(1, state.CurrentPage);
+        Equal(-200f, state.CurrentOffset);
+        // Slow drag past a fifth of the page moves on, then comes back the same way.
+        engine.HandlePointerDown(50, 150);
+        for (int step = 1; step <= 4; step++)
         {
             engine.HandlePointerMove(50, 150 - step * 15);
             Thread.Sleep(40);
         }
         Thread.Sleep(160);
-        engine.HandlePointerUp(50, 105);
+        engine.HandlePointerUp(50, 90);
+        Settle();
+        Equal(2, state.CurrentPage);
+        engine.HandlePointerDown(50, 60);
+        for (int step = 1; step <= 4; step++)
+        {
+            engine.HandlePointerMove(50, 60 + step * 15);
+            Thread.Sleep(40);
+        }
+        Thread.Sleep(160);
+        engine.HandlePointerUp(50, 120);
         Settle();
         Equal(1, state.CurrentPage);
-        Equal(-200f, state.CurrentOffset);
+        // A quick flick whose events reach a busy UI thread late still flings:
+        // velocity follows the platform event times, not the processing time.
+        engine.HandlePointerDown(50, 120, 10_000);
+        engine.HandlePointerMove(50, 112, 10_008);
+        engine.HandlePointerMove(50, 104, 10_016);
+        engine.HandlePointerMove(50, 96, 10_024);
+        Thread.Sleep(300);
+        engine.HandlePointerUp(50, 96, 10_032);
+        Settle();
+        Equal(2, state.CurrentPage);
+        engine.HandlePointerDown(50, 20);
+        engine.HandlePointerMove(50, 60);
+        engine.HandlePointerMove(50, 160);
+        engine.HandlePointerUp(50, 190);
+        Settle();
+        Equal(1, state.CurrentPage);
         // Swipe down: previous page.
         engine.HandlePointerDown(50, 20);
         engine.HandlePointerMove(50, 60);
@@ -2602,7 +2639,7 @@ var tests = new (string Name, Action Run)[]
         for (int i = 0; i < 3; i++) engine.Refresh(canvas, 100, 200);
         Equal(7, state.CurrentPage);
         Equal(-1400f, state.CurrentOffset);
-        Equal("1,0,7", string.Join(",", pages));
+        Equal("1,2,1,2,1,0,7", string.Join(",", pages));
     })
 };
 

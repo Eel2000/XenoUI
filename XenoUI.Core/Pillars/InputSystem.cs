@@ -28,6 +28,16 @@ public class InputSystem
         _pendingTap = default;
         return result;
     }
+    /// <summary>
+    /// Time of the event being processed (Stopwatch ticks), or 0 to use the
+    /// processing time. Fling velocity must come from when the finger moved,
+    /// not from when a busy UI thread got around to the event.
+    /// </summary>
+    internal long EventTimestamp { get; set; }
+
+    private long GestureTimestamp() =>
+        EventTimestamp != 0 ? EventTimestamp : System.Diagnostics.Stopwatch.GetTimestamp();
+
     public float LastTapX { get; private set; }
     public float LastTapY { get; private set; }
     private int _pressedEntityId = -1;
@@ -433,7 +443,7 @@ public class InputSystem
                 }
 
                 // Record raw delta for velocity estimation
-                scrollState.RecordDelta(delta);
+                scrollState.RecordDelta(delta, GestureTimestamp());
 
                 float minOffset = scrollState.MinOffset;
                 float overscrollLimit = Math.Max(24f, scrollState.ViewportHeight * 0.15f);
@@ -536,7 +546,7 @@ public class InputSystem
                 if (_dragStarted)
                 {
                     // Compute fling velocity from tracker (smooth, averaged)
-                    float flingVelocity = scrollState.ComputeFlingVelocity();
+                    float flingVelocity = scrollState.ComputeFlingVelocity(GestureTimestamp());
 
                     scrollState.Velocity = scrollState.IsScrollable
                         ? flingVelocity

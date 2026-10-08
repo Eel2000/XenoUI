@@ -151,15 +151,20 @@ namespace XenoUI.Android.Xeno
             switch (e.ActionMasked)
             {
                 case MotionEventActions.Down:
-                    _engine.HandlePointerDown(logicalX, logicalY);
+                    _engine.HandlePointerDown(logicalX, logicalY, e.EventTime);
                     RequestFrame();
                     break;
                 case MotionEventActions.Move:
-                    _engine.HandlePointerMove(logicalX, logicalY);
+                    // Android batches samples between frames; replay them with
+                    // their own times so fling velocity sees the whole motion.
+                    for (int h = 0; h < e.HistorySize; h++)
+                        _engine.HandlePointerMove(e.GetHistoricalX(pointerIndex, h) / density,
+                            e.GetHistoricalY(pointerIndex, h) / density, e.GetHistoricalEventTime(h));
+                    _engine.HandlePointerMove(logicalX, logicalY, e.EventTime);
                     RequestFrame();
                     break;
                 case MotionEventActions.Up:
-                    _engine.HandlePointerUp(logicalX, logicalY);
+                    _engine.HandlePointerUp(logicalX, logicalY, e.EventTime);
                     _activePointerId = -1;
                     RequestFrame();
                     break;

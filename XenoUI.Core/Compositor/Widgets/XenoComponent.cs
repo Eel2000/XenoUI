@@ -57,6 +57,28 @@ public readonly partial struct XenoComponent
         return this;
     }
 
+    /// <summary>
+    /// Reserves the native video output while <paramref name="visible"/> is true.
+    /// Moving the video between items (a pager's settled page) flips states
+    /// instead of rebuilding the tree.
+    /// </summary>
+    public XenoComponent NativeVideo(XenoUI.Core.NativeTunnel.MediaHandle handle,
+        XenoUI.Core.Hooks.State<bool> visible)
+    {
+        if (IsNone) return this;
+        if (!handle.IsValid) throw new ArgumentException("Invalid media handle.", nameof(handle));
+        ArgumentNullException.ThrowIfNull(visible);
+        var engine = Compose.Engine;
+        int id = Id;
+        engine.GetVisual(id).NativeVideo = visible.Value ? handle : default;
+        engine.Subscribe(id, cb => visible.OnChanged += cb, cb => visible.OnChanged -= cb, () =>
+        {
+            engine.XenoUICacheMemory.Visuals.Get(id).NativeVideo = visible.Value ? handle : default;
+            engine.MarkDirty(id, LayoutDirtyFlags.Visual);
+        });
+        return this;
+    }
+
     // ─── Layout Modifiers (mutate StyleComponent slab in-place) ──────────
 
     /// <summary>Sets uniform padding on all four sides.</summary>

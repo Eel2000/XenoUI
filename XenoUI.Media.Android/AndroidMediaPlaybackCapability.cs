@@ -28,6 +28,7 @@ public sealed class AndroidMediaPlaybackCapability : IMediaPlaybackCapability, I
     private NativeVideoPlacement _placement;
     private Session? _videoSession;
     private readonly global::Android.Graphics.Rect _videoClip = new();
+    private int _lastVideoWidth, _lastVideoHeight;
 
     public AndroidMediaPlaybackCapability(Context context, Assembly assets, global::Android.Widget.FrameLayout? videoHost = null)
     {
@@ -103,11 +104,15 @@ public sealed class AndroidMediaPlaybackCapability : IMediaPlaybackCapability, I
             session.AttachVideo(_videoView);
         }
         // Fit, never stretch. Only changed geometry/metadata makes native layout calls.
-        float width = placement.Width, height = placement.Height;
+        // While a new source has no size yet, keep the last known aspect: filling
+        // the whole placement would show the previous frame stretched or shifted.
         if (snapshot.VideoWidth > 0 && snapshot.VideoHeight > 0)
+        { _lastVideoWidth = snapshot.VideoWidth; _lastVideoHeight = snapshot.VideoHeight; }
+        float width = placement.Width, height = placement.Height;
+        if (_lastVideoWidth > 0 && _lastVideoHeight > 0)
         {
-            float scale = Math.Min(width / snapshot.VideoWidth, height / snapshot.VideoHeight);
-            width = snapshot.VideoWidth * scale; height = snapshot.VideoHeight * scale;
+            float scale = Math.Min(width / _lastVideoWidth, height / _lastVideoHeight);
+            width = _lastVideoWidth * scale; height = _lastVideoHeight * scale;
         }
         int w = Math.Max(1, (int)Math.Round(width)), h = Math.Max(1, (int)Math.Round(height));
         int x = (int)Math.Round(placement.X + (placement.Width - width) * .5f);

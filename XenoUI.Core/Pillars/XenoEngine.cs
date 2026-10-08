@@ -1883,6 +1883,37 @@ public partial class XenoEngine : IDisposable
         FlushEvents();
     }
 
+    /// <summary>
+    /// Pointer events stamped with the platform event time, in milliseconds of
+    /// a monotonic clock (Android <c>MotionEvent.EventTime</c>). Fling velocity
+    /// then follows the finger even when event delivery is delayed or batched.
+    /// </summary>
+    public void HandlePointerDown(float logicalX, float logicalY, long eventTimeMilliseconds)
+    {
+        InputSystem.EventTimestamp = ToTicks(eventTimeMilliseconds);
+        try { HandlePointerDown(logicalX, logicalY); }
+        finally { InputSystem.EventTimestamp = 0; }
+    }
+
+    /// <inheritdoc cref="HandlePointerDown(float, float, long)"/>
+    public void HandlePointerMove(float logicalX, float logicalY, long eventTimeMilliseconds)
+    {
+        InputSystem.EventTimestamp = ToTicks(eventTimeMilliseconds);
+        try { HandlePointerMove(logicalX, logicalY); }
+        finally { InputSystem.EventTimestamp = 0; }
+    }
+
+    /// <inheritdoc cref="HandlePointerDown(float, float, long)"/>
+    public void HandlePointerUp(float logicalX, float logicalY, long eventTimeMilliseconds)
+    {
+        InputSystem.EventTimestamp = ToTicks(eventTimeMilliseconds);
+        try { HandlePointerUp(logicalX, logicalY); }
+        finally { InputSystem.EventTimestamp = 0; }
+    }
+
+    private static long ToTicks(long milliseconds) =>
+        Math.Max(1, milliseconds) * Stopwatch.Frequency / 1000;
+
     internal void MapPointerForEntity(int entityId, ref float x, ref float y)
     {
         if ((uint)entityId >= (uint)XenoUICacheMemory.EntityCount) return;
