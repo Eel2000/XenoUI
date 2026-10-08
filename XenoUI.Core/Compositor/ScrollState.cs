@@ -146,10 +146,13 @@ public class ScrollState
     /// <summary>Settled page waiting to be published by the engine; -1 when none.</summary>
     internal int PendingSettledPage = -1;
 
-    /// <summary>Index of the page the pager last settled on.</summary>
+    /// <summary>Page the pager rests on, or is settling on after a gesture.</summary>
     public int CurrentPage { get; private set; }
 
-    /// <summary>Raised on the UI thread when a pager settles on another page.</summary>
+    /// <summary>
+    /// Raised on the UI thread when a gesture (or <see cref="ScrollToPage"/>) moves
+    /// the pager to another page; raised at release, not after the settle animation.
+    /// </summary>
     public event Action<int>? PageChanged;
 
     internal void RaisePageChanged(int page) => PageChanged?.Invoke(page);
@@ -225,6 +228,13 @@ public class ScrollState
         _snapPage = target;
         SnapTarget = -target * extent;
         HasSnapTarget = true;
+        // Publish the destination as soon as it is decided, like the reference
+        // apps: the next clip starts while the page is still sliding in.
+        if (target != CurrentPage)
+        {
+            CurrentPage = target;
+            PendingSettledPage = target;
+        }
         Velocity = Math.Clamp(velocity, -extent * 8, extent * 8);
     }
 
@@ -294,7 +304,7 @@ public class ScrollState
     /// </summary>
     private bool AdvanceSnap(float dt, ref bool changed)
     {
-        const float omega = 16f;
+        const float omega = 24f; // ~0.35 s to settle, like a native pager
         float x = Offset - SnapTarget;
         float v = Velocity;
         float decay = MathF.Exp(-omega * dt);
@@ -308,11 +318,6 @@ public class ScrollState
             Offset = SnapTarget;
             Velocity = 0;
             HasSnapTarget = false;
-            if (_snapPage != CurrentPage)
-            {
-                CurrentPage = _snapPage;
-                PendingSettledPage = _snapPage;
-            }
             return false;
         }
         Offset = SnapTarget + nextX;

@@ -13,9 +13,10 @@ namespace SampleApp.Pages;
 /// screen, a swipe settles on exactly the next or previous clip, the settled clip
 /// autoplays on loop, a tap pauses, a double tap likes with a heart burst, and the
 /// right rail carries follow, like, comments, save and share.
-/// A single native player follows the settled page; other pages show a poster.
-/// Every page owns reactive state (video slot, overlays, progress), so settling on
-/// another page flips a few values instead of rebuilding the screen mid-gesture.
+/// Three warm players rotate like the reference apps: the settled clip plays while
+/// the next and previous ones are already buffered, so a swipe starts the next
+/// clip at once. Every page owns reactive state (video handle, poster, overlays),
+/// so settling flips a few values instead of rebuilding the screen mid-gesture.
 /// </summary>
 public sealed class FeedPage : XenoPage
 {
@@ -34,7 +35,8 @@ public sealed class FeedPage : XenoPage
     private readonly State<uint>[] _followColor = NewStates(FeedCatalog.Clips.Length, Theme.Accent);
 
     // Per-page playback overlays; only the active page's values are non-empty.
-    private readonly State<bool>[] _videoOn = NewStates(FeedCatalog.Clips.Length, false);
+    // The video handle names the warm player bound to the page (default: none).
+    private readonly State<MediaHandle>[] _videoHandle = NewStates(FeedCatalog.Clips.Length, default(MediaHandle));
     // Poster painted over the video slot until the settled clip's first frames.
     private readonly State<uint>[] _posterTint = new State<uint>[FeedCatalog.Clips.Length];
     private readonly State<uint>[] _posterIcon = NewStates(FeedCatalog.Clips.Length, PosterIcon);
@@ -53,7 +55,14 @@ public sealed class FeedPage : XenoPage
     private readonly List<FeedComment> _postedComments = new();
     private readonly HashSet<int> _likedComments = new();
 
-    private MediaController? _player;
+    // Warm player pool: the active slot plays; the others hold neighbours.
+    private const int PoolSize = 3;
+    private readonly MediaController?[] _pool = new MediaController?[PoolSize];
+    private readonly Action?[] _poolHandlers = new Action?[PoolSize];
+    private readonly int[] _poolClip = [-1, -1, -1];
+    private readonly ulong[] _poolRevision = new ulong[PoolSize];
+    private int _activeSlot = -1;
+    private MediaController? _player => _activeSlot >= 0 ? _pool[_activeSlot] : null;
     private Action<Action>? _post;
     private FeedClip[] _following = [];
     private int _tab; // 0 = For You, 1 = Following
@@ -62,8 +71,6 @@ public sealed class FeedPage : XenoPage
     private bool _userPaused;
     private long _lastTapAt;
     private int _tapSerial, _heartSerial, _toastSerial;
-    private ulong _sourceRevision;
-    private string? _loadedUrl;
 
     private FeedClip[] Items => _tab == 0 ? FeedCatalog.Clips : _following;
     private LazyListState ActiveState => _tab == 0 ? _forYouState : _followingState;
@@ -98,27 +105,45 @@ public sealed class FeedPage : XenoPage
                 _status[Array.IndexOf(FeedCatalog.Clips, clip)].Value = "Video playback is available on Android";
             return;
         }
-        bool mount = _player == null;
-        _player ??= ((App)Application).GetDemoVideo();
-        _player.Changed -= UpdatePlayback;
-        _player.Changed += UpdatePlayback;
-        _player.Resume();
-        // Another screen (Video lab) may have used the shared player meanwhile.
+        bool mount = _pool[0] == null;
+        if (mount) CreatePool();
+        foreach (var player in _pool) player?.Resume();
         ActivateCurrentPage();
-        if (_sourceRevision == 0 || _sourceRevision != _player.Snapshot.SourceRevision)
-            LoadCurrent();
+        LoadCurrent();
         if (mount) Rebuild();
-        UpdatePlayback();
     }
 
     public override void OnDeactivated()
     {
-        if (_player != null) { _player.Changed -= UpdatePlayback; _player.Suspend(); }
+        foreach (var player in _pool) player?.Suspend();
     }
 
-    public override void OnDestroy() { if (_player != null) _player.Changed -= UpdatePlayback; }
-    internal void Suspend() => _player?.Suspend();
-    internal void Resume() => _player?.Resume();
+    public override void OnDestroy()
+    {
+        for (int i = 0; i < PoolSize; i++)
+        {
+            if (_pool[i] is not { } player) continue;
+            player.Changed -= _poolHandlers[i];
+            player.Dispose();
+            _pool[i] = null;
+        }
+    }
+
+    internal void Suspend() { foreach (var player in _pool) player?.Suspend(); }
+    internal void Resume() { foreach (var player in _pool) player?.Resume(); }
+
+    private void CreatePool()
+    {
+        for (int i = 0; i < PoolSize; i++)
+        {
+            var player = new MediaController(Native, MediaKind.Video);
+            player.Configure(new(1, 1, true));
+            int slot = i;
+            _poolHandlers[i] = () => OnPlayerChanged(slot);
+            player.Changed += _poolHandlers[i];
+            _pool[i] = player;
+        }
+    }
 
     /// <summary>Opens the feed on a given For You clip (from Home).</summary>
     internal void ShowClip(int index)
@@ -130,7 +155,7 @@ public sealed class FeedPage : XenoPage
         _forYouState.ScrollToPage(index);
         _userPaused = false;
         ActivateCurrentPage();
-        if (_player != null) LoadCurrent();
+        LoadCurrent();
         Rebuild();
     }
 
@@ -155,8 +180,8 @@ public sealed class FeedPage : XenoPage
         return ZStack(
             // Video slot under the poster: the surface is attached as soon as the
             // page settles, the poster fades out once new frames are playing.
-            _player != null ? Box(0, 0).Background(Theme.Black)
-                .NativeVideo(_player.Handle, _videoOn[catalogIndex]) : XenoComponent.None,
+            _pool[0] != null ? Box(0, 0).Background(Theme.Black)
+                .NativeVideo(_videoHandle[catalogIndex]) : XenoComponent.None,
             Poster(clip, catalogIndex),
             Shade(top: true),
             Shade(top: false),
@@ -451,8 +476,7 @@ public sealed class FeedPage : XenoPage
         _commentsOpen = false;
         _userPaused = false;
         ActivateCurrentPage();
-        if (Current != null) LoadCurrent();
-        else _player?.Pause();
+        LoadCurrent();
         Rebuild();
     }
 
@@ -466,14 +490,17 @@ public sealed class FeedPage : XenoPage
         LoadCurrent();
     }
 
-    /// <summary>Moves the native video slot and playback overlays to the current page.</summary>
+    /// <summary>
+    /// Moves the playback overlays to the current page and binds it to a warm
+    /// player: the one that preloaded this clip when there is one.
+    /// </summary>
     private void ActivateCurrentPage()
     {
         int next = Current is { } clip ? Array.IndexOf(FeedCatalog.Clips, clip) : -1;
-        if (next == _activeClip) return;
+        if (next == _activeClip && (next < 0 || _activeSlot >= 0)) return;
         if (_activeClip >= 0)
         {
-            _videoOn[_activeClip].Value = false;
+            _videoHandle[_activeClip].Value = default;
             _posterTint[_activeClip].Value = FeedCatalog.Clips[_activeClip].Tint;
             _posterIcon[_activeClip].Value = PosterIcon;
             _posterTitle[_activeClip].Value = PosterTitle;
@@ -482,12 +509,15 @@ public sealed class FeedPage : XenoPage
             _status[_activeClip].Value = "";
             _progress[_activeClip].Value = 0;
         }
+        // The previous clip stays loaded in its player (swiping back is instant).
+        if (_player is { DesiredPlay: true } previous) Try(previous, p => p.Pause());
         _activeClip = next;
-        // The surface is attached now (the decoder needs it to report a size) but
-        // the poster stays over it until the new clip plays: until then the
-        // surface still holds the previous clip's last frame.
         _firstFrameShown = false;
-        if (next >= 0) _videoOn[next].Value = true;
+        _activeSlot = next < 0 || _pool[0] == null ? -1 : AcquireSlot(next, keepFree: -1);
+        // Surface attached now (the decoder needs it to report a size); the poster
+        // stays over it until this clip plays, since the shared view still shows
+        // the previous clip's last frame.
+        if (_activeSlot >= 0) _videoHandle[next].Value = _pool[_activeSlot]!.Handle;
     }
 
     /// <summary>Uncovers the native video once the settled clip is playing.</summary>
@@ -498,35 +528,100 @@ public sealed class FeedPage : XenoPage
         _posterTint[_activeClip].Value = 0x00000000;
         _posterIcon[_activeClip].Value = 0x00000000;
         _posterTitle[_activeClip].Value = 0x00000000;
+        // The current clip got the bandwidth first; now warm up its neighbours.
+        PreloadNeighbours();
     }
 
     // ── Playback ─────────────────────────────────────────────────────
 
+    private bool IsLoaded(int slot, int clip) => _pool[slot] is { } player && _poolClip[slot] == clip &&
+        _poolRevision[slot] == player.Snapshot.SourceRevision &&
+        player.Snapshot.State != MediaPlaybackState.Failed;
+
+    /// <summary>
+    /// Returns the player holding <paramref name="clip"/>, or recycles the one
+    /// whose clip is furthest from the current page.
+    /// </summary>
+    private int AcquireSlot(int clip, int keepFree)
+    {
+        for (int i = 0; i < PoolSize; i++)
+            if (IsLoaded(i, clip)) return i;
+        int best = -1, bestDistance = -1;
+        for (int i = 0; i < PoolSize; i++)
+        {
+            if (i == keepFree || (i == _activeSlot && clip != _activeClip)) continue;
+            int distance = _poolClip[i] < 0 ? int.MaxValue : PageDistance(_poolClip[i]);
+            if (distance > bestDistance) { best = i; bestDistance = distance; }
+        }
+        return best;
+    }
+
+    private int PageDistance(int clip)
+    {
+        int page = Array.IndexOf(Items, FeedCatalog.Clips[clip]);
+        return page < 0 ? int.MaxValue - 1 : Math.Abs(page - ActiveIndex);
+    }
+
+    private void Load(int slot, int clip)
+    {
+        if (IsLoaded(slot, clip)) return;
+        Try(_pool[slot]!, p =>
+        {
+            p.Prepare(MediaSource.Https(FeedCatalog.Clips[clip].Url));
+            _poolClip[slot] = clip;
+            _poolRevision[slot] = p.Snapshot.SourceRevision;
+        });
+    }
+
     private void LoadCurrent()
     {
-        var clip = Current;
-        if (clip == null || _player == null || _activeClip < 0) return;
+        if (_activeSlot < 0 || _activeClip < 0) return;
         _progress[_activeClip].Value = 0;
         _centerGlyph[_activeClip].Value = "";
-        Run(p =>
+        Load(_activeSlot, _activeClip);
+        // A clip seen before resumes where it was paused: its buffer is ahead of
+        // that position, while seeking back to 0 would download it again.
+        Try(_pool[_activeSlot]!, p => { if (!_userPaused) p.Play(); });
+        UpdatePlayback();
+    }
+
+    /// <summary>Buffers the next page first, then the previous one, in idle players.</summary>
+    private void PreloadNeighbours()
+    {
+        if (_activeSlot < 0) return;
+        int reserved = -1;
+        foreach (int page in (ReadOnlySpan<int>)[ActiveIndex + 1, ActiveIndex - 1])
         {
-            p.Configure(p.Configuration with { Loop = true, Volume = 1 });
-            if (_loadedUrl != clip.Url || _sourceRevision != p.Snapshot.SourceRevision)
-            {
-                p.Prepare(MediaSource.Https(clip.Url));
-                _loadedUrl = clip.Url;
-                _sourceRevision = p.Snapshot.SourceRevision;
-            }
-            if (!_userPaused) p.Play();
-        });
+            if ((uint)page >= (uint)Items.Length) continue;
+            int clip = Array.IndexOf(FeedCatalog.Clips, Items[page]);
+            int slot = AcquireSlot(clip, keepFree: reserved);
+            if (slot < 0 || slot == _activeSlot) continue;
+            Load(slot, clip);
+            reserved = slot;
+        }
     }
 
     private void Run(Action<MediaController> action)
     {
-        if (_player == null) return;
-        try { action(_player); UpdatePlayback(); }
+        if (_player is { } player) Try(player, action);
+        UpdatePlayback();
+    }
+
+    private void Try(MediaController player, Action<MediaController> action)
+    {
+        try { action(player); }
         catch (Exception e) when (e is InvalidOperationException or NotSupportedException or ArgumentException or IOException)
-        { if (_activeClip >= 0) _status[_activeClip].Value = "Can't play this video. Check your connection."; }
+        {
+            if (ReferenceEquals(player, _player) && _activeClip >= 0)
+                _status[_activeClip].Value = "Can't play this video. Check your connection.";
+        }
+    }
+
+    private void OnPlayerChanged(int slot)
+    {
+        // Preloading players stay silent; only the settled page reacts.
+        if (slot == _activeSlot) UpdatePlayback();
+        else _pool[slot]?.Synchronize();
     }
 
     private void UpdatePlayback()
@@ -534,6 +629,7 @@ public sealed class FeedPage : XenoPage
         if (_player == null || _activeClip < 0) return;
         _player.Synchronize();
         var s = _player.Snapshot;
+        if (s.SourceRevision != _poolRevision[_activeSlot]) return; // stale notification
         if (s.DurationMilliseconds > 60_000)
         {
             _player.Pause();

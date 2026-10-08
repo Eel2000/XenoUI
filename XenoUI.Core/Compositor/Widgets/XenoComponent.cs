@@ -79,6 +79,26 @@ public readonly partial struct XenoComponent
         return this;
     }
 
+    /// <summary>
+    /// Reserves the native video output of whichever player <paramref name="handle"/>
+    /// names; an invalid handle hides it. A feed can hand a page another warm
+    /// player without rebuilding the tree.
+    /// </summary>
+    public XenoComponent NativeVideo(XenoUI.Core.Hooks.State<XenoUI.Core.NativeTunnel.MediaHandle> handle)
+    {
+        if (IsNone) return this;
+        ArgumentNullException.ThrowIfNull(handle);
+        var engine = Compose.Engine;
+        int id = Id;
+        engine.GetVisual(id).NativeVideo = handle.Value;
+        engine.Subscribe(id, cb => handle.OnChanged += cb, cb => handle.OnChanged -= cb, () =>
+        {
+            engine.XenoUICacheMemory.Visuals.Get(id).NativeVideo = handle.Value;
+            engine.MarkDirty(id, LayoutDirtyFlags.Visual);
+        });
+        return this;
+    }
+
     // ─── Layout Modifiers (mutate StyleComponent slab in-place) ──────────
 
     /// <summary>Sets uniform padding on all four sides.</summary>

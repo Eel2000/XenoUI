@@ -18,8 +18,11 @@ public sealed class AndroidMediaPlaybackCapability : IMediaPlaybackCapability, I
     private readonly Assembly _assets;
     private readonly Handler _handler;
     private readonly PumpRunnable _pump;
-    private readonly Session?[] _sessions = new Session[2];
-    private readonly uint[] _generations = new uint[2];
+    // Budget: a feed keeps previous/current/next players warm (3 video), plus
+    // the labs. Only the session named by the video placement owns the view.
+    private const int MaxSessions = 6, MaxVideoSessions = 4;
+    private readonly Session?[] _sessions = new Session[MaxSessions];
+    private readonly uint[] _generations = new uint[MaxSessions];
     private readonly Dictionary<string, string> _materializedAssets = new(StringComparer.Ordinal);
     private readonly string _cacheDirectory;
     private long _assetBytes;
@@ -55,8 +58,13 @@ public sealed class AndroidMediaPlaybackCapability : IMediaPlaybackCapability, I
         if (kind is not MediaKind.Audio and not MediaKind.Video) throw new ArgumentOutOfRangeException(nameof(kind));
         if (kind == MediaKind.Video && _videoView == null) throw new NotSupportedException("A native video host is required.");
         if (kind == MediaKind.Video)
+        {
+            int video = 0;
             for (int i = 0; i < _sessions.Length; i++)
-                if (_sessions[i]?.Kind == MediaKind.Video) throw new InvalidOperationException("Reference output permits one video controller per host.");
+                if (_sessions[i]?.Kind == MediaKind.Video) video++;
+            if (video >= MaxVideoSessions)
+                throw new InvalidOperationException($"The host budget permits at most {MaxVideoSessions} video sessions.");
+        }
         for (int i = 0; i < _sessions.Length; i++)
         {
             if (_sessions[i] != null || _generations[i] == uint.MaxValue) continue;
@@ -64,7 +72,7 @@ public sealed class AndroidMediaPlaybackCapability : IMediaPlaybackCapability, I
             _sessions[i] = session;
             return session;
         }
-        throw new InvalidOperationException("The host budget permits at most two media sessions.");
+        throw new InvalidOperationException($"The host budget permits at most {MaxSessions} media sessions.");
     }
 
     public void Background()
@@ -153,7 +161,9 @@ public sealed class AndroidMediaPlaybackCapability : IMediaPlaybackCapability, I
     {
         if (_scheduled || _disposed) return;
         _scheduled = true;
-        _handler.PostDelayed(_pump, 250);
+        // 100 ms: state changes (first frame, buffering) reach the UI promptly;
+        // a handful of JNI reads per tick is negligible.
+        _handler.PostDelayed(_pump, 100);
     }
 
     private void Tick()
@@ -268,6 +278,11 @@ public sealed class AndroidMediaPlaybackCapability : IMediaPlaybackCapability, I
         {
             _owner = owner; Handle = handle; Kind = kind;
             using var builder = new ExoPlayerBuilder(owner._context);
+            // Bounded buffers: several players may be warm at once (feed
+            // preloading). Start after 1 s instead of 2.5 s; never hold 50 s.
+            using var loadBuilder = new DefaultLoadControl.Builder();
+            var loadControl = loadBuilder.SetBufferDurationsMs(2_500, 15_000, 1_000, 2_000)!.Build()!;
+            builder.SetLoadControl(loadControl);
             _player = builder.Build() ?? throw new InvalidOperationException("Media3 failed to create a player.");
             using var audioBuilder = new AudioAttributes.Builder();
             using var attributes = audioBuilder.SetUsage(C.UsageMedia)!.SetContentType(C.AudioContentTypeMusic)!.Build()!;
@@ -391,9 +406,12 @@ public sealed class AndroidMediaPlaybackCapability : IMediaPlaybackCapability, I
                 _owner.Present(_owner._placement);
             // State immediately; displayed progress at second precision, never a per-frame callback.
             long second = _snapshot.PositionMilliseconds / 1000;
+            // A size change means the first frame of a new source is decodable: pages
+            // waiting to uncover the video must hear it now, not at the next second.
             if (_snapshot.State != previous.State || _snapshot.Error != previous.Error ||
                 _snapshot.RequiresUserPlay != previous.RequiresUserPlay || second != _lastNotificationSecond ||
-                _snapshot.DurationMilliseconds != previous.DurationMilliseconds)
+                _snapshot.DurationMilliseconds != previous.DurationMilliseconds ||
+                videoWidth != previous.VideoWidth || videoHeight != previous.VideoHeight)
             {
                 _lastNotificationSecond = second; Notify();
             }
