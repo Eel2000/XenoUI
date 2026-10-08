@@ -42,6 +42,10 @@ public sealed class FeedPage : XenoPage
     private readonly State<uint>[] _posterIcon = NewStates(FeedCatalog.Clips.Length, PosterIcon);
     private readonly State<uint>[] _posterTitle = NewStates(FeedCatalog.Clips.Length, PosterTitle);
     private const uint PosterIcon = 0x66FFFFFF, PosterTitle = 0x99FFFFFF;
+    // First-frame thumbnails: the poster shows the clip's real first frame, so
+    // uncovering the video once it plays is seamless. Path stays once known.
+    private readonly string?[] _thumbPath = new string?[FeedCatalog.Clips.Length];
+    private readonly State<string?>[] _thumbShown = NewStates<string?>(FeedCatalog.Clips.Length, null);
     private readonly State<string>[] _centerGlyph = NewStates(FeedCatalog.Clips.Length, "");
     private readonly State<string>[] _heart = NewStates(FeedCatalog.Clips.Length, "");
     private readonly State<string>[] _status = NewStates(FeedCatalog.Clips.Length, "");
@@ -88,6 +92,7 @@ public sealed class FeedPage : XenoPage
         ((App)Application).Feed = this;
         _post = Native.Require<IUiDispatcherCapability>().Post;
         _preloader = Native.Get<IMediaPlaybackCapability>() as IMediaPreloadCapability;
+        RequestThumbnails();
         for (int i = 0; i < FeedCatalog.Clips.Length; i++)
         {
             var clip = FeedCatalog.Clips[i];
@@ -205,12 +210,47 @@ public sealed class FeedPage : XenoPage
         ).CrossAxis(CrossAxisAlignment.Stretch).Background(Theme.Black);
     }
 
-    /// <summary>Tinted poster with the clip's mark, covering the page until it plays.</summary>
+    /// <summary>
+    /// Poster covering the page until its clip plays: the first-frame thumbnail
+    /// (letterboxed like the video) once known, a tinted card with the title before.
+    /// </summary>
     private XenoComponent Poster(FeedClip clip, int catalogIndex) =>
-        Column(
-            Icon(Theme.Glyph("\uf04b"), 46).TextColor(_posterIcon[catalogIndex]),
-            Text(clip.Title, 15).TextColor(_posterTitle[catalogIndex]))
-        .Gap(14).CenterContent().Background(_posterTint[catalogIndex]);
+        ZStack(
+            Box(0, 0).Background(_posterTint[catalogIndex]),
+            ImageFile(_thumbShown[catalogIndex]).ScaleMode(ImageScaleMode.Fit),
+            Column(
+                Icon(Theme.Glyph("\uf04b"), 46).TextColor(_posterIcon[catalogIndex]),
+                Text(clip.Title, 15).TextColor(_posterTitle[catalogIndex]))
+                .Gap(14).CenterContent())
+        .CrossAxis(CrossAxisAlignment.Stretch);
+
+    /// <summary>Asks the backend for every clip's first frame, nearest pages first.</summary>
+    private void RequestThumbnails()
+    {
+        if (Native.Get<IMediaPlaybackCapability>() is not IMediaThumbnailCapability thumbnails) return;
+        for (int i = 0; i < FeedCatalog.Clips.Length; i++)
+        {
+            int clip = i;
+            thumbnails.RequestThumbnail(MediaSource.Https(FeedCatalog.Clips[i].Url).NativeSource, 540, path =>
+            {
+                if (path == null) return;
+                _thumbPath[clip] = path;
+                // The playing page keeps its uncovered video.
+                if (clip == _activeClip && _firstFrameShown) return;
+                ShowPoster(clip);
+            });
+        }
+    }
+
+    /// <summary>Covers a page again with its poster (thumbnail when known).</summary>
+    private void ShowPoster(int clip)
+    {
+        bool thumbnail = _thumbPath[clip] != null;
+        _thumbShown[clip].Value = _thumbPath[clip];
+        _posterTint[clip].Value = thumbnail ? Theme.Black : FeedCatalog.Clips[clip].Tint;
+        _posterIcon[clip].Value = thumbnail ? 0x00000000 : PosterIcon;
+        _posterTitle[clip].Value = thumbnail ? 0x00000000 : PosterTitle;
+    }
 
     /// <summary>Stepped translucent band so white text stays readable on bright frames.</summary>
     private static XenoComponent Shade(bool top)
@@ -507,9 +547,7 @@ public sealed class FeedPage : XenoPage
         if (_activeClip >= 0)
         {
             _videoHandle[_activeClip].Value = default;
-            _posterTint[_activeClip].Value = FeedCatalog.Clips[_activeClip].Tint;
-            _posterIcon[_activeClip].Value = PosterIcon;
-            _posterTitle[_activeClip].Value = PosterTitle;
+            ShowPoster(_activeClip);
             _centerGlyph[_activeClip].Value = "";
             _heart[_activeClip].Value = "";
             _status[_activeClip].Value = "";
@@ -546,6 +584,7 @@ public sealed class FeedPage : XenoPage
     {
         if (_firstFrameShown || _activeClip < 0) return;
         _firstFrameShown = true;
+        _thumbShown[_activeClip].Value = null;
         _posterTint[_activeClip].Value = 0x00000000;
         _posterIcon[_activeClip].Value = 0x00000000;
         _posterTitle[_activeClip].Value = 0x00000000;

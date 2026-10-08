@@ -17,7 +17,7 @@ namespace XenoUI.Media.Android;
 /// not a GPU image composable by Skia.
 /// </summary>
 public sealed class AndroidMediaPlaybackCapability : IMediaPlaybackCapability, IMediaPlaybackHostLifecycle,
-    INativeVideoOutputCapability, IMediaPreloadCapability
+    INativeVideoOutputCapability, IMediaPreloadCapability, IMediaThumbnailCapability
 {
     private readonly Context _context;
     private readonly Assembly _assets;
@@ -120,6 +120,58 @@ public sealed class AndroidMediaPlaybackCapability : IMediaPlaybackCapability, I
         Volatile.Write(ref _preloadCurrent, currentIndex);
         _preload.SetCurrentPlayingIndex(currentIndex);
         _preload.Invalidate(); // re-rank: skipped items stop loading
+    }
+
+    // Thumbnails: at most two extractions at a time (each opens its own HTTP
+    // connection); results persist across launches in the app cache.
+    private readonly SemaphoreSlim _thumbnailGate = new(2);
+
+    public void RequestThumbnail(NativeMediaSource source, int maxWidth, Action<string?> completed)
+    {
+        CheckAccess();
+        ArgumentNullException.ThrowIfNull(completed);
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(maxWidth);
+        string uri;
+        try { uri = Resolve(source); }
+        catch (Exception e) when (e is ArgumentException or IOException or InvalidOperationException)
+        { completed(null); return; }
+        string directory = Path.Combine(_context.CacheDir!.AbsolutePath, "xeno-thumbs");
+        string file = Path.Combine(directory, Convert.ToHexString(
+            System.Security.Cryptography.SHA1.HashData(System.Text.Encoding.UTF8.GetBytes(uri))) + "-" + maxWidth + ".jpg");
+        if (File.Exists(file)) { completed(file); return; }
+        var handler = _handler;
+        _ = Task.Run(async () =>
+        {
+            string? result = null;
+            await _thumbnailGate.WaitAsync().ConfigureAwait(false);
+            try
+            {
+                result = ExtractFirstFrame(uri, file, maxWidth);
+            }
+            catch (Exception e) when (e is Java.Lang.Exception or IOException or ArgumentException or UnauthorizedAccessException)
+            { }
+            finally { _thumbnailGate.Release(); }
+            handler.Post(() => { if (!_disposed) completed(result); });
+        });
+    }
+
+    private static string? ExtractFirstFrame(string uri, string file, int maxWidth)
+    {
+        using var retriever = new global::Android.Media.MediaMetadataRetriever();
+        if (uri.StartsWith("http", StringComparison.OrdinalIgnoreCase))
+            retriever.SetDataSource(uri, new Dictionary<string, string>());
+        else
+            retriever.SetDataSource(new Uri(uri).LocalPath);
+        using var frame = OperatingSystem.IsAndroidVersionAtLeast(27)
+            ? retriever.GetScaledFrameAtTime(0, global::Android.Media.Option.ClosestSync, maxWidth, maxWidth * 2)
+            : retriever.GetFrameAtTime(0);
+        if (frame == null) return null;
+        Directory.CreateDirectory(Path.GetDirectoryName(file)!);
+        string temporary = file + ".tmp";
+        using (var stream = File.Create(temporary))
+            frame.Compress(global::Android.Graphics.Bitmap.CompressFormat.Jpeg!, 82, stream);
+        File.Move(temporary, file, overwrite: true);
+        return file;
     }
 
     /// <summary>The preloaded source for <paramref name="uri"/>, when one is managed.</summary>

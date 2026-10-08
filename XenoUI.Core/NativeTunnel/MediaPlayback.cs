@@ -49,6 +49,16 @@ public interface IMediaPreloadCapability : INativeCapability
     void SetPreloadQueue(IReadOnlyList<NativeMediaSource> sources, int currentIndex);
 }
 
+/// <summary>
+/// Optional poster frames for video sources: the first frame, decoded off the
+/// control thread and kept in a disk cache. <paramref name="completed"/> runs on
+/// the control thread with a local image file path, or null when unavailable.
+/// </summary>
+public interface IMediaThumbnailCapability : INativeCapability
+{
+    void RequestThumbnail(NativeMediaSource source, int maxWidth, Action<string?> completed);
+}
+
 /// <summary>Sparse control-thread notifications; never delivered by the renderer.</summary>
 public interface IMediaPlaybackNotifications
 {

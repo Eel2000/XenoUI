@@ -291,6 +291,53 @@ public static partial class Compose
     }
 
     /// <summary>
+    /// An image read from a local file (for example a downloaded or generated
+    /// thumbnail). The path is reactive: setting it shows the image, null hides
+    /// it, without rebuilding the tree. Files are decoded once and cached by path.
+    /// Size the component with modifiers or a stretching parent.
+    /// </summary>
+    public static XenoComponent ImageFile(XenoUI.Core.Hooks.State<string?> path)
+    {
+        ArgumentNullException.ThrowIfNull(path);
+        var engine = Engine;
+        int id = engine.CreateEntity(new StyleComponent(), new VisualComponent { Color = 0x00000000 });
+        void Apply()
+        {
+            engine.XenoUICacheMemory.Images.Get(id).ImageId = LoadImageFile(engine, path.Value);
+            engine.MarkDirty(id, LayoutDirtyFlags.Visual);
+        }
+        Apply();
+        engine.Subscribe(id, cb => path.OnChanged += cb, cb => path.OnChanged -= cb, Apply);
+        return new XenoComponent(id);
+    }
+
+    private static int LoadImageFile(XenoEngine engine, string? path)
+    {
+        if (string.IsNullOrEmpty(path)) return -1;
+        var table = engine.XenoUICacheMemory.ImageTable;
+        string key = "file:" + path;
+        int existing = table.GetId(key);
+        if (existing >= 0) return existing;
+        try
+        {
+            using var data = SkiaSharp.SKData.Create(path);
+            if (data == null) return -1;
+            var encoded = SkiaSharp.SKImage.FromEncodedData(data);
+            if (encoded == null) return -1;
+            // Decode now (small files) instead of lazily at draw time.
+            var image = encoded;
+            var raster = encoded.ToRasterImage(true);
+            if (raster != null && !ReferenceEquals(raster, encoded))
+            {
+                encoded.Dispose();
+                image = raster;
+            }
+            return table.Add(key, image);
+        }
+        catch (IOException) { return -1; }
+    }
+
+    /// <summary>
     /// Creates an icon component using a font icon glyph.
     /// The icon is rendered as text using a custom SKTypeface loaded from Assets/Fonts/.
     ///
