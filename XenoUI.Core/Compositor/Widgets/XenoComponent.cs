@@ -232,6 +232,38 @@ public readonly partial struct XenoComponent
     // ─── Text Modifiers (mutate TextComponent slab) ──────────────────────
 
     /// <summary>Sets the text foreground color in ARGB format.</summary>
+    /// <summary>Text color bound to a state; changes repaint without a rebuild.</summary>
+    public XenoComponent TextColor(XenoUI.Core.Hooks.State<uint> color)
+    {
+        if (IsNone) return this;
+        ArgumentNullException.ThrowIfNull(color);
+        TextColor(color.Value);
+        var engine = Compose.Engine;
+        int id = Id;
+        engine.Subscribe(id, cb => color.OnChanged += cb, cb => color.OnChanged -= cb, () =>
+        {
+            engine.XenoUICacheMemory.Texts.Get(id).TextColor = color.Value;
+            engine.MarkDirty(id, LayoutDirtyFlags.Visual);
+        });
+        return this;
+    }
+
+    /// <summary>Background color bound to a state; changes repaint without a rebuild.</summary>
+    public XenoComponent Background(XenoUI.Core.Hooks.State<uint> color)
+    {
+        if (IsNone) return this;
+        ArgumentNullException.ThrowIfNull(color);
+        Background(color.Value);
+        var engine = Compose.Engine;
+        int id = Id;
+        engine.Subscribe(id, cb => color.OnChanged += cb, cb => color.OnChanged -= cb, () =>
+        {
+            engine.XenoUICacheMemory.Visuals.Get(id).Color = color.Value;
+            engine.MarkDirty(id, LayoutDirtyFlags.Visual);
+        });
+        return this;
+    }
+
     public XenoComponent TextColor(uint color)
     {
         if (IsNone) return this;

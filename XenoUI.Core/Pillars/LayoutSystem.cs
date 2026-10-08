@@ -622,6 +622,8 @@ public class LayoutSystem
         bool isHorizontal = scrollState.IsHorizontal;
         float innerMainSize = isHorizontal ? innerW : innerH;
         float innerCrossSize = isHorizontal ? innerH : innerW;
+        // Pagers: every child is exactly one viewport along the main axis.
+        bool paged = scrollState.PageSnapping && innerMainSize > 0;
 
         // ─── Step A: Compute total content along main axis ─────────
         float contentMain = 0;
@@ -636,7 +638,7 @@ public class LayoutSystem
             ref var childCache = ref cacheMemory.LayoutCache.Get(childId);
             ref var childStyle = ref cacheMemory.Styles.Get(childId);
 
-            float childOuterMain = isHorizontal
+            float childOuterMain = paged ? innerMainSize : isHorizontal
                 ? childCache.DesiredWidth + childStyle.MarginLeft + childStyle.MarginRight
                 : childCache.DesiredHeight + childStyle.MarginTop + childStyle.MarginBottom;
 
@@ -650,7 +652,7 @@ public class LayoutSystem
         }
 
         // Add gaps
-        float baseGap = parentStyle.Gap;
+        float baseGap = paged ? 0 : parentStyle.Gap;
         if (aliveCount > 1)
             contentMain += baseGap * (aliveCount - 1);
 
@@ -681,6 +683,8 @@ public class LayoutSystem
             float childDesiredCross = isHorizontal ? childCache.DesiredHeight : childCache.DesiredWidth;
             float childMarginMainStart = isHorizontal ? childStyle.MarginLeft : childStyle.MarginTop;
             float childMarginMainEnd = isHorizontal ? childStyle.MarginRight : childStyle.MarginBottom;
+            if (paged)
+                childDesiredMain = Math.Max(0, innerMainSize - childMarginMainStart - childMarginMainEnd);
             float childMarginCrossStart = isHorizontal ? childStyle.MarginTop : childStyle.MarginLeft;
             float childMarginCrossEnd = isHorizontal ? childStyle.MarginBottom : childStyle.MarginRight;
 

@@ -126,6 +126,98 @@ public class ScrollState
     /// <summary>Overscroll amount in dp. Positive = past top, negative = past bottom.</summary>
     internal float OverscrollAmount;
 
+    /// <summary>
+    /// When false, touch gestures no longer scroll this container (for example a
+    /// pager under an open bottom sheet). Programmatic scrolling still works.
+    /// </summary>
+    public bool UserScrollEnabled { get; set; } = true;
+
+    // ── Page snapping (pagers) ─────────────────────────────────
+    // A pager settles on exactly one viewport-sized page per gesture with a
+    // critically damped spring. The settled page is published to the control
+    // thread by the engine (PageChanged), never raised from the render thread.
+
+    /// <summary>True when every item is one viewport and gestures settle on a page.</summary>
+    internal bool PageSnapping;
+    internal bool HasSnapTarget;
+    internal float SnapTarget;
+    private int _snapPage;
+    private int _dragStartPage;
+    /// <summary>Settled page waiting to be published by the engine; -1 when none.</summary>
+    internal int PendingSettledPage = -1;
+
+    /// <summary>Index of the page the pager last settled on.</summary>
+    public int CurrentPage { get; private set; }
+
+    /// <summary>Raised on the UI thread when a pager settles on another page.</summary>
+    public event Action<int>? PageChanged;
+
+    internal void RaisePageChanged(int page) => PageChanged?.Invoke(page);
+
+    private float PageExtent => ViewportHeight;
+
+    private int PageCount => PageExtent > 0
+        ? Math.Max(1, (int)MathF.Round(ContentHeight / PageExtent)) : 0;
+
+    // Page requested by UI code; applied by the next layout, on the render path.
+    private int _requestedPage = -1;
+
+    /// <summary>
+    /// Jumps a pager to <paramref name="page"/> on the next frame. Safe to call
+    /// from the UI thread; the frame applies it once the viewport is known.
+    /// </summary>
+    public void ScrollToPage(int page)
+    {
+        ArgumentOutOfRangeException.ThrowIfNegative(page);
+        Volatile.Write(ref _requestedPage, page);
+    }
+
+    /// <summary>Applies a pending <see cref="ScrollToPage"/> once the viewport is known.</summary>
+    private bool ApplyRequestedPage()
+    {
+        if (!PageSnapping || IsDragging || ViewportHeight <= 0 ||
+            Volatile.Read(ref _requestedPage) < 0) return false;
+        int page = Math.Clamp(Interlocked.Exchange(ref _requestedPage, -1), 0,
+            Math.Max(0, PageCount - 1));
+        HasSnapTarget = false;
+        StopMotion();
+        Offset = -page * ViewportHeight;
+        if (page != CurrentPage)
+        {
+            CurrentPage = page;
+            PendingSettledPage = page;
+        }
+        return true;
+    }
+
+    /// <summary>Remembers the page under the finger when a drag begins.</summary>
+    internal void CapturePageAtDragStart()
+    {
+        if (!PageSnapping || PageExtent <= 0) return;
+        _dragStartPage = HasSnapTarget ? _snapPage
+            : (int)MathF.Round(-Offset / PageExtent);
+    }
+
+    /// <summary>
+    /// Chooses the page to settle on after a drag: a fling moves exactly one
+    /// page in its direction, a slow drag settles on the nearest page.
+    /// </summary>
+    internal void SettleToPage(float velocity)
+    {
+        float extent = PageExtent;
+        if (!PageSnapping || extent <= 0) return;
+        const float flingThreshold = 350f;
+        int target = MathF.Abs(velocity) > flingThreshold
+            ? _dragStartPage + (velocity < 0 ? 1 : -1)
+            : (int)MathF.Round(-Offset / extent);
+        target = Math.Clamp(target, _dragStartPage - 1, _dragStartPage + 1);
+        target = Math.Clamp(target, 0, Math.Max(0, PageCount - 1));
+        _snapPage = target;
+        SnapTarget = -target * extent;
+        HasSnapTarget = true;
+        Velocity = Math.Clamp(velocity, -extent * 8, extent * 8);
+    }
+
     // ── Direction ──────────────────────────────────────────────
 
     /// <summary>True for horizontal scroll (LazyRow), false for vertical (LazyColumn).</summary>
@@ -151,14 +243,25 @@ public class ScrollState
     /// </summary>
     internal void UpdateMetrics(float contentSize, float viewportSize)
     {
+        float previousViewport = ViewportHeight;
         ContentHeight = float.IsFinite(contentSize) ? Math.Max(0, contentSize) : 0;
         ViewportHeight = float.IsFinite(viewportSize) ? Math.Max(0, viewportSize) : 0;
 
         if (!IsScrollable)
         {
             Offset = 0;
+            HasSnapTarget = false;
             StopMotion();
             return;
+        }
+
+        // A resized pager (rotation, IME) stays aligned on its current page.
+        if (PageSnapping && !IsDragging && previousViewport > 0 &&
+            MathF.Abs(previousViewport - ViewportHeight) > 0.01f)
+        {
+            int page = HasSnapTarget ? _snapPage : CurrentPage;
+            SnapTarget = -page * ViewportHeight;
+            if (!HasSnapTarget) Offset = SnapTarget;
         }
 
         // Bounds moved (content measured, lazy anchor correction). Clamp, and stop
@@ -172,6 +275,39 @@ public class ScrollState
             OverscrollAmount = 0;
             if (outward) StopMotion();
         }
+    }
+
+    /// <summary>
+    /// Critically damped spring towards <see cref="SnapTarget"/>: exact solution
+    /// x(t) = (x0 + (v0 + w x0) t) e^(-w t), frame-rate independent and without
+    /// overshoot past the target page.
+    /// </summary>
+    private bool AdvanceSnap(float dt, ref bool changed)
+    {
+        const float omega = 16f;
+        float x = Offset - SnapTarget;
+        float v = Velocity;
+        float decay = MathF.Exp(-omega * dt);
+        float b = v + omega * x;
+        float nextX = (x + b * dt) * decay;
+        float nextV = (b - omega * (x + b * dt)) * decay;
+        changed = true;
+        bool crossed = x != 0 && MathF.Sign(nextX) != MathF.Sign(x);
+        if (crossed || (MathF.Abs(nextX) < 0.5f && MathF.Abs(nextV) < 20f))
+        {
+            Offset = SnapTarget;
+            Velocity = 0;
+            HasSnapTarget = false;
+            if (_snapPage != CurrentPage)
+            {
+                CurrentPage = _snapPage;
+                PendingSettledPage = _snapPage;
+            }
+            return false;
+        }
+        Offset = SnapTarget + nextX;
+        Velocity = nextV;
+        return true;
     }
 
     /// <summary>Stops fling and elastic motion while preserving the valid offset.</summary>
@@ -191,7 +327,7 @@ public class ScrollState
 
     internal bool AdvancePhysics(float deltaTime, out bool changed)
     {
-        changed = false;
+        changed = ApplyRequestedPage();
         float dt = Math.Clamp(deltaTime, 0, 0.05f);
         if (IsDragging) return false;
 
@@ -217,6 +353,9 @@ public class ScrollState
                 needsAnotherFrame = true;
             changed = true;
         }
+
+        if (HasSnapTarget)
+            return AdvanceSnap(dt, ref changed) | needsAnotherFrame;
 
         if (MathF.Abs(Velocity) <= 18f)
         {

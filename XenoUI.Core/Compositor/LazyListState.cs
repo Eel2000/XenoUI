@@ -46,6 +46,26 @@ public sealed class LazyListState
     /// <summary>Whether the measured or estimated content exceeds the viewport.</summary>
     public bool IsScrollable => Scroll.IsScrollable;
 
+    /// <summary>Page a pager last settled on (see <c>VerticalPager</c>).</summary>
+    public int CurrentPage => Scroll.CurrentPage;
+
+    /// <summary>When false, touch gestures do not scroll this list.</summary>
+    public bool UserScrollEnabled
+    {
+        get => Scroll.UserScrollEnabled;
+        set => Scroll.UserScrollEnabled = value;
+    }
+
+    /// <summary>Moves a pager to <paramref name="page"/> on the next frame.</summary>
+    public void ScrollToPage(int page) => Scroll.ScrollToPage(page);
+
+    /// <summary>Raised on the UI thread when a pager settles on another page.</summary>
+    public event Action<int>? PageChanged
+    {
+        add => Scroll.PageChanged += value;
+        remove => Scroll.PageChanged -= value;
+    }
+
     public LazyListState() : this(new ScrollState()) { }
 
     internal LazyListState(ScrollState scroll)

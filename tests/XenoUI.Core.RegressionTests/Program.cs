@@ -2536,6 +2536,72 @@ var tests = new (string Name, Action Run)[]
         while (queue.TryDequeue(out var action)) action();
         Equal(true, app.CanGoBack);
         Equal(true, app.TryGoBack());
+    }),
+    ("Vertical pager sizes pages to the viewport and settles one page per swipe", () =>
+    {
+        using var engine = new XenoEngine();
+        var state = new LazyListState();
+        var pages = new List<int>();
+        state.PageChanged += pages.Add;
+        engine.ReplaceTree(() => Compose.VerticalPager(Enumerable.Range(0, 20).ToArray(),
+            (item, index) => Compose.Box(0, 40), state: state).Size(100, 200));
+        using var bitmap = new SkiaSharp.SKBitmap(100, 200);
+        using var canvas = new SkiaSharp.SKCanvas(bitmap);
+        engine.Refresh(canvas, 100, 200);
+        var list = engine.XenoUICacheMemory.LazyLists.Get(FindLazyRoot(engine))!;
+        Equal(200f, engine.XenoUICacheMemory.Transforms.Get(list.Items[0].EntityId).Height);
+        void Settle()
+        {
+            for (int i = 0; i < 120 && (engine.NeedsAnimationFrame || i == 0); i++)
+            {
+                Thread.Sleep(8);
+                engine.Refresh(canvas, 100, 200);
+            }
+        }
+        // Fast swipe up: next page, and only one page however strong the fling.
+        engine.HandlePointerDown(50, 180);
+        engine.HandlePointerMove(50, 150);
+        engine.HandlePointerMove(50, 40);
+        engine.HandlePointerMove(50, 10);
+        engine.HandlePointerUp(50, 10);
+        Settle();
+        Equal(1, state.CurrentPage);
+        Equal(-200f, state.CurrentOffset);
+        // Slow, short drag: snaps back to the same page.
+        engine.HandlePointerDown(50, 150);
+        for (int step = 1; step <= 3; step++)
+        {
+            engine.HandlePointerMove(50, 150 - step * 15);
+            Thread.Sleep(40);
+        }
+        Thread.Sleep(160);
+        engine.HandlePointerUp(50, 105);
+        Settle();
+        Equal(1, state.CurrentPage);
+        Equal(-200f, state.CurrentOffset);
+        // Swipe down: previous page.
+        engine.HandlePointerDown(50, 20);
+        engine.HandlePointerMove(50, 60);
+        engine.HandlePointerMove(50, 160);
+        engine.HandlePointerUp(50, 190);
+        Settle();
+        Equal(0, state.CurrentPage);
+        Equal(0f, state.CurrentOffset);
+        // Disabled user scrolling ignores swipes.
+        state.UserScrollEnabled = false;
+        engine.HandlePointerDown(50, 180);
+        engine.HandlePointerMove(50, 100);
+        engine.HandlePointerMove(50, 10);
+        engine.HandlePointerUp(50, 10);
+        Settle();
+        Equal(0, state.CurrentPage);
+        state.UserScrollEnabled = true;
+        // Programmatic jump, applied by the next layout once the window is known.
+        state.ScrollToPage(7);
+        for (int i = 0; i < 3; i++) engine.Refresh(canvas, 100, 200);
+        Equal(7, state.CurrentPage);
+        Equal(-1400f, state.CurrentOffset);
+        Equal("1,0,7", string.Join(",", pages));
     })
 };
 
@@ -2547,6 +2613,14 @@ foreach (var (name, run) in tests)
 }
 Console.WriteLine($"{tests.Length - failed}/{tests.Length} passed");
 return failed == 0 ? 0 : 1;
+
+static int FindLazyRoot(XenoEngine engine)
+{
+    for (int id = 0; id < engine.XenoUICacheMemory.EntityCount; id++)
+        if (engine.XenoUICacheMemory.EntityStates.Get(id).IsAlive &&
+            engine.XenoUICacheMemory.LazyLists.Get(id) != null) return id;
+    return -1;
+}
 
 static void Equal<T>(T expected, T actual)
 {

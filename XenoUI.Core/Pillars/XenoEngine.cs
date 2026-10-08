@@ -118,10 +118,11 @@ public partial class XenoEngine : IDisposable
     // Handlers run platform UI code (keyboards, clipboard, views). They are queued
     // while the engine lock is held and dispatched after it is released, on the
     // control thread when the producer is the render thread.
-    private enum EngineEventKind : byte { TextInputRequested, TextInputDismissed, TextEditingCommand, CompositionFailed }
+    private enum EngineEventKind : byte { TextInputRequested, TextInputDismissed, TextEditingCommand, CompositionFailed, PageChanged }
     private readonly record struct EngineEvent(EngineEventKind Kind,
         TextEditController? Controller = null, TextInputConfiguration Configuration = default,
-        TextEditingCommand Command = default, Exception? Error = null);
+        TextEditingCommand Command = default, Exception? Error = null,
+        ScrollState? Scroll = null, int Page = 0);
     private readonly Queue<EngineEvent> _events = new();
     private readonly object _eventSync = new();
     private int _pendingEventCount;
@@ -188,6 +189,9 @@ public partial class XenoEngine : IDisposable
                     break;
                 case EngineEventKind.TextEditingCommand:
                     TextEditingCommandRequested?.Invoke(engineEvent.Command, engineEvent.Controller!);
+                    break;
+                case EngineEventKind.PageChanged:
+                    engineEvent.Scroll!.RaisePageChanged(engineEvent.Page);
                     break;
                 case EngineEventKind.CompositionFailed:
                     if (CompositionFailed is { } failed) failed(engineEvent.Error!);
@@ -2743,6 +2747,13 @@ public partial class XenoEngine : IDisposable
             bool needsAnotherFrame = scroll.AdvancePhysics(dt, out bool changed);
             NeedsAnimationFrame |= needsAnotherFrame;
             moving |= needsAnotherFrame;
+            if (scroll.PendingSettledPage >= 0)
+            {
+                // Render thread: published to page code on the control thread.
+                EnqueueEvent(new EngineEvent(EngineEventKind.PageChanged,
+                    Scroll: scroll, Page: scroll.PendingSettledPage));
+                scroll.PendingSettledPage = -1;
+            }
 
             if (changed)
             {

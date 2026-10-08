@@ -561,6 +561,59 @@ public static partial class Compose
     }
 
     /// <summary>
+    /// Creates a full-viewport vertical pager (short-video feed). Every page is
+    /// exactly one viewport tall; a swipe settles on the next or previous page,
+    /// never between two. Observe <see cref="LazyListState.PageChanged"/> to
+    /// react to the settled page (raised on the UI thread).
+    /// </summary>
+    public static XenoComponent VerticalPager<T>(
+        IReadOnlyList<T> items,
+        Func<T, int, XenoComponent> pageContent,
+        Func<T, object>? key = null,
+        LazyListState? state = null,
+        [CallerFilePath] string callerFile = "",
+        [CallerLineNumber] int callerLine = 0,
+        [CallerMemberName] string callerMember = "")
+    {
+        ArgumentNullException.ThrowIfNull(items);
+        ArgumentNullException.ThrowIfNull(pageContent);
+        var resolvedState = Engine.ResolveLazyListState(
+            state, callerFile, callerLine, callerMember);
+        resolvedState.Scroll.PageSnapping = true;
+        return CreateVirtualizedLazyContainer(resolvedState, items, items.Count,
+            index => index < items.Count ? pageContent(items[index], index) : XenoComponent.None,
+            key == null ? null : index => index < items.Count ? key(items[index]) : null!,
+            LayoutDirection.LazyVertical, isHorizontal: false)
+            .CrossAxis(CrossAxisAlignment.Stretch);
+    }
+
+    /// <summary>
+    /// A horizontal progress bar bound to a 0..1 state. Updates resize the fill
+    /// in place; the tree is not rebuilt.
+    /// </summary>
+    public static XenoComponent LinearProgress(XenoUI.Core.Hooks.State<float> progress,
+        float height = 2f, uint trackColor = 0x40FFFFFF, uint fillColor = 0xFFFFFFFF)
+    {
+        ArgumentNullException.ThrowIfNull(progress);
+        static float Clamp(float value) => float.IsFinite(value) ? Math.Clamp(value, 0, 1) : 0;
+        float initial = Clamp(progress.Value);
+        var fill = Box(0, height).Background(fillColor).FlexGrow(initial);
+        var rest = Box(0, height).FlexGrow(1 - initial);
+        int fillId = fill.Id, restId = rest.Id;
+        var bar = Row(fill, rest).Height(height).Background(trackColor);
+        var engine = Engine;
+        engine.Subscribe(fillId, cb => progress.OnChanged += cb, cb => progress.OnChanged -= cb, () =>
+        {
+            float value = Clamp(progress.Value);
+            engine.GetStyle(fillId).FlexGrow = value;
+            engine.GetStyle(restId).FlexGrow = 1 - value;
+            engine.MarkDirty(fillId, LayoutDirtyFlags.Measure | LayoutDirtyFlags.Arrange);
+            engine.MarkDirty(restId, LayoutDirtyFlags.Measure | LayoutDirtyFlags.Arrange);
+        });
+        return bar;
+    }
+
+    /// <summary>
     /// Creates a virtualized horizontal list from a data source. Item dimensions are
     /// measured by the framework; callers do not need to provide a count or width.
     /// </summary>

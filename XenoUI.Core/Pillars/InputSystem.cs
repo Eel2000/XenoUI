@@ -209,6 +209,7 @@ public class InputSystem
             var scrollState = cache.ScrollTable.Get(_scrollingEntityId);
             if (scrollState != null)
             {
+                scrollState.CapturePageAtDragStart();
                 scrollState.IsDragging = true;
                 scrollState.Velocity = 0; // stop inertial scroll
                 scrollState.OverscrollAmount = 0;
@@ -373,10 +374,12 @@ public class InputSystem
                 {
                     previous.IsDragging = false;
                     previous.StopMotion();
+                    previous.SettleToPage(0);
                 }
 
                 SetScrollingTarget(directionalTarget, cache, engine);
                 var selected = cache.ScrollTable.Get(directionalTarget)!;
+                selected.CapturePageAtDragStart();
                 selected.IsDragging = true;
                 selected.Velocity = 0;
                 selected.OverscrollAmount = 0;
@@ -548,6 +551,10 @@ public class InputSystem
                     // Clamp very small velocities to zero (avoid micro-drift)
                     if (MathF.Abs(scrollState.Velocity) < 30f)
                         scrollState.Velocity = 0;
+
+                    // Pagers never coast: they settle on one page.
+                    if (scrollState.PageSnapping)
+                        scrollState.SettleToPage(flingVelocity);
                 }
             }
             _scrollingEntityId = -1;
@@ -631,6 +638,8 @@ public class InputSystem
             {
                 scrollState.IsDragging = false;
                 scrollState.StopMotion();
+                // A cancelled pager drag must not rest between two pages.
+                scrollState.SettleToPage(0);
             }
         }
 
@@ -672,7 +681,7 @@ public class InputSystem
 
             // Scroll behavior is attached explicitly and is independent of
             // the container's Row/Column/Lazy layout direction.
-            if (cache.ScrollTable.Get(i) == null) continue;
+            if (cache.ScrollTable.Get(i) is not { UserScrollEnabled: true }) continue;
 
             if (HitTestEntity(logicalX, logicalY, i, cache, engine))
                 destination.Add(i);
