@@ -24,19 +24,24 @@ public sealed class VideoLabPage : XenoPage
         {
             if (Native.Get<INativeVideoOutputCapability>() == null)
             { _status.Value = "Native video output is not available on this platform yet"; return; }
-            _player = new MediaController(Native, MediaKind.Video);
-            _player.Configure(new(0.35f, 1, true));
-            _player.Changed += UpdateStatus;
+            _player = ((App)Application).GetDemoVideo();
             Rebuild(); // Mount the output once; decoding/progress never rebuild Body.
         }
+        _player.Changed -= UpdateStatus;
+        _player.Changed += UpdateStatus;
+        var c = _player.Configuration;
+        _settings.Value = $"Volume {c.Volume:P0} · repeat {(c.Loop ? "on" : "off")}";
         _player.Resume(); UpdateStatus();
     }
-    public override void OnDeactivated() => _player?.Suspend();
+    public override void OnDeactivated()
+    {
+        if (_player != null) { _player.Changed -= UpdateStatus; _player.Suspend(); }
+    }
     internal void Suspend() => _player?.Suspend();
     internal void Resume() => _player?.Resume();
     public override void OnDestroy()
     {
-        if (_player != null) { _player.Changed -= UpdateStatus; _player.Dispose(); }
+        if (_player != null) _player.Changed -= UpdateStatus;
     }
 
     public override XenoComponent Body() => Column(
@@ -62,7 +67,7 @@ public sealed class VideoLabPage : XenoPage
                 Action("Rebuild UI", Rebuild)).Gap(7),
             Column(Text("NATIVE REFERENCE OUTPUT", 10).TextColor(ShowcaseTheme.Purple),
                 Text("Aspect-fit video. Switch tabs or press Home: playback pauses and its position is retained.", 12).TextColor(ShowcaseTheme.Muted),
-                Text("The native surface is hidden during navigation and while the drawer is open. Rounded clips, in-video overlays and animated Shorts need the next GPU output stage.", 11).TextColor(ShowcaseTheme.Muted))
+                Text("The native surface is hidden during navigation and while the drawer is open. Feed demonstrates ZStack controls over video. Rounded video and animated video effects still need GPU output.", 11).TextColor(ShowcaseTheme.Muted))
                 .Gap(9).Padding(16).Background(ShowcaseTheme.PurpleSoft).CornerRadius(18)
         ).Gap(12).Padding(Spacing.Only(left: 18, top: 16, right: 18,
             bottom: 24 + ((App)Application).FloatingNavigationClearance))

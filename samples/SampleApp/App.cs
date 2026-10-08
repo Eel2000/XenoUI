@@ -9,6 +9,16 @@ namespace SampleApp;
 
 public class App : XenoApp
 {
+    private XenoUI.Media.MediaController? _demoVideo;
+    internal XenoUI.Media.MediaController GetDemoVideo()
+    {
+        if (_demoVideo == null)
+        {
+            _demoVideo = new(Native, MediaKind.Video);
+            _demoVideo.Configure(new(.35f, 1, true));
+        }
+        return _demoVideo;
+    }
     internal HttpClient ApiClient { get; } = new();
     internal ArticleDetailsModel ArticleDetails { get; private set; } = null!;
 
@@ -29,7 +39,8 @@ public class App : XenoApp
         NavigationDestination.For<LabPage>("Lab", new IconDef("\uf0c3", FA)),
         NavigationDestination.For<ApiPage>("Live API", new IconDef("\uf0c2", FA)),
         NavigationDestination.For<AudioLabPage>("Audio", new IconDef("\uf025", FA)),
-        NavigationDestination.For<VideoLabPage>("Video", new IconDef("\uf008", FA)))
+        NavigationDestination.For<VideoLabPage>("Video", new IconDef("\uf008", FA)),
+        NavigationDestination.For<FeedPage>("Feed", new IconDef("\uf04b", FA)))
     {
         Mode = NavigationMode.Automatic,
         ContentOverlaysNavigationBar = true,
@@ -97,6 +108,7 @@ public class App : XenoApp
         Page<ArticleDetailsPage>();
         Page<AudioLabPage>();
         Page<VideoLabPage>();
+        Page<FeedPage>();
         _navigation.TransitionFromTo<HomePage, ShowcasePage>(
             NavTransitions.SlideHorizontal(280),
             NavTransitions.SlideHorizontalBack(280));
@@ -117,6 +129,7 @@ public class App : XenoApp
     {
         if (ActivePage is AudioLabPage audio) audio.Suspend();
         if (ActivePage is VideoLabPage video) video.Suspend();
+        if (ActivePage is FeedPage feed) feed.Suspend();
         if (ActivePage is ApiPage api) api.Suspend();
         else if (ActivePage is ArticleDetailsPage) ArticleDetails.Deactivate();
     }
@@ -125,12 +138,14 @@ public class App : XenoApp
     {
         if (ActivePage is AudioLabPage audio) audio.Resume();
         if (ActivePage is VideoLabPage video) video.Resume();
+        if (ActivePage is FeedPage feed) feed.Resume();
         if (ActivePage is ApiPage api) api.Resume();
         else if (ActivePage is ArticleDetailsPage) ArticleDetails.Activate();
     }
 
     public override void OnDispose()
     {
+        _demoVideo?.Dispose();
         ArticleDetails?.Dispose();
         ApiClient.Dispose();
     }

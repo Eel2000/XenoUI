@@ -20,7 +20,7 @@ internal static class ShowcaseChrome
 
         var pill = Row(items)
             .Height(76)
-            .Gap(5)
+            .Gap(context.Destinations.Count > 7 ? 2 : 5)
             .Padding(7)
             .Background(ShowcaseTheme.Night)
             .CornerRadius(38)
@@ -87,10 +87,10 @@ internal static class ShowcaseChrome
         var destination = context.Destinations[index];
         uint foreground = selected ? ShowcaseTheme.White : 0xFF98A2BD;
         var icon = Icon(destination.Icon, 16).TextColor(foreground);
-        var indicator = Box(34, 34, icon)
+        var indicator = Box(context.Destinations.Count > 7 ? 28 : 34, 34, icon)
                     .Background(selected ? ShowcaseTheme.Purple : 0x00FFFFFF)
                     .CornerRadius(selected ? 12 : 10).CenterContent();
-        var label = Text(destination.Label, 10).TextColor(foreground);
+        var label = Text(destination.Label, context.Destinations.Count > 7 ? 9 : 10).TextColor(foreground);
         var surface = Column(indicator, label)
             .Gap(2).CenterContent().FlexGrow(1)
             .Height(62)
