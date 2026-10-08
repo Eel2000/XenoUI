@@ -2,7 +2,11 @@ using System.Reflection;
 using Android.Content;
 using Android.OS;
 using AndroidX.Media3.Common;
+using AndroidX.Media3.DataSource;
+using AndroidX.Media3.DataSource.Cache;
+using AndroidX.Media3.Database;
 using AndroidX.Media3.ExoPlayer;
+using AndroidX.Media3.ExoPlayer.Source.Preload;
 using XenoUI.Core.NativeTunnel;
 
 namespace XenoUI.Media.Android;
@@ -12,7 +16,8 @@ namespace XenoUI.Media.Android;
 /// no native polling from Skia. Video uses a limited native reference overlay,
 /// not a GPU image composable by Skia.
 /// </summary>
-public sealed class AndroidMediaPlaybackCapability : IMediaPlaybackCapability, IMediaPlaybackHostLifecycle, INativeVideoOutputCapability
+public sealed class AndroidMediaPlaybackCapability : IMediaPlaybackCapability, IMediaPlaybackHostLifecycle,
+    INativeVideoOutputCapability, IMediaPreloadCapability
 {
     private readonly Context _context;
     private readonly Assembly _assets;
@@ -33,6 +38,17 @@ public sealed class AndroidMediaPlaybackCapability : IMediaPlaybackCapability, I
     private readonly global::Android.Graphics.Rect _videoClip = new();
     private int _lastVideoWidth, _lastVideoHeight;
 
+    // ── Short-form preloading ─────────────────────────────────────────
+    // One process-wide disk cache: SimpleCache locks its folder, so a recreated
+    // activity must reuse it. Video players are built by the preload builder so
+    // they share its load control and read what it cached.
+    private static SimpleCache? s_videoCache;
+    private const long VideoCacheBytes = 256L * 1024 * 1024;
+    private readonly DefaultPreloadManager.Builder? _preloadBuilder;
+    private readonly DefaultPreloadManager? _preload;
+    private readonly Dictionary<string, (MediaItem Item, int Rank)> _preloadItems = new(StringComparer.Ordinal);
+    private int _preloadCurrent = -1;
+
     public AndroidMediaPlaybackCapability(Context context, Assembly assets, global::Android.Widget.FrameLayout? videoHost = null)
     {
         RequireMainThread();
@@ -49,6 +65,87 @@ public sealed class AndroidMediaPlaybackCapability : IMediaPlaybackCapability, I
             _videoView = new global::Android.Views.TextureView(context)
                 { Visibility = global::Android.Views.ViewStates.Invisible, Clickable = false, Focusable = false };
             videoHost.AddView(_videoView, new global::Android.Widget.FrameLayout.LayoutParams(1, 1));
+            s_videoCache ??= new SimpleCache(new Java.IO.File(cacheRoot, "xeno-video-cache"),
+                new LeastRecentlyUsedCacheEvictor(VideoCacheBytes), new StandaloneDatabaseProvider(_context));
+            _preloadBuilder = new DefaultPreloadManager.Builder(_context, new PreloadRanking(this))
+                .SetCache(s_videoCache)!
+                .SetDataSourceFactory(new DefaultDataSource.Factory(_context))!
+                .SetLoadControl(CreateLoadControl())!;
+            _preload = _preloadBuilder.Build();
+        }
+    }
+
+    // Bounded buffers: several players may be warm at once. Start after 1 s
+    // instead of 2.5 s; never hold more than 15 s.
+    private static ILoadControl CreateLoadControl()
+    {
+        using var builder = new DefaultLoadControl.Builder();
+        return builder.SetBufferDurationsMs(2_500, 15_000, 1_000, 2_000)!.Build()!;
+    }
+
+    public void SetPreloadQueue(IReadOnlyList<NativeMediaSource> sources, int currentIndex)
+    {
+        CheckAccess();
+        ArgumentNullException.ThrowIfNull(sources);
+        if (_preload == null) return;
+        var wanted = new Dictionary<string, int>(StringComparer.Ordinal);
+        for (int i = 0; i < sources.Count; i++)
+        {
+            // Network sources only: assets are materialized files, already local.
+            if (sources[i].Kind != MediaSourceKind.Https) continue;
+            try { wanted.TryAdd(Resolve(sources[i]), i); }
+            catch (ArgumentException) { }
+        }
+        var inUse = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var session in _sessions)
+            if (session?.CurrentUri is { } uri) inUse.Add(uri);
+        // Items that left the playlist or moved: release them unless a player is
+        // using them (they are dropped on a later update).
+        var stale = new List<string>();
+        foreach (var (uri, entry) in _preloadItems)
+            if ((!wanted.TryGetValue(uri, out int rank) || rank != entry.Rank) && !inUse.Contains(uri))
+                stale.Add(uri);
+        foreach (var uri in stale)
+        {
+            _preload.Remove(_preloadItems[uri].Item);
+            _preloadItems.Remove(uri);
+        }
+        foreach (var (uri, rank) in wanted)
+        {
+            if (_preloadItems.ContainsKey(uri)) continue;
+            var item = MediaItem.FromUri(uri)!;
+            _preloadItems.Add(uri, (item, rank));
+            _preload.Add(item, Java.Lang.Integer.ValueOf(rank));
+        }
+        Volatile.Write(ref _preloadCurrent, currentIndex);
+        _preload.SetCurrentPlayingIndex(currentIndex);
+        _preload.Invalidate(); // re-rank: skipped items stop loading
+    }
+
+    /// <summary>The preloaded source for <paramref name="uri"/>, when one is managed.</summary>
+    private AndroidX.Media3.ExoPlayer.Source.IMediaSource? PreloadedSource(string uri) =>
+        _preload != null && _preloadItems.TryGetValue(uri, out var entry)
+            ? _preload.GetMediaSource(entry.Item) : null;
+
+    /// <summary>
+    /// How much of each ranked item to preload, by distance from the item on
+    /// screen: the next clip is loaded in memory (instant start), the two after
+    /// are cached on disk, the previous one keeps a short head. Nothing else.
+    /// </summary>
+    private sealed class PreloadRanking(AndroidMediaPlaybackCapability owner) : Java.Lang.Object, ITargetPreloadStatusControl
+    {
+        // Never null: Media3 dereferences the status ("not preloaded" releases work).
+        public Java.Lang.Object? GetTargetPreloadStatus(Java.Lang.Object? rankingData)
+        {
+            int distance = rankingData is Java.Lang.Integer rank
+                ? rank.IntValue() - Volatile.Read(ref owner._preloadCurrent) : int.MaxValue;
+            return distance switch
+            {
+                1 => DefaultPreloadManager.PreloadStatus.SpecifiedRangeLoaded(2_000),
+                2 or 3 => DefaultPreloadManager.PreloadStatus.SpecifiedRangeCached(3_000),
+                -1 => DefaultPreloadManager.PreloadStatus.SpecifiedRangeLoaded(1_000),
+                _ => DefaultPreloadManager.PreloadStatus.PreloadStatusNotPreloaded
+            };
         }
     }
 
@@ -221,6 +318,7 @@ public sealed class AndroidMediaPlaybackCapability : IMediaPlaybackCapability, I
         HideVideo();
         _disposed = true;
         _handler.RemoveCallbacks(_pump);
+        _preload?.Release(); // the process-wide disk cache stays open for reuse
         for (int i = 0; i < _sessions.Length; i++) _sessions[i]?.Dispose();
         _pump.Dispose(); _handler.Dispose();
         foreach (var path in _materializedAssets.Values)
@@ -273,17 +371,24 @@ public sealed class AndroidMediaPlaybackCapability : IMediaPlaybackCapability, I
         private long _lastNotificationSecond = -1;
         public MediaHandle Handle { get; }
         public event Action? SnapshotChanged;
+        /// <summary>Resolved URI of the prepared source, or null.</summary>
+        public string? CurrentUri { get; private set; }
 
         public Session(AndroidMediaPlaybackCapability owner, MediaHandle handle, MediaKind kind)
         {
             _owner = owner; Handle = handle; Kind = kind;
-            using var builder = new ExoPlayerBuilder(owner._context);
-            // Bounded buffers: several players may be warm at once (feed
-            // preloading). Start after 1 s instead of 2.5 s; never hold 50 s.
-            using var loadBuilder = new DefaultLoadControl.Builder();
-            var loadControl = loadBuilder.SetBufferDurationsMs(2_500, 15_000, 1_000, 2_000)!.Build()!;
-            builder.SetLoadControl(loadControl);
-            _player = builder.Build() ?? throw new InvalidOperationException("Media3 failed to create a player.");
+            if (kind == MediaKind.Video && owner._preloadBuilder != null)
+            {
+                // Shares the preload manager's load control and disk cache.
+                _player = owner._preloadBuilder.BuildExoPlayer() ??
+                    throw new InvalidOperationException("Media3 failed to create a player.");
+            }
+            else
+            {
+                using var builder = new ExoPlayerBuilder(owner._context);
+                builder.SetLoadControl(CreateLoadControl());
+                _player = builder.Build() ?? throw new InvalidOperationException("Media3 failed to create a player.");
+            }
             using var audioBuilder = new AudioAttributes.Builder();
             using var attributes = audioBuilder.SetUsage(C.UsageMedia)!.SetContentType(C.AudioContentTypeMusic)!.Build()!;
             _player.SetAudioAttributes(attributes, true); // Media3 alone owns focus.
@@ -305,8 +410,16 @@ public sealed class AndroidMediaPlaybackCapability : IMediaPlaybackCapability, I
             try
             {
                 string uri = _owner.Resolve(source);
-                using var item = MediaItem.FromUri(uri)!;
-                _player.SetMediaItem(item); _source = true; _player.Prepare();
+                // A preloaded source starts from data already in memory or cache.
+                if (Kind == MediaKind.Video && _owner.PreloadedSource(uri) is { } preloaded)
+                    _player.SetMediaSource(preloaded);
+                else
+                {
+                    using var item = MediaItem.FromUri(uri)!;
+                    _player.SetMediaItem(item);
+                }
+                CurrentUri = uri;
+                _source = true; _player.Prepare();
                 Poll(); _owner.Schedule();
                 if (Kind == MediaKind.Video) _owner.Present(_owner._placement);
             }
@@ -354,6 +467,7 @@ public sealed class AndroidMediaPlaybackCapability : IMediaPlaybackCapability, I
             CheckAccess();
             _revision = sourceRevision; _source = false; _wantPlay = false; _requiresUserPlay = false;
             _player.PlayWhenReady = false; _player.Stop(); _player.ClearMediaItems();
+            CurrentUri = null;
             _snapshot = new(Handle, _revision, MediaPlaybackState.Idle); Notify();
             if (_owner._videoSession == this) _owner.HideVideo();
         }

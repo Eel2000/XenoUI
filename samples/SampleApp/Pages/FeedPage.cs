@@ -13,9 +13,9 @@ namespace SampleApp.Pages;
 /// screen, a swipe settles on exactly the next or previous clip, the settled clip
 /// autoplays on loop, a tap pauses, a double tap likes with a heart burst, and the
 /// right rail carries follow, like, comments, save and share.
-/// Three warm players rotate like the reference apps: the settled clip plays while
-/// the next and previous ones are already buffered, so a swipe starts the next
-/// clip at once. Every page owns reactive state (video handle, poster, overlays),
+/// Like the reference apps, the backend preloads the start of the next clips
+/// (memory for the next one, disk cache for those after) and drops work for clips
+/// swiped past; a second player keeps the previous clip so swiping back resumes it. Every page owns reactive state (video handle, poster, overlays),
 /// so settling flips a few values instead of rebuilding the screen mid-gesture.
 /// </summary>
 public sealed class FeedPage : XenoPage
@@ -55,11 +55,13 @@ public sealed class FeedPage : XenoPage
     private readonly List<FeedComment> _postedComments = new();
     private readonly HashSet<int> _likedComments = new();
 
-    // Warm player pool: the active slot plays; the others hold neighbours.
-    private const int PoolSize = 3;
+    // Player pool: the active slot plays, the other keeps the previous clip.
+    // Preloading itself is the backend's job (IMediaPreloadCapability).
+    private const int PoolSize = 2;
     private readonly MediaController?[] _pool = new MediaController?[PoolSize];
     private readonly Action?[] _poolHandlers = new Action?[PoolSize];
-    private readonly int[] _poolClip = [-1, -1, -1];
+    private readonly int[] _poolClip = [-1, -1];
+    private IMediaPreloadCapability? _preloader;
     private readonly ulong[] _poolRevision = new ulong[PoolSize];
     private int _activeSlot = -1;
     private MediaController? _player => _activeSlot >= 0 ? _pool[_activeSlot] : null;
@@ -85,6 +87,7 @@ public sealed class FeedPage : XenoPage
     {
         ((App)Application).Feed = this;
         _post = Native.Require<IUiDispatcherCapability>().Post;
+        _preloader = Native.Get<IMediaPlaybackCapability>() as IMediaPreloadCapability;
         for (int i = 0; i < FeedCatalog.Clips.Length; i++)
         {
             var clip = FeedCatalog.Clips[i];
@@ -212,11 +215,14 @@ public sealed class FeedPage : XenoPage
     /// <summary>Stepped translucent band so white text stays readable on bright frames.</summary>
     private static XenoComponent Shade(bool top)
     {
-        var bands = new XenoComponent[7];
-        for (int i = 0; i < bands.Length; i++)
+        // 16 thin steps with an eased ramp: coarse steps show as stripes on bright frames.
+        const int steps = 16;
+        var bands = new XenoComponent[steps];
+        for (int i = 0; i < steps; i++)
         {
-            int strength = top ? bands.Length - i : i + 1;
-            bands[i] = Box(0, 22).Background((uint)(strength * 13) << 24);
+            float t = (top ? steps - i : i + 1) / (float)steps;
+            uint alpha = (uint)(t * t * 120);
+            bands[i] = Box(0, 10).Background(alpha << 24);
         }
         var band = Column(bands).CrossAxis(CrossAxisAlignment.Stretch);
         return top ? Column(band, Spacer()).CrossAxis(CrossAxisAlignment.Stretch)
@@ -518,6 +524,21 @@ public sealed class FeedPage : XenoPage
         // stays over it until this clip plays, since the shared view still shows
         // the previous clip's last frame.
         if (_activeSlot >= 0) _videoHandle[next].Value = _pool[_activeSlot]!.Handle;
+        UpdatePreloadQueue();
+    }
+
+    /// <summary>
+    /// Hands the ranked playlist to the backend. Re-ranking on every page change
+    /// is what cancels loads for clips a fast swipe skipped.
+    /// </summary>
+    private void UpdatePreloadQueue()
+    {
+        if (_preloader == null || _pool[0] == null) return;
+        var sources = new NativeMediaSource[Items.Length];
+        for (int i = 0; i < sources.Length; i++)
+            sources[i] = MediaSource.Https(Items[i].Url).NativeSource;
+        try { _preloader.SetPreloadQueue(sources, ActiveIndex); }
+        catch (InvalidOperationException) { } // backend disposed during teardown
     }
 
     /// <summary>Uncovers the native video once the settled clip is playing.</summary>
@@ -528,8 +549,6 @@ public sealed class FeedPage : XenoPage
         _posterTint[_activeClip].Value = 0x00000000;
         _posterIcon[_activeClip].Value = 0x00000000;
         _posterTitle[_activeClip].Value = 0x00000000;
-        // The current clip got the bandwidth first; now warm up its neighbours.
-        PreloadNeighbours();
     }
 
     // ── Playback ─────────────────────────────────────────────────────
@@ -583,22 +602,6 @@ public sealed class FeedPage : XenoPage
         // that position, while seeking back to 0 would download it again.
         Try(_pool[_activeSlot]!, p => { if (!_userPaused) p.Play(); });
         UpdatePlayback();
-    }
-
-    /// <summary>Buffers the next page first, then the previous one, in idle players.</summary>
-    private void PreloadNeighbours()
-    {
-        if (_activeSlot < 0) return;
-        int reserved = -1;
-        foreach (int page in (ReadOnlySpan<int>)[ActiveIndex + 1, ActiveIndex - 1])
-        {
-            if ((uint)page >= (uint)Items.Length) continue;
-            int clip = Array.IndexOf(FeedCatalog.Clips, Items[page]);
-            int slot = AcquireSlot(clip, keepFree: reserved);
-            if (slot < 0 || slot == _activeSlot) continue;
-            Load(slot, clip);
-            reserved = slot;
-        }
     }
 
     private void Run(Action<MediaController> action)

@@ -35,6 +35,20 @@ public interface IMediaPlaybackCapability : INativeCapability
     IMediaPlaybackSession Open(MediaKind kind);
 }
 
+/// <summary>
+/// Optional short-form preloading, implemented by a media backend next to
+/// <see cref="IMediaPlaybackCapability"/>. The host ranks a playlist around the
+/// item on screen; the backend buffers the start of nearby items (memory for the
+/// next one, disk cache for those after) and drops work for items left behind.
+/// A session that later prepares one of these sources starts from that data.
+/// Control thread only.
+/// </summary>
+public interface IMediaPreloadCapability : INativeCapability
+{
+    /// <summary>Replaces the ranked playlist; <paramref name="currentIndex"/> is on screen.</summary>
+    void SetPreloadQueue(IReadOnlyList<NativeMediaSource> sources, int currentIndex);
+}
+
 /// <summary>Sparse control-thread notifications; never delivered by the renderer.</summary>
 public interface IMediaPlaybackNotifications
 {
