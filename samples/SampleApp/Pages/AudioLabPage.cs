@@ -51,46 +51,47 @@ public sealed class AudioLabPage : XenoPage
     }
 
     public override XenoComponent Body() => Column(
-        Row(ShowcaseChrome.MenuButton(OpenNavigationDrawer),
-            Column(Text("Audio studio", 24).TextColor(ShowcaseTheme.White),
-                Text("Native playback · XenoUI controls", 11).TextColor(0xFFDDD6FE)).Gap(3))
-            .Gap(14).CrossAxis(CrossAxisAlignment.Center).Background(ShowcaseTheme.Night)
-            .Padding(Spacing.Only(left: 18, top: 42, right: 18, bottom: 22)),
+        Ui.PushedHeader("Audio", "Native playback · XenoUI controls", GoBack),
         Column(
             Column(
-                Box(100, 100, Icon(new IconDef("\uf001", ShowcaseTheme.Fa), 38).TextColor(ShowcaseTheme.White))
-                    .Background(ShowcaseTheme.Purple).CornerRadius(30).CenterContent()
+                Box(112, 112, Icon(Theme.Glyph("\uf001"), 40).TextColor(Theme.Black))
+                    .Background(Theme.Cyan).CornerRadius(56).CenterContent()
                     .AlignSelf(CrossAxisAlignment.Center),
-                Text(_source, 15).TextColor(ShowcaseTheme.Ink),
-                Text(_status, 13).TextColor(ShowcaseTheme.Purple),
-                Text(_time, 25).TextColor(ShowcaseTheme.Ink),
-                Text("Progress updates once per second without rebuilding this page.", 11).TextColor(ShowcaseTheme.Muted)
-            ).Gap(16).Padding(22).Background(ShowcaseTheme.Surface).CornerRadius(24)
+                Text(_source, 15).TextColor(Theme.Ink).AlignSelf(CrossAxisAlignment.Center),
+                Text(_status, 13).TextColor(Theme.Cyan).AlignSelf(CrossAxisAlignment.Center),
+                Text(_time, 28).TextColor(Theme.Ink).AlignSelf(CrossAxisAlignment.Center),
+                Text("Progress updates once per second without rebuilding this page.", 11)
+                    .TextColor(Theme.Muted).AlignSelf(CrossAxisAlignment.Center)
+            ).Gap(12).Padding(22).Background(Theme.Surface).CornerRadius(24)
                 .CrossAxis(CrossAxisAlignment.Stretch),
-            Row(Action("Offline tone", LoadOffline), Action("HTTPS MP3", LoadRemote)).Gap(8),
-            Row(Action("Play", () => Run(p => p.Play())), Action("Pause", () => Run(p => p.Pause())),
-                Action("Stop", () => Run(p => { p.Stop(); _stopped = true; }))).Gap(8),
-            Row(Action("−5 sec", () => Seek(-5000)), Action("+5 sec", () => Seek(5000)),
-                Action("Restart", () => Run(p => p.Seek(0)))).Gap(8),
-            Column(Text("MAKE IT YOURS", 10).TextColor(ShowcaseTheme.Purple),
-                Text(_settings, 12).TextColor(ShowcaseTheme.Ink),
-                Row(Action("Mute", () => Configure(c => c with { Volume = c.Volume == 0 ? 0.35f : 0 })),
-                    Action("Speed", () => Configure(c => c with { Speed = c.Speed == 1 ? 1.5f : 1 })),
-                    Action("Repeat", () => Configure(c => c with { Loop = !c.Loop }))).Gap(8))
-                .Gap(13).Padding(18).Background(ShowcaseTheme.PurpleSoft).CornerRadius(20),
-            Column(Text("LIFECYCLE PRESSURE TEST", 10).TextColor(ShowcaseTheme.Purple),
-                Text("Play → switch tabs → return. Playback pauses off-page; position and controller are retained.", 12).TextColor(ShowcaseTheme.Muted),
-                Text("Press Home while playing: foreground-only audio pauses. Pause during suspension must never resume by itself.", 12).TextColor(ShowcaseTheme.Muted),
-                Action("Rebuild UI (keep player)", Rebuild),
-                Text("Background service, lock-screen controls and video are not implemented yet.", 11).TextColor(ShowcaseTheme.Muted))
-                .Gap(12).Padding(18).Background(ShowcaseTheme.Surface).CornerRadius(20)
-        ).Gap(14).Padding(Spacing.Only(left: 18, top: 20, right: 18,
-            bottom: 24 + ((App)Application).FloatingNavigationClearance))
+            Row(Ui.Secondary("Offline tone", LoadOffline, 12).FlexGrow(1),
+                Ui.Secondary("HTTPS MP3", LoadRemote, 12).FlexGrow(1)).Gap(8),
+            Row(Round("\uf04a", () => Seek(-5000)),
+                Round("\uf04b", () => Run(p => p.Play()), Theme.Accent, Theme.White, 64),
+                Round("\uf04c", () => Run(p => p.Pause())),
+                Round("\uf04d", () => Run(p => { p.Stop(); _stopped = true; })),
+                Round("\uf04e", () => Seek(5000)))
+                .Gap(12).MainAxis(MainAxisAlignment.Center).CrossAxis(CrossAxisAlignment.Center),
+            Ui.Card(
+                Ui.Eyebrow("MAKE IT YOURS", Theme.Cyan),
+                Text(_settings, 12).TextColor(Theme.Ink),
+                Row(Ui.Secondary("Mute", () => Configure(c => c with { Volume = c.Volume == 0 ? 0.35f : 0 }), 12).FlexGrow(1),
+                    Ui.Secondary("Speed", () => Configure(c => c with { Speed = c.Speed == 1 ? 1.5f : 1 }), 12).FlexGrow(1),
+                    Ui.Secondary("Repeat", () => Configure(c => c with { Loop = !c.Loop }), 12).FlexGrow(1)).Gap(8),
+                Ui.Secondary("Restart from 0:00", () => Run(p => p.Seek(0)), 12)),
+            Ui.Card(
+                Ui.Eyebrow("LIFECYCLE PRESSURE TEST"),
+                Text("Play, switch tabs, return: playback pauses off-page and its position is retained.", 12).TextColor(Theme.Muted),
+                Text("Press Home while playing: foreground-only audio pauses and never resumes by itself.", 12).TextColor(Theme.Muted),
+                Ui.Secondary("Rebuild UI (keep player)", Rebuild, 12))
+        ).Gap(14).Padding(Spacing.Only(left: 16, top: 4, right: 16, bottom: 24))
             .Scrollable(_scroll).FlexGrow(1).CrossAxis(CrossAxisAlignment.Stretch)
-    ).Background(ShowcaseTheme.Canvas).CrossAxis(CrossAxisAlignment.Stretch);
+    ).Background(Theme.Canvas).CrossAxis(CrossAxisAlignment.Stretch);
 
-    private static XenoComponent Action(string title, Action tap) => Button(title, tap, 12)
-        .Background(ShowcaseTheme.Purple).CornerRadius(14).Padding(12, 13).FlexGrow(1);
+    private static XenoComponent Round(string glyph, Action tap, uint background = Theme.SurfaceHigh,
+        uint foreground = Theme.Ink, float size = 48) =>
+        Box(size, size, Icon(Theme.Glyph(glyph), size * 0.36f).TextColor(foreground))
+            .Background(background).CornerRadius(size / 2).CenterContent().Clickable(tap);
 
     private void LoadOffline() => Run(p =>
     {

@@ -1,145 +1,70 @@
+using SampleApp.Design;
+
 namespace SampleApp.Pages;
 
-/// <summary>
-/// Interactive preferences screen demonstrating conditional styling and rebuilds.
-/// </summary>
-public class SettingsPage : XenoPage
+/// <summary>Preferences: grouped switches; this small page rebuilds when one flips.</summary>
+public sealed class SettingsPage : XenoPage
 {
-    private bool _darkMode;
-    private bool _notifications = true;
-    private bool _haptics = true;
+    private readonly ScrollState _scroll = new();
+    private readonly Toggle _autoplay = new(true);
+    private readonly Toggle _dataSaver = new(false);
+    private readonly Toggle _notifications = new(true);
+    private readonly Toggle _haptics = new(true);
+    private readonly Toggle _reduceMotion = new(false);
 
-    private const uint Purple = 0xFF6D28D9;
-    private const uint PurpleSoft = 0xFFEDE9FE;
-    private const uint White = 0xFFFFFFFF;
-    private const string FA = "Font Awesome 5 Free-Solid-900";
-
-    public override XenoComponent Body()
-    {
-        uint canvas = _darkMode ? 0xFF111827 : 0xFFF6F7FB;
-        uint surface = _darkMode ? 0xFF1F2937 : White;
-        uint ink = _darkMode ? White : 0xFF111827;
-        uint muted = _darkMode ? 0xFF9CA3AF : 0xFF6B7280;
-
-        return Column(
-            Row(
-                Box(42, 42, Icon("\uf060", FA, 17).TextColor(White))
-                    .Background(0x25FFFFFF)
-                    .CornerRadius(14)
-                    .CenterContent()
-                    .Clickable(GoBack),
-                Column(
-                    Text("Preferences", 20).TextColor(White),
-                    Text("Make the experience yours", 11).TextColor(0xFFC4B5FD)
-                )
-                .Gap(2)
-                .Margin(Spacing.Only(left: 12))
-            )
-            .Background(0xFF25105A)
-            .Padding(Spacing.Only(left: 16, top: 42, right: 16, bottom: 20))
-            .CrossAxis(CrossAxisAlignment.Center),
-
+    public override XenoComponent Body() =>
+        Column(
+            Ui.PushedHeader("Preferences", "Make the experience yours", GoBack),
             Column(
-                Column(
-                    Box(72, 72,
-                        Image("xeno_logo_1")
-                            .Size(64, 64)
-                            .ScaleMode(ImageScaleMode.Fit)
-                    )
-                    .Background(White)
-                    .CornerRadius(22)
-                    .CenterContent()
-                    .Elevation(3)
-                    .AlignSelf(CrossAxisAlignment.Center),
-                    Text("XenoUI Preview", 20)
-                        .TextColor(ink)
-                        .AlignSelf(CrossAxisAlignment.Center)
-                        .Margin(Spacing.Only(top: 12)),
-                    Text("Framework showcase · v1", 12)
-                        .TextColor(muted)
-                        .AlignSelf(CrossAxisAlignment.Center)
-                        .Margin(Spacing.Only(top: 3))
-                )
-                .Background(surface)
-                .CornerRadius(20)
-                .Elevation(2)
-                .Padding(20)
-                .CrossAxis(CrossAxisAlignment.Stretch),
+                Row(
+                    AppChrome.Logo(64),
+                    Column(Text("XenoUI Preview", 18).TextColor(Theme.Ink),
+                        Text("Framework showcase · v1", 12).TextColor(Theme.Muted),
+                        Ui.Pill("UP TO DATE", Theme.GreenSoft, Theme.Green)).Gap(5).FlexGrow(1))
+                    .Gap(14).Padding(18).Background(Theme.Surface).CornerRadius(20)
+                    .CrossAxis(CrossAxisAlignment.Center),
+                Group("FEED",
+                    Setting("\uf04b", "Autoplay", "Start clips as soon as they settle", _autoplay),
+                    Setting("\uf1eb", "Data saver", "Lower resolution on cellular", _dataSaver)),
+                Group("EXPERIENCE",
+                    Setting("\uf0f3", "Notifications", "New clips from people you follow", _notifications),
+                    Setting("\uf10b", "Haptic feedback", "Feel every interaction", _haptics),
+                    Setting("\uf06e", "Reduce motion", "Shorter transitions", _reduceMotion)),
+                Ui.Primary("Done", GoBack, 15))
+                .Gap(16).Padding(Spacing.Only(left: 16, right: 16, bottom: 24))
+                .CrossAxis(CrossAxisAlignment.Stretch))
+        .Background(Theme.Canvas).CrossAxis(CrossAxisAlignment.Stretch).Scrollable(_scroll);
 
-                Text("EXPERIENCE", 11)
-                    .TextColor(muted)
-                    .Margin(Spacing.Only(left: 4, top: 4)),
-
-                Column(
-                    SettingRow("\uf186", "Dark appearance", "Switch the canvas palette", _darkMode,
-                        () => { _darkMode = !_darkMode; Rebuild(); }, ink, muted),
-                    Divider(_darkMode),
-                    SettingRow("\uf0f3", "Notifications", "Product updates and news", _notifications,
-                        () => { _notifications = !_notifications; Rebuild(); }, ink, muted),
-                    Divider(_darkMode),
-                    SettingRow("\uf11c", "Haptic feedback", "Feel every interaction", _haptics,
-                        () => { _haptics = !_haptics; Rebuild(); }, ink, muted)
-                )
-                .Background(surface)
-                .CornerRadius(20)
-                .Elevation(2)
-                .Padding(16)
-                .CrossAxis(CrossAxisAlignment.Stretch),
-
-                Button("Done", GoBack, 16)
-                    .Background(Purple)
-                    .CornerRadius(16)
-                    .Elevation(4)
-                    .Padding(20, 16)
-                    .Margin(Spacing.Only(top: 8))
-            )
-            .Gap(16)
-            .Padding(Spacing.Only(left: 18, top: 18, right: 18,
-                bottom: 18 + ((SampleApp.App)Application).FloatingNavigationClearance))
-            .CrossAxis(CrossAxisAlignment.Stretch)
-            .FlexGrow(1)
-        )
-        .Background(canvas)
-        .CrossAxis(CrossAxisAlignment.Stretch);
+    private static XenoComponent Group(string title, params XenoComponent[] rows)
+    {
+        var children = new XenoComponent[rows.Length * 2 - 1];
+        for (int i = 0; i < rows.Length; i++)
+        {
+            children[i * 2] = rows[i];
+            if (i < rows.Length - 1) children[i * 2 + 1] = Ui.Divider();
+        }
+        return Column(
+            Text(title, 11).TextColor(Theme.Faint).Margin(Spacing.Only(left: 4)),
+            Column(children).Gap(10).Padding(14).Background(Theme.Surface).CornerRadius(20)
+                .CrossAxis(CrossAxisAlignment.Stretch))
+            .Gap(8).CrossAxis(CrossAxisAlignment.Stretch);
     }
 
-    private static XenoComponent SettingRow(
-        string glyph,
-        string title,
-        string subtitle,
-        bool enabled,
-        Action onTap,
-        uint ink,
-        uint muted) =>
+    private XenoComponent Setting(string glyph, string title, string subtitle, Toggle toggle) =>
         Row(
-            Box(42, 42, Icon(glyph, FA, 15).TextColor(Purple))
-                .Background(PurpleSoft)
-                .CornerRadius(13)
-                .CenterContent(),
-            Column(
-                Text(title, 14).TextColor(ink),
-                Text(subtitle, 11).TextColor(muted).Margin(Spacing.Only(top: 2))
-            )
-            .FlexGrow(1)
-            .Margin(Spacing.Only(left: 12)),
-            Box(48, 28,
-                Box(22, 22)
-                    .Background(White)
-                    .CornerRadius(11)
-                    .AlignSelf(enabled ? CrossAxisAlignment.End : CrossAxisAlignment.Start)
-            )
-            .Background(enabled ? Purple : 0xFFD1D5DB)
-            .CornerRadius(14)
-            .Padding(3)
-            .CenterContent()
-            .Clickable(onTap)
-        )
-        .CrossAxis(CrossAxisAlignment.Center)
-        .Padding(Spacing.Symmetric(vertical: 4))
-        .Clickable(onTap);
+            Box(40, 40, Icon(Theme.Glyph(glyph), 15).TextColor(Theme.Accent))
+                .Background(Theme.AccentSoft).CornerRadius(13).CenterContent(),
+            Column(Text(title, 14).TextColor(Theme.Ink), Text(subtitle, 11).TextColor(Theme.Muted))
+                .Gap(2).FlexGrow(1),
+            Row(Box(22, 22).Background(Theme.White).CornerRadius(11))
+                .MainAxis(toggle.On ? MainAxisAlignment.End : MainAxisAlignment.Start)
+                .Width(48).Height(28).Padding(3)
+                .Background(toggle.On ? Theme.Accent : 0xFF3A3A48).CornerRadius(14))
+        .Gap(12).CrossAxis(CrossAxisAlignment.Center)
+        .Clickable(() => { toggle.On = !toggle.On; Rebuild(); });
 
-    private static XenoComponent Divider(bool dark) =>
-        Box(0, 1)
-            .Background(dark ? 0xFF374151 : 0xFFE5E7EB)
-            .Margin(Spacing.Symmetric(vertical: 11));
+    private sealed class Toggle(bool on)
+    {
+        internal bool On { get; set; } = on;
+    }
 }

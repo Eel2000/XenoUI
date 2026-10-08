@@ -1,158 +1,517 @@
 using SampleApp.Design;
 using SampleApp.Services;
-using XenoUI.Core.Compositor;
 using XenoUI.Core.Hooks;
 using XenoUI.Core.NativeTunnel;
+using XenoUI.Core.Text;
 using XenoUI.Media;
 using MediaController = XenoUI.Media.MediaController;
 
 namespace SampleApp.Pages;
 
-/// <summary>Bounded single-player feed. All commands and composition stay off the render path.</summary>
+/// <summary>
+/// Short-video feed with the behaviour of the familiar vertical apps: one clip per
+/// screen, a swipe settles on exactly the next or previous clip, the settled clip
+/// autoplays on loop, a tap pauses, a double tap likes with a heart burst, and the
+/// right rail carries follow, like, comments, save and share.
+/// A single native player follows the settled page; other pages show a poster.
+/// Playback, progress and counters update reactive state: only page changes rebuild.
+/// </summary>
 public sealed class FeedPage : XenoPage
 {
-    private readonly State<string> _status = new("Connecting…");
-    private readonly State<string> _time = new("00:00");
-    private readonly State<string> _play = new("Pause");
-    private readonly State<string> _sound = new("Sound off");
-    private readonly LazyListState _list = new();
+    private const int DoubleTapMilliseconds = 260;
+
+    private readonly LazyListState _forYouState = new();
+    private readonly LazyListState _followingState = new();
+    private readonly HashSet<string> _followed = new(StringComparer.Ordinal);
     private readonly bool[] _liked = new bool[FeedCatalog.Clips.Length];
     private readonly bool[] _saved = new bool[FeedCatalog.Clips.Length];
+    private readonly State<uint>[] _likeColor = NewStates(FeedCatalog.Clips.Length, Theme.White);
+    private readonly State<string>[] _likeCount = new State<string>[FeedCatalog.Clips.Length];
+    private readonly State<uint>[] _saveColor = NewStates(FeedCatalog.Clips.Length, Theme.White);
+    private readonly State<string>[] _saveCount = new State<string>[FeedCatalog.Clips.Length];
+    private readonly State<string>[] _followGlyph = new State<string>[FeedCatalog.Clips.Length];
+    private readonly State<uint>[] _followColor = NewStates(FeedCatalog.Clips.Length, Theme.Accent);
+
+    private readonly State<float> _progress = new(0);
+    private readonly State<string> _centerGlyph = new("");
+    private readonly State<string> _heart = new("");
+    private readonly State<string> _status = new("");
+    private readonly State<string> _toast = new("");
+    private readonly State<uint> _toastBackground = new(0x00000000);
+
+    private readonly TextEditController _commentInput = new();
+    private readonly List<FeedComment> _postedComments = new();
+    private readonly HashSet<int> _likedComments = new();
+
     private MediaController? _player;
-    private int _index;
-    private bool _comments;
+    private Action<Action>? _post;
+    private FeedClip[] _following = [];
+    private int _tab; // 0 = For You, 1 = Following
+    private int _forYouIndex, _followingIndex;
+    private bool _commentsOpen;
+    private bool _userPaused;
+    private long _lastTapAt;
+    private int _tapSerial, _heartSerial, _toastSerial;
     private ulong _sourceRevision;
-    private long _lastSecond = -1;
+    private string? _loadedUrl;
+
+    private FeedClip[] Items => _tab == 0 ? FeedCatalog.Clips : _following;
+    private LazyListState ActiveState => _tab == 0 ? _forYouState : _followingState;
+    private int ActiveIndex
+    {
+        get => _tab == 0 ? _forYouIndex : _followingIndex;
+        set { if (_tab == 0) _forYouIndex = value; else _followingIndex = value; }
+    }
+    private FeedClip? Current => ActiveIndex < Items.Length ? Items[ActiveIndex] : null;
+
+    public override void OnCreate()
+    {
+        ((App)Application).Feed = this;
+        _post = Native.Require<IUiDispatcherCapability>().Post;
+        for (int i = 0; i < FeedCatalog.Clips.Length; i++)
+        {
+            var clip = FeedCatalog.Clips[i];
+            _likeCount[i] = new(Ui.Count(clip.Likes));
+            _saveCount[i] = new(Ui.Count(clip.Saves));
+            _followGlyph[i] = new("\uf067");
+        }
+        _forYouState.PageChanged += page => OnPageSettled(0, page);
+        _followingState.PageChanged += page => OnPageSettled(1, page);
+    }
 
     public override void OnActivated()
     {
         if (Native.Get<INativeVideoOutputCapability>() == null)
-        { _status.Value = "Video output is not available on this platform yet"; return; }
+        {
+            _status.Value = "Video playback is available on Android";
+            return;
+        }
         bool mount = _player == null;
         _player ??= ((App)Application).GetDemoVideo();
-        _player.Changed -= UpdateStatus;
-        _player.Changed += UpdateStatus;
+        _player.Changed -= UpdatePlayback;
+        _player.Changed += UpdatePlayback;
         _player.Resume();
-        if (_sourceRevision == 0) _player.Configure(_player.Configuration with { Volume = 0 });
-        if (_sourceRevision == 0 || _sourceRevision != _player.Snapshot.SourceRevision) Load();
+        // Another screen (Video lab) may have used the shared player meanwhile.
+        if (_sourceRevision == 0 || _sourceRevision != _player.Snapshot.SourceRevision)
+            LoadCurrent();
         if (mount) Rebuild();
-        UpdateStatus();
+        UpdatePlayback();
     }
 
     public override void OnDeactivated()
     {
-        if (_player != null) { _player.Changed -= UpdateStatus; _player.Suspend(); }
+        if (_player != null) { _player.Changed -= UpdatePlayback; _player.Suspend(); }
     }
-    public override void OnDestroy() { if (_player != null) _player.Changed -= UpdateStatus; }
+
+    public override void OnDestroy() { if (_player != null) _player.Changed -= UpdatePlayback; }
     internal void Suspend() => _player?.Suspend();
     internal void Resume() => _player?.Resume();
 
+    /// <summary>Opens the feed on a given For You clip (from Home).</summary>
+    internal void ShowClip(int index)
+    {
+        if ((uint)index >= (uint)FeedCatalog.Clips.Length) return;
+        _tab = 0;
+        _commentsOpen = false;
+        _forYouIndex = index;
+        _forYouState.ScrollToPage(index);
+        _userPaused = false;
+        if (_player != null) LoadCurrent();
+        Rebuild();
+    }
+
+    // ── Composition ──────────────────────────────────────────────────
+
     public override XenoComponent Body()
     {
-        return Column(
-            Row(ShowcaseChrome.MenuButton(OpenNavigationDrawer),
-                Column(Text("For you", 25).TextColor(ShowcaseTheme.White),
-                    Text("XENO SHORTS / ONLINE", 10).TextColor(0xFF22D3EE)).Gap(3),
-                Spacer(), Text($"{_index + 1} / {FeedCatalog.Clips.Length}", 13).TextColor(ShowcaseTheme.White))
-                .Gap(14).CrossAxis(CrossAxisAlignment.Center)
-                .Padding(Spacing.Only(left: 18, right: 18, top: 42, bottom: 16)),
-            LazyColumn(FeedCatalog.Clips, BuildClip, key: clip => clip.Url, state: _list)
-                .FlexGrow(1).CrossAxis(CrossAxisAlignment.Stretch)
-                .Padding(Spacing.Only(bottom: 24 + ((App)Application).FloatingNavigationClearance))
-        ).Background(ShowcaseTheme.Night).CrossAxis(CrossAxisAlignment.Stretch);
-    }
-
-    private XenoComponent BuildClip(FeedClip clip)
-    {
-        int index = Array.IndexOf(FeedCatalog.Clips, clip);
-        bool active = index == _index;
+        // The open sheet owns vertical gestures; the clip under it stays put.
+        ActiveState.UserScrollEnabled = !_commentsOpen;
         return ZStack(
-            active && _player != null ? MediaView.Video(_player, 460) :
-                Box(0, 460, Column(Icon(new IconDef("\uf04b", ShowcaseTheme.Fa), 42).TextColor(0xFF22D3EE),
-                    Text("Tap Play to stream", 13).TextColor(ShowcaseTheme.White)).Gap(12).CenterContent())
-                    .Background(0xFF080B16).CenterContent().Clickable(() => Select(index)),
+            Items.Length == 0 ? FollowingEmpty() :
+                VerticalPager(Items, BuildPage, key: clip => clip.Url, state: ActiveState),
+            TopBar(),
+            Toast(),
+            _commentsOpen ? CommentsSheet() : XenoComponent.None
+        ).Background(Theme.Black).CrossAxis(CrossAxisAlignment.Stretch);
+    }
+
+    private XenoComponent BuildPage(FeedClip clip, int index)
+    {
+        int catalogIndex = Array.IndexOf(FeedCatalog.Clips, clip);
+        bool active = index == ActiveIndex && _player != null;
+        return ZStack(
+            active ? Box(0, 0).Background(Theme.Black).NativeVideo(_player!.Handle) : Poster(clip),
+            Shade(top: true),
+            Shade(top: false),
+            // Tap layer below the controls: single tap pauses, double tap likes.
+            Box(0, 0).Clickable(() => OnSurfaceTap(catalogIndex)),
+            active ? Box(0, 0, Text(_centerGlyph, 64).FontFamily(Theme.Fa).TextColor(0xB3FFFFFF))
+                .CenterContent() : XenoComponent.None,
+            active ? Box(0, 0, Text(_heart, 104).FontFamily(Theme.Fa).TextColor(Theme.Accent))
+                .CenterContent() : XenoComponent.None,
             Column(
-                Row(Text((index + 1).ToString("00") + " / SHORTS", 10).TextColor(0xFF22D3EE), Spacer(),
-                    Text($"{clip.Seconds}s", 11).TextColor(ShowcaseTheme.White)),
                 Spacer(),
+                Row(Details(clip).FlexGrow(1), Rail(clip, catalogIndex))
+                    .Gap(12).CrossAxis(CrossAxisAlignment.End)
+                    .Padding(Spacing.Only(left: 14, right: 10, bottom: 14)),
+                active ? Text(_status, 11).TextColor(Theme.Amber).Padding(Spacing.Only(left: 14, bottom: 6))
+                    : XenoComponent.None,
+                active ? LinearProgress(_progress, 2, 0x33FFFFFF, Theme.White) : Box(0, 2).Background(0x33FFFFFF))
+                .CrossAxis(CrossAxisAlignment.Stretch)
+        ).CrossAxis(CrossAxisAlignment.Stretch).Background(Theme.Black);
+    }
+
+    /// <summary>Tinted poster with the clip's mark, shown until a page becomes active.</summary>
+    private static XenoComponent Poster(FeedClip clip) =>
+        Column(
+            Icon(Theme.Glyph("\uf04b"), 46).TextColor(0x66FFFFFF),
+            Text(clip.Title, 15).TextColor(0x99FFFFFF))
+        .Gap(14).CenterContent().Background(clip.Tint);
+
+    /// <summary>Stepped translucent band so white text stays readable on bright frames.</summary>
+    private static XenoComponent Shade(bool top)
+    {
+        var bands = new XenoComponent[7];
+        for (int i = 0; i < bands.Length; i++)
+        {
+            int strength = top ? bands.Length - i : i + 1;
+            bands[i] = Box(0, 22).Background((uint)(strength * 13) << 24);
+        }
+        var band = Column(bands).CrossAxis(CrossAxisAlignment.Stretch);
+        return top ? Column(band, Spacer()).CrossAxis(CrossAxisAlignment.Stretch)
+            : Column(Spacer(), band).CrossAxis(CrossAxisAlignment.Stretch);
+    }
+
+    private static XenoComponent Details(FeedClip clip) =>
+        Column(
+            Text(clip.Author, 16).TextColor(Theme.White),
+            Text(clip.Caption, 13).TextColor(0xF0FFFFFF).MaxLines(2, ellipsis: true),
+            Row(Icon(Theme.Glyph("\uf001"), 11).TextColor(Theme.White),
+                Text(clip.Sound, 12).TextColor(Theme.White).MaxLines(1, ellipsis: true).FlexGrow(1))
+                .Gap(7).CrossAxis(CrossAxisAlignment.Center))
+        .Gap(7).CrossAxis(CrossAxisAlignment.Stretch);
+
+    private XenoComponent Rail(FeedClip clip, int catalogIndex) =>
+        Column(
+            ZStack(
+                Box(50, 50, Image("avatar").Size(46, 46).CornerRadius(23).ScaleMode(ImageScaleMode.Cover))
+                    .Background(Theme.White).CornerRadius(25).CenterContent(),
+                Box(22, 22, Text(_followGlyph[catalogIndex], 10).FontFamily(Theme.Fa).TextColor(Theme.White))
+                    .Background(_followColor[catalogIndex]).CornerRadius(11).CenterContent()
+                    .Margin(Spacing.Only(left: 14, top: 40)))
+                .Size(50, 62).Clickable(() => ToggleFollow(clip.Author)),
+            RailAction(Text("\uf004", 30).FontFamily(Theme.Fa).TextColor(_likeColor[catalogIndex]),
+                Text(_likeCount[catalogIndex], 12).TextColor(Theme.White), () => ToggleLike(catalogIndex, burst: false)),
+            RailAction(Icon(Theme.Glyph("\uf075"), 28).TextColor(Theme.White),
+                Text(Ui.Count(clip.Comments + _postedComments.Count), 12).TextColor(Theme.White), OpenComments),
+            RailAction(Text("\uf02e", 27).FontFamily(Theme.Fa).TextColor(_saveColor[catalogIndex]),
+                Text(_saveCount[catalogIndex], 12).TextColor(Theme.White), () => ToggleSave(catalogIndex)),
+            RailAction(Icon(Theme.Glyph("\uf064"), 27).TextColor(Theme.White),
+                Text(Ui.Count(clip.Shares), 12).TextColor(Theme.White), () => Share(clip)),
+            Box(46, 46, Box(22, 22, Image("avatar").Size(20, 20).CornerRadius(10).ScaleMode(ImageScaleMode.Cover))
+                    .Background(0xFF3A3A48).CornerRadius(11).CenterContent())
+                .Background(0xFF1B1B22).CornerRadius(23).CenterContent().Margin(Spacing.Only(top: 6)))
+        .Gap(14).Width(62).CrossAxis(CrossAxisAlignment.Center);
+
+    private static XenoComponent RailAction(XenoComponent icon, XenoComponent label, Action tap) =>
+        Column(icon, label).Gap(3).CenterContent().Width(62).Clickable(tap);
+
+    private XenoComponent TopBar() =>
+        Column(
+            Row(
+                Box(40, 40, Icon(Theme.Glyph("\uf0c9"), 17).TextColor(Theme.White))
+                    .CenterContent().Clickable(OpenNavigationDrawer),
+                Spacer(),
+                Tab("Following", 1),
+                Box(1, 14).Background(0x66FFFFFF),
+                Tab("For You", 0),
+                Spacer(),
+                Box(40, 40, Icon(Theme.Glyph("\uf002"), 18).TextColor(Theme.White))
+                    .CenterContent().Clickable(() => ((App)Application).SelectTab(1)))
+                .Gap(10).CrossAxis(CrossAxisAlignment.Center)
+                .Padding(Spacing.Only(left: 8, top: 40, right: 8)),
+            Spacer())
+        .CrossAxis(CrossAxisAlignment.Stretch);
+
+    private XenoComponent Tab(string label, int tab)
+    {
+        bool selected = _tab == tab;
+        return Column(
+                Text(label, 16).TextColor(selected ? Theme.White : 0x99FFFFFF),
+                Box(selected ? 26 : 0, 3).Background(Theme.White).CornerRadius(2))
+            .Gap(5).CrossAxis(CrossAxisAlignment.Center).Padding(4, 4)
+            .Clickable(() => SwitchTab(tab));
+    }
+
+    private XenoComponent FollowingEmpty() =>
+        Column(
+            Icon(Theme.Glyph("\uf0c0"), 44).TextColor(0x66FFFFFF),
+            Text("No followed creators yet", 18).TextColor(Theme.White),
+            Text("Tap + on a creator's avatar in For You to see their clips here.", 13)
+                .TextColor(Theme.Muted).TextAlign(TextAlignment.Center),
+            Ui.Primary("Browse For You", () => SwitchTab(0)))
+        .Gap(14).CenterContent().Padding(36).Background(Theme.Black);
+
+    private XenoComponent Toast() =>
+        Column(
+            Spacer(),
+            Row(Spacer(),
+                Text(_toast, 13).TextColor(Theme.White).Background(_toastBackground)
+                    .CornerRadius(12).Padding(16, 10),
+                Spacer()),
+            Spacer())
+        .CrossAxis(CrossAxisAlignment.Stretch);
+
+    private XenoComponent CommentsSheet()
+    {
+        var clip = Current;
+        int total = (clip?.Comments ?? 0) + _postedComments.Count;
+        var all = new List<FeedComment>(_postedComments.Count + FeedCatalog.Comments.Length);
+        for (int i = _postedComments.Count - 1; i >= 0; i--) all.Add(_postedComments[i]);
+        all.AddRange(FeedCatalog.Comments);
+        return Column(
+            Box(0, 0).FlexGrow(2).Background(0x66000000).Clickable(CloseComments),
+            // Transparent catch-all: taps on the sheet never reach the clip below.
+            ZStack(Box(0, 0).Clickable(static () => { }), Column(
+                Row(Spacer(), Text($"{Ui.Count(total)} comments", 13).TextColor(Theme.Ink), Spacer(),
+                    Box(30, 30, Icon(Theme.Glyph("\uf00d"), 13).TextColor(Theme.Ink))
+                        .CenterContent().Clickable(CloseComments))
+                    .CrossAxis(CrossAxisAlignment.Center).Padding(Spacing.Only(left: 46, right: 12, top: 12, bottom: 6)),
+                LazyColumn(all, CommentRow, key: c => c.Author + c.Text)
+                    .FlexGrow(1).CrossAxis(CrossAxisAlignment.Stretch).Padding(Spacing.Only(left: 16, right: 16)),
+                Divider(),
                 Row(
-                    Column(
-                        Text("@samplelib", 13).TextColor(0xFF22D3EE),
-                        Text(clip.Title, 23).TextColor(ShowcaseTheme.White),
-                        Text(clip.Caption, 12).TextColor(0xFFD1D5E5),
-                        active ? Row(Text(_status, 10).TextColor(0xFFC4B5FD).FlexGrow(1),
-                            Text(_time, 10).TextColor(ShowcaseTheme.White)).Gap(8) : XenoComponent.None,
-                        Row(active ? ReactiveAction(_play, TogglePlay, 0xCCE11D48) :
-                                Action("Play clip", () => Select(index)),
-                            active ? ReactiveAction(_sound, ToggleSound, 0xCC202744) : XenoComponent.None).Gap(8),
-                        active ? Action("Retry", Load) : XenoComponent.None,
-                        active && _comments ? Text("Demo chat · local preview, no social backend", 11)
-                            .TextColor(ShowcaseTheme.White).Padding(10).Background(0xCC202744) : XenoComponent.None
-                    ).FlexGrow(1).Gap(8).Padding(12).Background(0xBB11152A)
-                        .CrossAxis(CrossAxisAlignment.Stretch),
-                    Column(
-                        Social("\uf004", _liked[index] ? "Liked" : "Like", () => { _liked[index] = !_liked[index]; Rebuild(); }),
-                        Social("\uf075", "Chat", () => { if (!active) Select(index); _comments = !_comments; Rebuild(); }),
-                        Social("\uf02e", _saved[index] ? "Saved" : "Save", () => { _saved[index] = !_saved[index]; Rebuild(); })
-                    ).Width(54).Gap(10).Background(0x7711152A).CenterContent()
-                ).Gap(8).CrossAxis(CrossAxisAlignment.End)
-            ).Height(460).Padding(12).CrossAxis(CrossAxisAlignment.Stretch)
-        ).Height(460).CrossAxis(CrossAxisAlignment.Stretch).Margin(Spacing.Only(bottom: 12));
+                    Avatar(34),
+                    TextField(_commentInput, "Add comment...", new TextInputConfiguration(
+                            NativeKeyboardType.Text, NativeInputAction.Send,
+                            AccessibilityLabel: "Add a comment"),
+                        onAction: action => { if (action == NativeInputAction.Send) PostComment(); })
+                        .Height(44).CornerRadius(22).Background(Theme.Field).FlexGrow(1),
+                    Box(40, 40, Icon(Theme.Glyph("\uf1d8"), 16).TextColor(Theme.White))
+                        .Background(Theme.Accent).CornerRadius(20).CenterContent().Clickable(PostComment))
+                    .Gap(10).CrossAxis(CrossAxisAlignment.Center).Padding(12))
+                .CrossAxis(CrossAxisAlignment.Stretch))
+                .FlexGrow(3).Background(Theme.Surface).CornerRadius(18).CrossAxis(CrossAxisAlignment.Stretch))
+            .CrossAxis(CrossAxisAlignment.Stretch);
     }
 
-    private static XenoComponent Action(string label, Action tap) => Button(label, tap, 12)
-        .Background(ShowcaseTheme.NightSoft).CornerRadius(14).Padding(12).FlexGrow(1);
-    private static XenoComponent ReactiveAction(State<string> label, Action tap, uint color) =>
-        ZStack(Text(label, 12).TextColor(ShowcaseTheme.White)).Background(color)
-            .CornerRadius(14).Padding(12).CenterContent().FlexGrow(1).Clickable(tap);
-    private static XenoComponent Social(string glyph, string label, Action tap) => Column(
-        Icon(new IconDef(glyph, ShowcaseTheme.Fa), 22).TextColor(ShowcaseTheme.White),
-        Text(label, 10).TextColor(0xFFC4B5FD)).Gap(6).CenterContent().Height(60).Clickable(tap);
+    private static XenoComponent Divider() => Box(0, 1).Background(Theme.Line);
 
-    private void Select(int index)
+    /// <summary>The bundled avatar is a dark outline: give it a light disc on dark sheets.</summary>
+    private static XenoComponent Avatar(float size) =>
+        Box(size, size, Image("avatar").Size(size - 4, size - 4).CornerRadius((size - 4) / 2)
+                .ScaleMode(ImageScaleMode.Cover))
+            .Background(0xFFE9E9F0).CornerRadius(size / 2).CenterContent();
+
+    private XenoComponent CommentRow(FeedComment comment)
     {
-        _index = index;
-        _comments = false;
-        Load(); Rebuild();
+        int id = (comment.Author + comment.Text).GetHashCode();
+        bool liked = _likedComments.Contains(id);
+        return Row(
+                Avatar(36),
+                Column(
+                    Text(comment.Author, 12).TextColor(Theme.Muted),
+                    Text(comment.Text, 14).TextColor(Theme.Ink),
+                    Text(comment.Age + "   Reply", 11).TextColor(Theme.Faint))
+                    .Gap(4).FlexGrow(1),
+                Column(Icon(Theme.Glyph("\uf004"), 14).TextColor(liked ? Theme.Accent : Theme.Faint),
+                        Text(Ui.Count(comment.Likes + (liked ? 1 : 0)), 10).TextColor(Theme.Muted))
+                    .Gap(3).CenterContent().Width(36).Clickable(() =>
+                    {
+                        if (!_likedComments.Add(id)) _likedComments.Remove(id);
+                        Rebuild();
+                    }))
+            .Gap(11).Padding(Spacing.Symmetric(vertical: 10)).CrossAxis(CrossAxisAlignment.Start);
     }
-    private void Load() => Run(p =>
+
+    // ── Gestures and actions ─────────────────────────────────────────
+
+    private void OnSurfaceTap(int catalogIndex)
     {
-        p.Configure(p.Configuration with { Loop = true });
-        p.Prepare(MediaSource.Https(FeedCatalog.Clips[_index].Url));
-        _sourceRevision = p.Snapshot.SourceRevision;
-        _lastSecond = -1;
-        p.Play();
-    });
-    private void TogglePlay() => Run(p => { if (p.DesiredPlay) p.Pause(); else p.Play(); });
-    private void ToggleSound() => Run(p => p.Configure(p.Configuration with { Volume = p.Configuration.Volume == 0 ? .35f : 0 }));
+        long now = Environment.TickCount64;
+        if (now - _lastTapAt <= DoubleTapMilliseconds)
+        {
+            _lastTapAt = 0;
+            _tapSerial++; // cancels the pending single tap
+            if (!_liked[catalogIndex]) ToggleLike(catalogIndex, burst: true);
+            else ShowHeart();
+            return;
+        }
+        _lastTapAt = now;
+        int serial = ++_tapSerial;
+        After(DoubleTapMilliseconds, () => { if (serial == _tapSerial) TogglePlay(); });
+    }
+
+    private void TogglePlay()
+    {
+        if (_player == null) return;
+        _userPaused = _player.DesiredPlay;
+        Run(p => { if (_userPaused) p.Pause(); else p.Play(); });
+    }
+
+    private void ToggleLike(int index, bool burst)
+    {
+        _liked[index] = !_liked[index];
+        var clip = FeedCatalog.Clips[index];
+        _likeColor[index].Value = _liked[index] ? Theme.Accent : Theme.White;
+        _likeCount[index].Value = Ui.Count(clip.Likes + (_liked[index] ? 1 : 0));
+        if (burst) ShowHeart();
+    }
+
+    private void ShowHeart()
+    {
+        _heart.Value = "\uf004";
+        int serial = ++_heartSerial;
+        After(650, () => { if (serial == _heartSerial) _heart.Value = ""; });
+    }
+
+    private void ToggleSave(int index)
+    {
+        _saved[index] = !_saved[index];
+        _saveColor[index].Value = _saved[index] ? Theme.Amber : Theme.White;
+        _saveCount[index].Value = Ui.Count(FeedCatalog.Clips[index].Saves + (_saved[index] ? 1 : 0));
+        ShowToast(_saved[index] ? "Added to Favorites" : "Removed from Favorites");
+    }
+
+    private void ToggleFollow(string author)
+    {
+        bool follow = _followed.Add(author);
+        if (!follow) _followed.Remove(author);
+        for (int i = 0; i < FeedCatalog.Clips.Length; i++)
+        {
+            if (FeedCatalog.Clips[i].Author != author) continue;
+            _followGlyph[i].Value = follow ? "\uf00c" : "\uf067";
+            _followColor[i].Value = follow ? 0xFF2B2B36 : Theme.Accent;
+        }
+        ShowToast(follow ? $"Following {author}" : $"Unfollowed {author}");
+    }
+
+    private void Share(FeedClip clip)
+    {
+        Native.Get<IClipboardCapability>()?.SetText(clip.Url);
+        ShowToast("Link copied");
+    }
+
+    private void ShowToast(string message)
+    {
+        _toast.Value = message;
+        _toastBackground.Value = 0xE6202028;
+        int serial = ++_toastSerial;
+        After(1600, () =>
+        {
+            if (serial != _toastSerial) return;
+            _toast.Value = "";
+            _toastBackground.Value = 0x00000000;
+        });
+    }
+
+    private void OpenComments() { _commentsOpen = true; Rebuild(); }
+    private void CloseComments() { _commentsOpen = false; Rebuild(); }
+
+    private void PostComment()
+    {
+        string text = _commentInput.Value.Text.Trim();
+        if (text.Length == 0) return;
+        _postedComments.Add(new FeedComment("you", text, "now", 0));
+        _commentInput.SetValue(new TextEditingValue("", new TextSelection(0, 0)));
+        Rebuild();
+    }
+
+    private void SwitchTab(int tab)
+    {
+        if (tab == _tab) return;
+        if (tab == 1)
+        {
+            // Snapshot: the pager keeps a stable list until the tab is shown again.
+            var following = new List<FeedClip>();
+            foreach (var clip in FeedCatalog.Clips)
+                if (_followed.Contains(clip.Author)) following.Add(clip);
+            _following = following.ToArray();
+            _followingIndex = Math.Min(_followingIndex, Math.Max(0, _following.Length - 1));
+            _followingState.ScrollToPage(_followingIndex);
+        }
+        _tab = tab;
+        _commentsOpen = false;
+        _userPaused = false;
+        if (Current != null) LoadCurrent();
+        else _player?.Pause();
+        Rebuild();
+    }
+
+    private void OnPageSettled(int tab, int page)
+    {
+        if (tab != _tab || page == ActiveIndex || page >= Items.Length) return;
+        ActiveIndex = page;
+        _commentsOpen = false;
+        _userPaused = false;
+        _heart.Value = "";
+        LoadCurrent();
+        Rebuild(); // moves the single native video surface to the settled page
+    }
+
+    // ── Playback ─────────────────────────────────────────────────────
+
+    private void LoadCurrent()
+    {
+        var clip = Current;
+        if (clip == null || _player == null) return;
+        _progress.Value = 0;
+        _centerGlyph.Value = "";
+        Run(p =>
+        {
+            p.Configure(p.Configuration with { Loop = true, Volume = 1 });
+            if (_loadedUrl != clip.Url || _sourceRevision != p.Snapshot.SourceRevision)
+            {
+                p.Prepare(MediaSource.Https(clip.Url));
+                _loadedUrl = clip.Url;
+                _sourceRevision = p.Snapshot.SourceRevision;
+            }
+            if (!_userPaused) p.Play();
+        });
+    }
+
     private void Run(Action<MediaController> action)
     {
         if (_player == null) return;
-        try { action(_player); UpdateStatus(); }
+        try { action(_player); UpdatePlayback(); }
         catch (Exception e) when (e is InvalidOperationException or NotSupportedException or ArgumentException or IOException)
-        { _status.Value = "Unable to play. Check your connection, then Retry. " + e.Message; }
+        { _status.Value = "Can't play this video. Check your connection."; }
     }
-    private void UpdateStatus()
+
+    private void UpdatePlayback()
     {
         if (_player == null) return;
         _player.Synchronize();
         var s = _player.Snapshot;
-        // Reject a changed remote asset longer than the promised feed limit.
-        if (s.DurationMilliseconds > 60000)
-        { _player.Pause(); _status.Value = "Clip rejected: longer than one minute."; _play.Value = "Rejected"; return; }
+        if (s.DurationMilliseconds > 60_000)
+        {
+            _player.Pause();
+            _status.Value = "Clip rejected: longer than one minute";
+            return;
+        }
         _status.Value = s.State switch
         {
-            MediaPlaybackState.Playing => "Playing · repeat on",
-            MediaPlaybackState.Paused => "Paused",
-            MediaPlaybackState.Failed => "Connection or decoder error · Retry",
-            MediaPlaybackState.Preparing or MediaPlaybackState.Buffering => "Buffering…",
-            _ => "Press Retry to load this clip"
+            // Like the reference apps: buffering is silent, only failures speak.
+            MediaPlaybackState.Failed => "Can't play this video · swipe to the next one",
+            _ => ""
         };
-        _play.Value = _player.DesiredPlay ? "Pause" : "Play";
-        _sound.Value = _player.Configuration.Volume == 0 ? "Sound off" : "Sound on";
-        long second = s.PositionMilliseconds / 1000;
-        if (second == _lastSecond) return;
-        _lastSecond = second;
-        _time.Value = $"{second / 60:00}:{second % 60:00}";
+        _centerGlyph.Value = _userPaused && !_player.DesiredPlay ? "\uf04b" : "";
+        _progress.Value = s.DurationMilliseconds > 0
+            ? Math.Clamp(s.PositionMilliseconds / (float)s.DurationMilliseconds, 0, 1) : 0;
+    }
+
+    /// <summary>Runs <paramref name="action"/> on the UI thread after a delay.</summary>
+    private void After(int milliseconds, Action action)
+    {
+        var post = _post;
+        if (post == null) return;
+        _ = Task.Delay(milliseconds).ContinueWith(_ => post(action), TaskScheduler.Default);
+    }
+
+    private static State<uint>[] NewStates(int count, uint value)
+    {
+        var states = new State<uint>[count];
+        for (int i = 0; i < count; i++) states[i] = new State<uint>(value);
+        return states;
     }
 }

@@ -1,3 +1,4 @@
+using SampleApp.Design;
 using SampleApp.Services;
 
 namespace SampleApp.Pages;
@@ -10,11 +11,10 @@ public sealed class ArticleDetailsPage : XenoPage<ArticleDetailsArgs>
     private ScrollState _scroll = new();
     private int _displayedId;
     private volatile bool _destroyed;
-    private const uint Purple = 0xFF6D28D9, Ink = 0xFF111827, Muted = 0xFF6B7280;
 
     public override void OnCreate()
     {
-        _model = ((SampleApp.App)Application).ArticleDetails;
+        _model = ((App)Application).ArticleDetails;
         _model.Changed += OnChanged;
     }
 
@@ -27,7 +27,9 @@ public sealed class ArticleDetailsPage : XenoPage<ArticleDetailsArgs>
     public override XenoComponent Body()
     {
         var article = _model.Article;
-        if (article is null) return Column(Text("No article selected."), Button("Back", GoBack)).Padding(24);
+        if (article is null)
+            return Column(Text("No article selected.", 15).TextColor(Theme.Ink), Ui.Secondary("Back", GoBack))
+                .Gap(12).Padding(24).Background(Theme.Canvas);
         if (_displayedId != article.Id)
         {
             _displayedId = article.Id;
@@ -36,39 +38,37 @@ public sealed class ArticleDetailsPage : XenoPage<ArticleDetailsArgs>
         var state = _model.Snapshot;
         var cards = new XenoComponent[state.Items.Length];
         for (int i = 0; i < cards.Length; i++) cards[i] = CommentCard(state.Items[i]);
+        bool failed = state.Status == FeedStatus.Error;
         string status = state.Status switch
         {
-            FeedStatus.Ready => state.Items.Length == 0 ? "No comments yet." : $"{state.Items.Length} comments",
+            FeedStatus.Ready => state.Items.Length == 0 ? "No comments yet" : $"{state.Items.Length} comments",
             FeedStatus.Error => state.Error!,
             _ => "Loading comments…"
         };
         return Column(
-            Row(Button("Back to articles", GoBack, 13, 0xFFFFFFFF)
-                    .Background(0x25FFFFFF).CornerRadius(12).Padding(12, 10),
-                Spacer(), Text("ARTICLE DETAILS", 11).TextColor(0xFFDDD6FE))
-                .CrossAxis(CrossAxisAlignment.Center).Background(0xFF25105A)
-                .Padding(Spacing.Only(left: 18, top: 42, right: 18, bottom: 20)),
+            Ui.PushedHeader("Article", $"#{article.Id} · author {article.UserId}", GoBack,
+                Ui.IconButton(failed ? "\uf01e" : "\uf021", _model.Refresh)),
             Column(
-                Text($"ARTICLE {article.Id} · AUTHOR {article.UserId}", 11).TextColor(Purple),
-                Text(article.Title, 27).TextColor(Ink),
-                Text(article.Body, 16).TextColor(Ink),
-                Text("Full article from the list · comments loaded separately via HTTPS", 11).TextColor(Muted),
-                Row(Text("Discussion", 22).TextColor(Ink).FlexGrow(1),
-                    Button(state.Status == FeedStatus.Error ? "Retry" : "Refresh", _model.Refresh, 12)
-                        .Background(Purple).CornerRadius(12).Padding(12, 10))
-                    .Gap(12).CrossAxis(CrossAxisAlignment.Center),
-                Text(status, 12).TextColor(state.Status == FeedStatus.Error ? 0xFFDC2626 : Muted),
-                Column(cards).Gap(12).CrossAxis(CrossAxisAlignment.Stretch)
-            ).Gap(16).Padding(Spacing.Only(left: 18, top: 18, right: 18,
-                bottom: 18 + ((SampleApp.App)Application).FloatingNavigationClearance))
-                .CrossAxis(CrossAxisAlignment.Stretch)
-        ).Background(0xFFF6F7FB).CrossAxis(CrossAxisAlignment.Stretch).Scrollable(_scroll);
+                Text(article.Title, 26).TextColor(Theme.Ink),
+                Text(article.Body, 16).TextColor(0xFFD2D2DE),
+                Text("Comments are loaded separately over HTTPS", 11).TextColor(Theme.Faint),
+                Ui.SectionTitle("Discussion"),
+                Text(status, 12).TextColor(failed ? Theme.Accent : Theme.Muted),
+                Column(cards).Gap(10).CrossAxis(CrossAxisAlignment.Stretch))
+                .Gap(14).Padding(Spacing.Only(left: 18, right: 18, bottom: 24))
+                .CrossAxis(CrossAxisAlignment.Stretch))
+        .Background(Theme.Canvas).CrossAxis(CrossAxisAlignment.Stretch).Scrollable(_scroll);
     }
 
-    private static XenoComponent CommentCard(ArticleComment comment) => Column(
-        Text(comment.Name, 16).TextColor(Ink),
-        Text(comment.Email, 11).TextColor(Purple),
-        Text(comment.Body, 13).TextColor(Muted)
-    ).Gap(8).Padding(16).Background(0xFFFFFFFF).CornerRadius(16).Elevation(1)
-        .CrossAxis(CrossAxisAlignment.Stretch);
+    private static XenoComponent CommentCard(ArticleComment comment) =>
+        Row(
+            Box(34, 34, Image("avatar").Size(30, 30).CornerRadius(15).ScaleMode(ImageScaleMode.Cover))
+                .Background(0xFFE9E9F0).CornerRadius(17).CenterContent(),
+            Column(
+                Text(comment.Email, 11).TextColor(Theme.Muted),
+                Text(comment.Name, 14).TextColor(Theme.Ink),
+                Text(comment.Body, 13).TextColor(0xFFBDBDCB))
+                .Gap(5).FlexGrow(1))
+        .Gap(12).Padding(14).Background(Theme.Surface).CornerRadius(16)
+        .CrossAxis(CrossAxisAlignment.Start);
 }
