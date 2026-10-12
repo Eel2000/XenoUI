@@ -21,6 +21,13 @@
   <Folder Name="/src/XenoUI.Tooling/">
     <Project Path="XenoUI.Tooling/XenoUI.Tooling.csproj" />
   </Folder>
+  <Folder Name="/src/XenoUI.Tooling/VisualStudio/">
+    <Project Path="tools/visualstudio/XenoUI.PreviewServer/XenoUI.PreviewServer.csproj" />
+    <Project Path="tools/visualstudio/XenoUI.VisualStudio/XenoUI.VisualStudio.csproj" />
+  </Folder>
+  <Folder Name="/src/XenoUI.Sdk/Templates/">
+    <Project Path="templates/XenoUI.Templates/XenoUI.Templates.csproj" />
+  </Folder>
   <Folder Name="/src/XenoUI.Sdk/BuildTasks/">
     <Project Path="XenoUI.BuildTasks/XenoUI.BuildTasks.csproj" Id="1261eac6-a2df-442f-b8f4-3b2360c37b96" />
   </Folder>
