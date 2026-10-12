@@ -20,7 +20,7 @@ try {
     $env:TEMP = $taskTemp; $env:TMP = $taskTemp
     $projects = @('XenoUI.Core', 'XenoUI.StandardLibrary', 'XenoUI.Platforms')
     if ($IncludeMedia) { $projects += @('XenoUI.Media', 'XenoUI.Media.Android') }
-    $projects += @('Xeno.SDK', 'templates/XenoUI.Templates')
+    $projects += @('Xeno.SDK', 'XenoUI.Tooling', 'templates/XenoUI.Templates')
     foreach ($path in $projects) {
         $name = Split-Path $path -Leaf
         & dotnet pack (Join-Path $repo "$path/$name.csproj") -c Release -o $OutputDirectory `

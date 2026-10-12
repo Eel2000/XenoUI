@@ -2,7 +2,7 @@
 
 [Accueil](../README.md) · [Index docs](README.md) · [Dépannage](troubleshooting.md) · [Architecture](architecture/README.md)
 
-Ce guide décrit l’usage du code présent dans ce dépôt. Il s’adresse aux développeurs d’applications et aux contributeurs du framework. Les nouveaux projets utilisent `Xeno.SDK`, un SDK NuGet versionné en preview locale ; il n'est pas encore publié sur nuget.org. Voir [le guide SDK](xeno-sdk.md) pour produire le feed et créer une application hors dépôt.
+Ce guide décrit l’usage du code présent dans ce dépôt. Il s’adresse aux développeurs d’applications et aux contributeurs du framework. Les nouveaux projets utilisent `Xeno.SDK`, un SDK NuGet versionné en preview locale ; il n'est pas encore publié sur nuget.org. Pour installer packages, SDK, templates, outil `xeno` et previewer hors dépôt, suivez le [guide d’installation](installation.md) ; le [guide SDK](xeno-sdk.md) détaille la configuration du build.
 
 ## 1. Périmètre et maturité
 

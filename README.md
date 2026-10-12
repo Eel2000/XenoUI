@@ -6,7 +6,20 @@ XenoUI est un framework UI multiplateforme expérimental pour .NET 10. Il compos
 
 ## Démarrage rapide
 
-Prérequis : SDK .NET 10, workload Android et un Android SDK fonctionnel. Pour iOS, il faut également macOS et Xcode.
+### Créer une application
+
+Prérequis : SDK .NET 10, workload Android et un Android SDK fonctionnel. Pour iOS, il faut également macOS et Xcode. Tant que les packages ne sont pas publiés sur nuget.org, ils se produisent depuis ce dépôt :
+
+```powershell
+./tools/Pack-XenoSdk.ps1 -IncludeMedia -IncludeVisualStudio
+dotnet new install ./artifacts/packages/XenoUI.Templates.0.1.0-preview.3.nupkg
+dotnet new xenoui -n MyApp --feed "$PWD/artifacts/packages"
+dotnet build MyApp -f net10.0-android
+```
+
+Le SDK et les runtimes sont restaurés automatiquement. Installation complète — packages, SDK, outil `xeno`, previewer Visual Studio, mises à jour et dépannage : [guide d’installation](docs/installation.md).
+
+### Lancer le SampleApp du dépôt
 
 ```powershell
 dotnet workload install android
@@ -62,6 +75,7 @@ Le projet d’exemple complet se trouve dans [`samples/SampleApp`](samples/Sampl
 
 | Besoin | Document |
 |---|---|
+| Installer les packages, le SDK, l’outil `xeno` et le previewer Visual Studio | [Installation](docs/installation.md) |
 | Choisir le bon document et connaître son statut | [Index de la documentation](docs/README.md) |
 | Installer, créer, coder, lancer et diagnostiquer une application | [Guide développeur](docs/developer-guide.md) |
 | Utiliser le SDK NuGet sans imports locaux | [Xeno.SDK](docs/xeno-sdk.md) |

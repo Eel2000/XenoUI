@@ -24,6 +24,8 @@ Pour une autre version : `-Version 0.1.0-preview.3`. Ne réutilisez pas une vers
 
 ## Consommer hors dépôt
 
+Le plus simple est le template `dotnet new xenoui --feed <feed>`, qui génère `global.json` et `NuGet.config` : voir le [guide d’installation](installation.md#5-créer-une-application-et-utiliser-le-sdk). À la main :
+
 Ajoutez le chemin absolu de votre feed local dans le `NuGet.Config` du nouveau projet, tout en conservant les sources nécessaires à SkiaSharp et aux autres dépendances :
 
 ```xml

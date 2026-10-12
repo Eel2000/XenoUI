@@ -11,19 +11,16 @@ XenoUI fournit deux éléments pour Visual Studio :
 
 ## Installer
 
-Depuis la racine du dépôt :
+En bref, depuis la racine du dépôt :
 
 ```powershell
 ./tools/Pack-XenoSdk.ps1 -IncludeMedia -IncludeVisualStudio
-```
-
-Le script produit les packages dans `artifacts/packages` (dont `XenoUI.Templates`) et l’extension dans `artifacts/visualstudio/XenoUI.VisualStudio.<version>.vsix`.
-
-```powershell
 dotnet new install ./artifacts/packages/XenoUI.Templates.0.1.0-preview.3.nupkg
 ```
 
-Installez ensuite l’extension en double-cliquant sur le `.vsix`, Visual Studio fermé. Les templates `dotnet new` installés apparaissent dans Visual Studio au prochain démarrage.
+Puis, Visual Studio fermé, double-cliquez `artifacts/visualstudio/XenoUI.VisualStudio.0.1.0-preview.3.vsix`. Les templates apparaissent dans Visual Studio au prochain démarrage.
+
+Prérequis, installation depuis nuget.org, `VSIXInstaller` en ligne de commande, mise à jour, désinstallation et dépannage : [guide d’installation](installation.md#7-installer-le-previewer-extension-visual-studio).
 
 ## Créer un projet
 
