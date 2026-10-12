@@ -8,7 +8,7 @@ public sealed record ArticleDetailsArgs(Article Article);
 public sealed class ArticleDetailsPage : XenoPage<ArticleDetailsArgs>
 {
     private ArticleDetailsModel _model = null!;
-    private ScrollState _scroll = new();
+    private ScrollState _scroll = UseScroll();
     private int _displayedId;
     private volatile bool _destroyed;
 
@@ -33,7 +33,7 @@ public sealed class ArticleDetailsPage : XenoPage<ArticleDetailsArgs>
         if (_displayedId != article.Id)
         {
             _displayedId = article.Id;
-            _scroll = new(); // Cold-path selection change; refresh of the same article retains its scroll.
+            _scroll = UseScroll(); // Cold-path selection change; refresh of the same article retains its scroll.
         }
         var state = _model.Snapshot;
         var cards = new XenoComponent[state.Items.Length];

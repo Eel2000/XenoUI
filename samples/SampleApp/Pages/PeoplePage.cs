@@ -26,7 +26,7 @@ public sealed class PeoplePage : XenoPage
     ];
 
     private readonly HashSet<int> _following = new();
-    private readonly State<string> _followingCount = new("0");
+    private readonly State<string> _followingCount = UseState("0");
 
     public override XenoComponent Body() =>
         Column(
@@ -51,8 +51,8 @@ public sealed class PeoplePage : XenoPage
         bool live = index % 9 == 0;
         bool following = _following.Contains(index);
         // Row-scoped states: alive as long as the row is materialized.
-        var label = new State<string>(following ? "Following" : "Follow");
-        var background = new State<uint>(following ? Theme.SurfaceHigh : Theme.Accent);
+        var label = UseState(following ? "Following" : "Follow");
+        var background = UseState(following ? Theme.SurfaceHigh : Theme.Accent);
         return Row(
             ZStack(
                 Box(52, 52, Image("avatar").Size(48, 48).CornerRadius(24).ScaleMode(ImageScaleMode.Cover))

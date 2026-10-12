@@ -9,7 +9,7 @@ namespace SampleApp.Pages;
 /// </summary>
 public sealed class HomePage : XenoPage
 {
-    private readonly ScrollState _scroll = new();
+    private readonly ScrollState _scroll = UseScroll();
 
     public override XenoComponent Body()
     {

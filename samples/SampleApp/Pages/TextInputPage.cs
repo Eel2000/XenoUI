@@ -9,15 +9,15 @@ namespace SampleApp.Pages;
 /// <summary>Hands-on test page for shaped, custom-painted text input.</summary>
 public sealed class TextInputPage : XenoPage
 {
-    private readonly TextEditController _name = new();
-    private readonly TextEditController _email = new();
-    private readonly TextEditController _message = new("Hello XenoUI 👋");
-    private readonly TextEditController _secret = new();
+    private readonly TextEditController _name = UseTextEdit();
+    private readonly TextEditController _email = UseTextEdit();
+    private readonly TextEditController _message = UseTextEdit("Hello XenoUI 👋");
+    private readonly TextEditController _secret = UseTextEdit();
     private bool _revealSecret;
-    private readonly State<string> _namePreview = new("Nothing typed yet");
-    private readonly State<string> _messagePreview = new("");
-    private readonly State<string> _actionPreview = new("Keyboard action: none yet");
-    private readonly ScrollState _scroll = new();
+    private readonly State<string> _namePreview = UseState("Nothing typed yet");
+    private readonly State<string> _messagePreview = UseState("");
+    private readonly State<string> _actionPreview = UseState("Keyboard action: none yet");
+    private readonly ScrollState _scroll = UseScroll();
     private const string LongNote =
         "XenoUI text input test\n\n" +
         "Move the cursor to the beginning and end of this note. Swipe inside the editor to scroll without moving the whole page.\n\n" +
@@ -58,34 +58,34 @@ public sealed class TextInputPage : XenoPage
 
                 Text("Single line", 18).TextColor(Theme.Ink),
                 Text("Try accents, emoji, CJK and RTL text", 12).TextColor(Theme.Muted),
-                TextField(_name, "Your name", new TextInputConfiguration(
-                    NativeKeyboardType.Text, NativeInputAction.Next,
-                    AutofillHint: NativeAutofillHint.Name,
-                    AccessibilityLabel: "Full name"),
+                TextField(_name, "Your name", InputOptions(
+                    action: NativeInputAction.Next,
+                    autofill: NativeAutofillHint.Name,
+                    label: "Full name"),
                     onAction: action => _actionPreview.Value = $"Name: {action}").Height(54)
                     .Margin(Spacing.Only(top: 10)),
                 Text(_namePreview, 13).TextColor(Theme.Cyan)
                     .Margin(Spacing.Only(top: 9)),
-                Action("Load long value", () => SetText(_name,
+                Action("Load long value", () => _name.SetText(
                     "XenoUI single-line viewport — café 👋 こんにちは مرحبا — cursor at the end"))
                     .Margin(Spacing.Only(top: 9)),
 
                 Text("Email keyboard", 18).TextColor(Theme.Ink)
                     .Margin(Spacing.Only(top: 22)),
                 TextField(_email, "name@example.com",
-                    new TextInputConfiguration(NativeKeyboardType.Email,
+                    InputOptions(NativeKeyboardType.Email,
                         NativeInputAction.Next,
-                        AutofillHint: NativeAutofillHint.Email,
-                        AccessibilityLabel: "Email address"),
+                        autofill: NativeAutofillHint.Email,
+                        label: "Email address"),
                     onAction: action => _actionPreview.Value = $"Email: {action}").Height(54)
                     .Margin(Spacing.Only(top: 10)),
 
                 Text("Password and reveal", 18).TextColor(Theme.Ink)
                     .Margin(Spacing.Only(top: 22)),
                 TextField(_secret, "Enter a password",
-                    new TextInputConfiguration(NativeKeyboardType.Password,
-                        Secure: true, AutofillHint: NativeAutofillHint.Password,
-                        AccessibilityLabel: "Password"),
+                    InputOptions(NativeKeyboardType.Password,
+                        secure: true, autofill: NativeAutofillHint.Password,
+                        label: "Password"),
                     obscureText: !_revealSecret,
                     onAction: action => _actionPreview.Value = $"Password: {action}").Height(54)
                     .Margin(Spacing.Only(top: 10)),
@@ -107,15 +107,14 @@ public sealed class TextInputPage : XenoPage
                     .Margin(Spacing.Only(top: 9)),
 
                 Row(
-                    Action("Load long note", () => SetText(_message, LongNote)),
-                    Action("Clear", () => SetText(_message, ""))
+                    Action("Load long note", () => _message.SetText(LongNote)),
+                    Action("Clear", () => _message.SetText(""))
                 ).Gap(8).Margin(Spacing.Only(top: 10)),
 
                 Row(
                     Action("Undo", () => _message.Undo()),
                     Action("Redo", () => _message.Redo()),
-                    Action("Select all", () => _message.SetSelection(
-                        new TextSelection(0, _message.Value.Text.Length)))
+                    Action("Select all", () => _message.SelectAll())
                 ).Gap(8).Margin(Spacing.Only(top: 22)),
 
                 Action("Insert emoji", () =>
@@ -133,10 +132,6 @@ public sealed class TextInputPage : XenoPage
         .Background(Theme.Canvas)
         .CrossAxis(CrossAxisAlignment.Stretch)
         .Scrollable(_scroll);
-
-    private static void SetText(TextEditController controller, string text) =>
-        controller.SetValue(new TextEditingValue(text,
-            new TextSelection(text.Length, text.Length)));
 
     private static XenoComponent Action(string title, System.Action onTap) =>
         Ui.Secondary(title, onTap, 13).FlexGrow(1);

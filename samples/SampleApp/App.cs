@@ -4,6 +4,7 @@ using XenoUI.Core.Compositor;
 using System.Net.Http;
 using SampleApp.Services;
 using XenoUI.Core.NativeTunnel;
+using XenoUI.Media;
 
 namespace SampleApp;
 
@@ -14,8 +15,8 @@ public class App : XenoApp
     {
         if (_demoVideo == null)
         {
-            _demoVideo = new(Native, MediaKind.Video);
-            _demoVideo.Configure(new(1, 1, true));
+            _demoVideo = Native.CreatePlayer(MediaKind.Video);
+            _demoVideo.Configure(loop: true);
         }
         return _demoVideo;
     }
@@ -43,15 +44,12 @@ public class App : XenoApp
         Feed?.ShowClip(clip);
     }
 
-    internal void OpenApi() => Navigate<ApiPage>(new NavigationOptions
-    {
-        Transition = NavTransitions.SlideHorizontal(280)
-    });
+    internal void OpenApi() => Navigate<ApiPage>(NavTransitions.SlideHorizontal(280));
 
     internal void OpenArticle(Article article)
     {
         Navigate<ArticleDetailsPage, ArticleDetailsArgs>(new(article),
-            new NavigationOptions { Transition = NavTransitions.SlideHorizontal(280) });
+            NavTransitions.SlideHorizontal(280));
     }
 
     private readonly NavigationScaffoldState _navigation = new(

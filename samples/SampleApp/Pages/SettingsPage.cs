@@ -1,4 +1,5 @@
 using SampleApp.Design;
+using XenoUI.Core.Hooks;
 using XenoUI.Core.Preview;
 
 namespace SampleApp.Pages;
@@ -8,13 +9,13 @@ namespace SampleApp.Pages;
 [Preview("Settings on iPhone", Device = "iphone")]
 public sealed class SettingsPage : XenoPage
 {
-    private readonly ScrollState _scroll = new();
-    private readonly Toggle _autoplay = new(true);
-    private readonly Toggle _dataSaver = new(false);
-    private readonly Toggle _notifications = new(true);
-    private readonly Toggle _haptics = new(true);
-    private readonly Toggle _reduceMotion = new(false);
-    private readonly Toggle _arabic = new(AppChrome.ArabicDemo);
+    private readonly ScrollState _scroll = UseScroll();
+    private readonly State<bool> _autoplay = UseState(true);
+    private readonly State<bool> _dataSaver = UseState(false);
+    private readonly State<bool> _notifications = UseState(true);
+    private readonly State<bool> _haptics = UseState(true);
+    private readonly State<bool> _reduceMotion = UseState(false);
+    private readonly State<bool> _arabic = UseState(AppChrome.ArabicDemo);
 
     public override XenoComponent Body() =>
         Column(
@@ -57,7 +58,7 @@ public sealed class SettingsPage : XenoPage
             .Gap(8).CrossAxis(CrossAxisAlignment.Stretch);
     }
 
-    private XenoComponent Setting(string glyph, string title, string subtitle, Toggle toggle,
+    private XenoComponent Setting(string glyph, string title, string subtitle, State<bool> toggle,
         Action<bool>? changed = null) =>
         Row(
             Box(40, 40, Icon(Theme.Glyph(glyph), 15).TextColor(Theme.Accent))
@@ -65,14 +66,9 @@ public sealed class SettingsPage : XenoPage
             Column(Text(title, 14).TextColor(Theme.Ink), Text(subtitle, 11).TextColor(Theme.Muted))
                 .Gap(2).FlexGrow(1),
             Row(Box(22, 22).Background(Theme.White).CornerRadius(11))
-                .MainAxis(toggle.On ? MainAxisAlignment.End : MainAxisAlignment.Start)
+                .MainAxis(toggle.Value ? MainAxisAlignment.End : MainAxisAlignment.Start)
                 .Width(48).Height(28).Padding(3)
-                .Background(toggle.On ? Theme.Accent : 0xFF3A3A48).CornerRadius(14))
+                .Background(toggle.Value ? Theme.Accent : 0xFF3A3A48).CornerRadius(14))
         .Gap(12).CrossAxis(CrossAxisAlignment.Center)
-        .Clickable(() => { toggle.On = !toggle.On; changed?.Invoke(toggle.On); Rebuild(); });
-
-    private sealed class Toggle(bool on)
-    {
-        internal bool On { get; set; } = on;
-    }
+        .Clickable(() => { toggle.Value = !toggle.Value; changed?.Invoke(toggle.Value); Rebuild(); });
 }

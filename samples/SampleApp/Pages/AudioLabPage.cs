@@ -10,11 +10,11 @@ namespace SampleApp.Pages;
 public sealed class AudioLabPage : XenoPage
 {
     private const string DemoUrl = "https://storage.googleapis.com/androiddevelopers/samples_assets/exoplayer-test-media-0/play.mp3";
-    private readonly State<string> _status = new("Ready to test foreground audio");
-    private readonly State<string> _time = new("00:00 / --:--");
-    private readonly State<string> _source = new("No track loaded · no autoplay");
-    private readonly State<string> _settings = new("Volume 35% · speed 1× · repeat off");
-    private readonly ScrollState _scroll = new();
+    private readonly State<string> _status = UseState("Ready to test foreground audio");
+    private readonly State<string> _time = UseState("00:00 / --:--");
+    private readonly State<string> _source = UseState("No track loaded · no autoplay");
+    private readonly State<string> _settings = UseState("Volume 35% · speed 1× · repeat off");
+    private readonly ScrollState _scroll = UseScroll();
     private MediaController? _player;
     private string? _offlinePath;
     private string? _lastStatus;
@@ -35,8 +35,8 @@ public sealed class AudioLabPage : XenoPage
         // Do not create an ExoPlayer while AudioLab is registered but never visited.
         if (_player == null && Native.Get<IMediaPlaybackCapability>() != null)
         {
-            _player = new MediaController(Native);
-            _player.Configure(new(0.35f, 1));
+            _player = Native.CreatePlayer();
+            _player.Configure(volume: 0.35f);
             _player.Changed += UpdateStatus;
         }
         _player?.Resume(); UpdateStatus();

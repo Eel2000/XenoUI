@@ -22,40 +22,40 @@ public sealed class FeedPage : XenoPage
 {
     private const int DoubleTapMilliseconds = 260;
 
-    private readonly LazyListState _forYouState = new();
-    private readonly LazyListState _followingState = new();
+    private readonly LazyListState _forYouState = UseLazyList();
+    private readonly LazyListState _followingState = UseLazyList();
     private readonly HashSet<string> _followed = new(StringComparer.Ordinal);
     private readonly bool[] _liked = new bool[FeedCatalog.Clips.Length];
     private readonly bool[] _saved = new bool[FeedCatalog.Clips.Length];
-    private readonly State<uint>[] _likeColor = NewStates(FeedCatalog.Clips.Length, Theme.White);
+    private readonly State<uint>[] _likeColor = UseStates(FeedCatalog.Clips.Length, Theme.White);
     private readonly State<string>[] _likeCount = new State<string>[FeedCatalog.Clips.Length];
-    private readonly State<uint>[] _saveColor = NewStates(FeedCatalog.Clips.Length, Theme.White);
+    private readonly State<uint>[] _saveColor = UseStates(FeedCatalog.Clips.Length, Theme.White);
     private readonly State<string>[] _saveCount = new State<string>[FeedCatalog.Clips.Length];
     private readonly State<string>[] _followGlyph = new State<string>[FeedCatalog.Clips.Length];
-    private readonly State<uint>[] _followColor = NewStates(FeedCatalog.Clips.Length, Theme.Accent);
+    private readonly State<uint>[] _followColor = UseStates(FeedCatalog.Clips.Length, Theme.Accent);
 
     // Per-page playback overlays; only the active page's values are non-empty.
     // The video handle names the warm player bound to the page (default: none).
-    private readonly State<MediaHandle>[] _videoHandle = NewStates(FeedCatalog.Clips.Length, default(MediaHandle));
+    private readonly State<MediaHandle>[] _videoHandle = UseStates(FeedCatalog.Clips.Length, default(MediaHandle));
     // Poster painted over the video slot until the settled clip's first frames.
     private readonly State<uint>[] _posterTint = new State<uint>[FeedCatalog.Clips.Length];
-    private readonly State<uint>[] _posterIcon = NewStates(FeedCatalog.Clips.Length, PosterIcon);
-    private readonly State<uint>[] _posterTitle = NewStates(FeedCatalog.Clips.Length, PosterTitle);
+    private readonly State<uint>[] _posterIcon = UseStates(FeedCatalog.Clips.Length, PosterIcon);
+    private readonly State<uint>[] _posterTitle = UseStates(FeedCatalog.Clips.Length, PosterTitle);
     private const uint PosterIcon = 0x66FFFFFF, PosterTitle = 0x99FFFFFF;
     // First-frame thumbnails: the poster shows the clip's real first frame, so
     // uncovering the video once it plays is seamless. Path stays once known.
     private readonly string?[] _thumbPath = new string?[FeedCatalog.Clips.Length];
-    private readonly State<string?>[] _thumbShown = NewStates<string?>(FeedCatalog.Clips.Length, null);
-    private readonly State<string>[] _centerGlyph = NewStates(FeedCatalog.Clips.Length, "");
-    private readonly State<string>[] _heart = NewStates(FeedCatalog.Clips.Length, "");
-    private readonly State<string>[] _status = NewStates(FeedCatalog.Clips.Length, "");
-    private readonly State<float>[] _progress = NewStates(FeedCatalog.Clips.Length, 0f);
+    private readonly State<string?>[] _thumbShown = UseStates<string?>(FeedCatalog.Clips.Length, null);
+    private readonly State<string>[] _centerGlyph = UseStates(FeedCatalog.Clips.Length, "");
+    private readonly State<string>[] _heart = UseStates(FeedCatalog.Clips.Length, "");
+    private readonly State<string>[] _status = UseStates(FeedCatalog.Clips.Length, "");
+    private readonly State<float>[] _progress = UseStates(FeedCatalog.Clips.Length, 0f);
     private int _activeClip = -1; // catalog index carrying the native video
     private bool _firstFrameShown;
-    private readonly State<string> _toast = new("");
-    private readonly State<uint> _toastBackground = new(0x00000000);
+    private readonly State<string> _toast = UseState("");
+    private readonly State<uint> _toastBackground = UseState(0x00000000u);
 
-    private readonly TextEditController _commentInput = new();
+    private readonly TextEditController _commentInput = UseTextEdit();
     private readonly List<FeedComment> _postedComments = new();
     private readonly HashSet<int> _likedComments = new();
 
@@ -95,10 +95,10 @@ public sealed class FeedPage : XenoPage
         for (int i = 0; i < FeedCatalog.Clips.Length; i++)
         {
             var clip = FeedCatalog.Clips[i];
-            _likeCount[i] = new(Ui.Count(clip.Likes));
-            _saveCount[i] = new(Ui.Count(clip.Saves));
-            _followGlyph[i] = new("\uf067");
-            _posterTint[i] = new(clip.Tint);
+            _likeCount[i] = UseState(Ui.Count(clip.Likes));
+            _saveCount[i] = UseState(Ui.Count(clip.Saves));
+            _followGlyph[i] = UseState("\uf067");
+            _posterTint[i] = UseState(clip.Tint);
         }
         // After the poster states exist: a callback may update them.
         RequestThumbnails();
@@ -145,8 +145,8 @@ public sealed class FeedPage : XenoPage
     {
         for (int i = 0; i < PoolSize; i++)
         {
-            var player = new MediaController(Native, MediaKind.Video);
-            player.Configure(new(1, 1, true));
+            var player = Native.CreatePlayer(MediaKind.Video);
+            player.Configure(loop: true);
             int slot = i;
             _poolHandlers[i] = () => OnPlayerChanged(slot);
             player.Changed += _poolHandlers[i];
@@ -370,9 +370,8 @@ public sealed class FeedPage : XenoPage
                 Divider(),
                 Row(
                     Avatar(34),
-                    TextField(_commentInput, "Add comment...", new TextInputConfiguration(
-                            NativeKeyboardType.Text, NativeInputAction.Send,
-                            AccessibilityLabel: "Add a comment"),
+                    TextField(_commentInput, "Add comment...", InputOptions(
+                            action: NativeInputAction.Send, label: "Add a comment"),
                         onAction: action => { if (action == NativeInputAction.Send) PostComment(); })
                         .Height(44).CornerRadius(22).Background(Theme.Field).FlexGrow(1),
                     Box(40, 40, Icon(Theme.Glyph("\uf1d8"), 16).TextColor(Theme.White))
@@ -502,7 +501,7 @@ public sealed class FeedPage : XenoPage
         string text = _commentInput.Value.Text.Trim();
         if (text.Length == 0) return;
         _postedComments.Add(new FeedComment("you", text, "now", 0));
-        _commentInput.SetValue(new TextEditingValue("", new TextSelection(0, 0)));
+        _commentInput.SetText("");
         Rebuild();
     }
 
@@ -699,10 +698,4 @@ public sealed class FeedPage : XenoPage
         _ = Task.Delay(milliseconds).ContinueWith(_ => post(action), TaskScheduler.Default);
     }
 
-    private static State<T>[] NewStates<T>(int count, T value)
-    {
-        var states = new State<T>[count];
-        for (int i = 0; i < count; i++) states[i] = new State<T>(value);
-        return states;
-    }
 }

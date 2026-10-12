@@ -10,10 +10,10 @@ namespace SampleApp.Pages;
 public sealed class VideoLabPage : XenoPage
 {
     private const string Clip = "https://storage.googleapis.com/androiddevelopers/samples_assets/exoplayer-test-media-1/mp4/android-screens-10s.mp4";
-    private readonly State<string> _status = new("Load the demo, then press Play");
-    private readonly State<string> _time = new("00:00 / --:--");
-    private readonly State<string> _settings = new("Volume 35% · repeat on");
-    private readonly ScrollState _controlsScroll = new();
+    private readonly State<string> _status = UseState("Load the demo, then press Play");
+    private readonly State<string> _time = UseState("00:00 / --:--");
+    private readonly State<string> _settings = UseState("Volume 35% · repeat on");
+    private readonly ScrollState _controlsScroll = UseScroll();
     private MediaController? _player;
     private long _lastSecond = -1, _lastDuration = -2;
     private string? _lastStatus;

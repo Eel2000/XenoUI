@@ -14,7 +14,7 @@ internal static class AppChrome
 
     private static readonly string[] ArabicLabels = { "الرئيسية", "استكشاف", "الفيديو", "الأشخاص", "الاستوديو" };
 
-    private static readonly DockedNavigationBarStyle ArabicStyle = new()
+    private static readonly DockedNavigationBarStyle ArabicStyle = DockedNavigationBarStyle.Default with
     {
         Background = Theme.White,
         SelectedColor = 0xFFF5B301,
@@ -35,7 +35,7 @@ internal static class AppChrome
     {
         if (ArabicDemo)
             return NavigationBars.Docked(context, ArabicStyle,
-                new NavigationAction(context.Destinations[FeedIndex].Icon, () => context.Select(FeedIndex))
+                NavigationAction.For(context.Destinations[FeedIndex].Icon, () => context.Select(FeedIndex)) with
                 {
                     Background = 0xFFF5B301,
                     Foreground = Theme.White,

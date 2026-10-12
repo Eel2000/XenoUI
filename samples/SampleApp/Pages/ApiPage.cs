@@ -6,7 +6,7 @@ namespace SampleApp.Pages;
 
 public sealed class ApiPage : XenoPage
 {
-    private readonly LazyListState _listState = new();
+    private readonly LazyListState _listState = UseLazyList();
     private ArticleFeed _feed = null!;
     private volatile bool _destroyed;
 

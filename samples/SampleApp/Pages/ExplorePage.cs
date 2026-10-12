@@ -8,7 +8,7 @@ public sealed class ExplorePage : XenoPage
 {
     private static readonly string[] Categories =
         ["All", "Layout", "Text", "Actions", "Color", "Surfaces", "Media", "Motion", "Lists", "Input"];
-    private readonly ScrollState _scroll = new();
+    private readonly ScrollState _scroll = UseScroll();
     private int _category;
 
     public override XenoComponent Body()
@@ -73,11 +73,8 @@ public sealed class ExplorePage : XenoPage
             Row(Ui.Primary("Primary", () => count.Value++, 12).FlexGrow(1),
                 Button("Tonal", () => count.Value++, 12, Theme.Accent).Background(Theme.AccentSoft)
                     .CornerRadius(14).Padding(14, 12).FlexGrow(1)).Gap(8),
-            Row(Ui.Secondary("Open input lab", () => Navigate<TextInputPage>(new NavigationOptions
-                {
-                    Transition = NavTransitions.SlideVertical(320),
-                    PopTransition = NavTransitions.Fade(210)
-                }), 12).FlexGrow(1),
+            Row(Ui.Secondary("Open input lab", () => Navigate<TextInputPage>(
+                    NavTransitions.SlideVertical(320), NavTransitions.Fade(210)), 12).FlexGrow(1),
                 Ui.IconButton("\uf067", () => count.Value++, Theme.Cyan, Theme.Black))
                 .Gap(8).CrossAxis(CrossAxisAlignment.Center))
         .Gap(8).CrossAxis(CrossAxisAlignment.Stretch);

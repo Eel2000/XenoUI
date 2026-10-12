@@ -36,5 +36,5 @@ internal static class Theme
     internal const string FaRegular = "Font Awesome 5 Free-Regular-400";
     internal const string FaBrands = "Font Awesome 5 Brands-Regular-400";
 
-    internal static IconDef Glyph(string glyph) => new(glyph, Fa);
+    internal static IconDef Glyph(string glyph) => Compose.Glyph(glyph, Fa);
 }

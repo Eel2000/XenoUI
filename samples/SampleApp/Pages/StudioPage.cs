@@ -5,7 +5,7 @@ namespace SampleApp.Pages;
 /// <summary>Hub for the hands-on labs. Each lab is pushed on this tab's own stack.</summary>
 public sealed class StudioPage : XenoPage
 {
-    private readonly ScrollState _scroll = new();
+    private readonly ScrollState _scroll = UseScroll();
 
     public override XenoComponent Body()
     {
@@ -22,11 +22,8 @@ public sealed class StudioPage : XenoPage
                 Row(
                     LabTile("\uf0c2", "Live API", "HTTPS + JSON", Theme.Blue, Theme.BlueSoft, app.OpenApi),
                     LabTile("\uf11c", "Text input", "Native IME", Theme.Violet, Theme.VioletSoft,
-                        () => Navigate<TextInputPage>(new NavigationOptions
-                        {
-                            Transition = NavTransitions.SlideVertical(320),
-                            PopTransition = NavTransitions.Fade(220)
-                        })))
+                        () => Navigate<TextInputPage>(
+                            NavTransitions.SlideVertical(320), NavTransitions.Fade(220))))
                     .Gap(10),
                 Ui.SectionTitle("Diagnostics"),
                 Ui.NavRow("\uf0c3", "Runtime lab", "10k rows and 120 chips under pressure",
