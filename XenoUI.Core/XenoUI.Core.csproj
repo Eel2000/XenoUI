@@ -19,8 +19,7 @@
   </ItemGroup>
 
   <ItemGroup>
-    <InternalsVisibleTo Include="XenoUI.Android" />
-    <InternalsVisibleTo Include="XenoUI.Ios" />
+    <InternalsVisibleTo Include="XenoUI.Platforms" />
     <InternalsVisibleTo Include="XenoUI.Core.RegressionTests" />
   </ItemGroup>
 

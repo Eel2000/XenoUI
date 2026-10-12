@@ -18,14 +18,13 @@ New-Item -ItemType Directory -Path $taskTemp -Force | Out-Null
 $previousTemp = $env:TEMP; $previousTmp = $env:TMP
 try {
     $env:TEMP = $taskTemp; $env:TMP = $taskTemp
-    $projects = @('XenoUI.Core', 'XenoUI.StandardLibrary', 'XenoUI.Android')
+    $projects = @('XenoUI.Core', 'XenoUI.StandardLibrary', 'XenoUI.Platforms')
     if ($IncludeMedia) { $projects += @('XenoUI.Media', 'XenoUI.Media.Android') }
-    if (!$SkipIos) { $projects += 'XenoUI.Ios' }
     $projects += @('Xeno.SDK', 'templates/XenoUI.Templates')
     foreach ($path in $projects) {
         $name = Split-Path $path -Leaf
         & dotnet pack (Join-Path $repo "$path/$name.csproj") -c Release -o $OutputDirectory `
-            "-p:XenoPackageVersion=$Version" "-p:RestorePackagesPath=$PackageCache" `
+            "-p:XenoPackageVersion=$Version" "-p:RestorePackagesPath=$PackageCache" "-p:XenoSkipIos=$($SkipIos.IsPresent)" `
             -p:NuGetAudit=false -p:EnableCodeSigning=false -v:minimal
         if ($LASTEXITCODE -ne 0) { throw "Packaging $name failed (exit $LASTEXITCODE). Check the required workloads." }
     }

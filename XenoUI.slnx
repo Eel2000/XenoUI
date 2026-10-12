@@ -12,8 +12,7 @@
   </Folder>
   <Folder Name="/src/XenoUI.Platforms/">
     <Project Path="XenoUI.Media.Android/XenoUI.Media.Android.csproj" />
-    <Project Path="XenoUI.Android/XenoUI.Android.csproj" />
-    <Project Path="XenoUI.Ios/XenoUI.Ios.csproj" />
+    <Project Path="XenoUI.Platforms/XenoUI.Platforms.csproj" />
   </Folder>
   <Folder Name="/src/XenoUI.Sdk/">
     <Project Path="Xeno.SDK/Xeno.SDK.csproj" />

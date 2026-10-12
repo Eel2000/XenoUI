@@ -10,7 +10,7 @@ flowchart LR
     CLI[XenoUI.Tooling - xeno]
     MSBuild[MSBuild + Xeno.SDK NuGet]
     App[Application compilée]
-    Host[Hôte XenoUI.Android / XenoUI.Ios]
+    Host[Hôte XenoUI.Platforms - Android / iOS]
     Tunnel[NativeTunnel runtime]
     OS[OS / appareil]
 

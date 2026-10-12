@@ -18,7 +18,7 @@ Depuis la racine du dépôt, avec PowerShell :
 ./tools/Pack-XenoSdk.ps1 -SkipIos
 ```
 
-Le script produit dans `artifacts/packages` : `Xeno.SDK`, `XenoUI.Core`, `XenoUI.StandardLibrary`, `XenoUI.Android` et, sauf `-SkipIos`, `XenoUI.Ios`. Les quatre runtimes et le SDK ont la même version. La tâche MSBuild est embarquée dans le package SDK, pas dans les dépendances de l'application. La licence existante du dépôt est conservée dans les packages.
+Le script produit dans `artifacts/packages` : `Xeno.SDK`, `XenoUI.Core`, `XenoUI.StandardLibrary`, `XenoUI.Platforms` et `XenoUI.Templates`. `XenoUI.Platforms` regroupe les hôtes natifs dans un seul package multi-cible (`lib/net10.0-android` et `lib/net10.0-ios`) ; NuGet choisit celui du TFM de l'application. Avec `-SkipIos`, il ne contient que la cible Android. Les runtimes, le SDK et les templates ont la même version. La tâche MSBuild est embarquée dans le package SDK, pas dans les dépendances de l'application. La licence existante du dépôt est conservée dans les packages.
 
 Pour une autre version : `-Version 0.1.0-preview.3`. Ne réutilisez pas une version déjà distribuée : les caches NuGet considèrent les packages comme immuables. Changez la version consommée dans le projet ou dans `global.json`. Un cache NuGet global ne doit pas être supprimé pour mettre le SDK à jour.
 

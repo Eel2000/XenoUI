@@ -42,7 +42,7 @@ try {
     Assert-Probe ($evaluation.Items.ProjectReference.Count -eq 0) 'External consumer has no ProjectReference'
     Assert-Probe ($evaluation.Properties.XenoRuntimeVersion -eq $Version) 'SDK and runtime versions agree'
     Assert-Probe ($evaluation.Properties.ApplicationTitle -eq 'Xeno & SDK Probe') 'Consumer identity is respected'
-    foreach ($name in @('XenoUI.Core', 'XenoUI.StandardLibrary', 'XenoUI.Android')) {
+    foreach ($name in @('XenoUI.Core', 'XenoUI.StandardLibrary', 'XenoUI.Platforms')) {
         Assert-Probe (@($evaluation.Items.PackageReference | Where-Object Identity -eq $name).Count -eq 1) "Automatic package $name"
     }
     Assert-Probe (@($evaluation.Items.Compile | Where-Object Identity -like '*MainActivity.cs').Count -eq 1) 'One Android entry point visible in design-time'
@@ -71,7 +71,7 @@ try {
     }
     if (!$SkipIos) {
         $ios = Invoke-Probe @('msbuild', $project, '-p:TargetFramework=net10.0-ios', '-p:DesignTimeBuild=true', '-getProperty:SupportedOSPlatformVersion,AppBundleManifest', '-getItem:PackageReference,Compile') | ConvertFrom-Json
-        Assert-Probe (@($ios.Items.PackageReference | Where-Object Identity -eq 'XenoUI.Ios').Count -eq 1) 'iOS host chosen independently of Android'
+        Assert-Probe (@($ios.Items.PackageReference | Where-Object Identity -eq 'XenoUI.Platforms').Count -eq 1) 'iOS uses the shared host package'
         Assert-Probe (@($ios.Items.Compile | Where-Object Identity -like '*MainActivity.cs').Count -eq 0) 'Android entry point excluded from iOS'
         Assert-Probe ($ios.Properties.SupportedOSPlatformVersion -eq '13.0') 'iOS minimum version is preserved'
         Write-Host (Invoke-Probe @('msbuild', $project, '-p:TargetFramework=net10.0-ios', '-t:_XenoGeneratePlatformManifest'))

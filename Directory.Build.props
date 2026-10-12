@@ -4,7 +4,7 @@
   </PropertyGroup>
   <!-- Everything published to nuget.org: one version, one set of metadata. -->
   <PropertyGroup>
-    <XenoPublishedPackage Condition="'$(MSBuildProjectName)' == 'XenoUI.Core' or '$(MSBuildProjectName)' == 'XenoUI.Media' or '$(MSBuildProjectName)' == 'XenoUI.Media.Android' or '$(MSBuildProjectName)' == 'XenoUI.StandardLibrary' or '$(MSBuildProjectName)' == 'XenoUI.Android' or '$(MSBuildProjectName)' == 'XenoUI.Ios' or '$(MSBuildProjectName)' == 'XenoUI.Tooling' or '$(MSBuildProjectName)' == 'XenoUI.Templates' or '$(MSBuildProjectName)' == 'Xeno.SDK'">true</XenoPublishedPackage>
+    <XenoPublishedPackage Condition="'$(MSBuildProjectName)' == 'XenoUI.Core' or '$(MSBuildProjectName)' == 'XenoUI.Media' or '$(MSBuildProjectName)' == 'XenoUI.Media.Android' or '$(MSBuildProjectName)' == 'XenoUI.StandardLibrary' or '$(MSBuildProjectName)' == 'XenoUI.Platforms' or '$(MSBuildProjectName)' == 'XenoUI.Tooling' or '$(MSBuildProjectName)' == 'XenoUI.Templates' or '$(MSBuildProjectName)' == 'Xeno.SDK'">true</XenoPublishedPackage>
   </PropertyGroup>
   <PropertyGroup Condition="'$(XenoPublishedPackage)' == 'true'">
     <Version>$(XenoPackageVersion)</Version>

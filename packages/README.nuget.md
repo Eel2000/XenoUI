@@ -45,7 +45,7 @@ public sealed class HomePage : XenoPage
 | `Xeno.SDK` | MSBuild SDK: references the runtime, generates entry points, embeds assets |
 | `XenoUI.Core` | Composition, layout, rendering, state, navigation, `[Preview]` |
 | `XenoUI.StandardLibrary` | Standard controls and widgets |
-| `XenoUI.Android`, `XenoUI.Ios` | Platform hosts (selected by the SDK from the target framework) |
+| `XenoUI.Platforms` | Native Android and iOS hosts, one multi-targeted package (NuGet picks the app's platform) |
 | `XenoUI.Media`, `XenoUI.Media.Android` | Media controller and Android playback (`<XenoEnableMedia>true</XenoEnableMedia>`) |
 | `XenoUI.Templates` | `dotnet new` / Visual Studio templates: app, page, component |
 | `XenoUI.Tooling` | `xeno` .NET tool: list Android devices, build, install and launch |

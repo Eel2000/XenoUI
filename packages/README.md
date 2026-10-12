@@ -16,7 +16,7 @@ Le script lit la version dans `Directory.Build.props` (`-Version` pour une autre
 |---|---|
 | `Xeno.SDK` | SDK MSBuild des applications |
 | `XenoUI.Core`, `XenoUI.StandardLibrary` | Runtime portable |
-| `XenoUI.Android`, `XenoUI.Ios` | Hôtes plateforme (workloads Android et iOS requis pour packer) |
+| `XenoUI.Platforms` | Hôtes natifs Android et iOS, un seul package multi-cible (workloads Android et iOS requis pour packer) |
 | `XenoUI.Media`, `XenoUI.Media.Android` | Média |
 | `XenoUI.Templates` | Templates `dotnet new` / Visual Studio |
 | `XenoUI.Tooling` | Outil .NET `xeno` |

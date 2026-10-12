@@ -26,16 +26,14 @@
     <PackageReference Include="XenoUI.StandardLibrary" Version="$(XenoRuntimeVersion)" />
     <PackageReference Include="XenoUI.Media" Version="$(XenoRuntimeVersion)" Condition="'$(XenoEnableMedia)' == 'true'" />
     <PackageReference Include="XenoUI.Media.Android" Version="$(XenoRuntimeVersion)" Condition="'$(XenoEnableMedia)' == 'true' and '$(_XenoPlatform)' == 'android'" />
-    <PackageReference Include="XenoUI.Android" Version="$(XenoRuntimeVersion)" Condition="'$(_XenoPlatform)' == 'android'" />
-    <PackageReference Include="XenoUI.Ios" Version="$(XenoRuntimeVersion)" Condition="'$(_XenoPlatform)' == 'ios'" />
+    <PackageReference Include="XenoUI.Platforms" Version="$(XenoRuntimeVersion)" Condition="'$(_XenoPlatform)' == 'android' or '$(_XenoPlatform)' == 'ios'" />
   </ItemGroup>
   <ItemGroup Condition="'$(TargetFramework)' != '' and '$(XenoUseProjectReferences)' == 'true'">
     <ProjectReference Include="$(XenoSourceRoot)/XenoUI.Core/XenoUI.Core.csproj" />
     <ProjectReference Include="$(XenoSourceRoot)/XenoUI.StandardLibrary/XenoUI.StandardLibrary.csproj" />
     <ProjectReference Include="$(XenoSourceRoot)/XenoUI.Media/XenoUI.Media.csproj" Condition="'$(XenoEnableMedia)' == 'true'" />
     <ProjectReference Include="$(XenoSourceRoot)/XenoUI.Media.Android/XenoUI.Media.Android.csproj" Condition="'$(XenoEnableMedia)' == 'true' and '$(_XenoPlatform)' == 'android'" />
-    <ProjectReference Include="$(XenoSourceRoot)/XenoUI.Android/XenoUI.Android.csproj" Condition="'$(_XenoPlatform)' == 'android'" />
-    <ProjectReference Include="$(XenoSourceRoot)/XenoUI.Ios/XenoUI.Ios.csproj" Condition="'$(_XenoPlatform)' == 'ios'" />
+    <ProjectReference Include="$(XenoSourceRoot)/XenoUI.Platforms/XenoUI.Platforms.csproj" Condition="'$(_XenoPlatform)' == 'android' or '$(_XenoPlatform)' == 'ios'" />
   </ItemGroup>
   <ItemGroup Condition="'$(XenoEnableImplicitUsings)' == 'true'">
     <Using Include="XenoUI.Core.Compositor" />

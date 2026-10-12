@@ -27,10 +27,10 @@ if ($dirty -and !$AllowDirty) {
 }
 $commit = (& git -C $repo rev-parse HEAD).Trim()
 
-# Everything that ships, in dependency order. iOS needs the iOS workload (macOS not required to pack).
+# Everything that ships, in dependency order. XenoUI.Platforms needs the Android and iOS workloads (macOS not required to pack).
 $projects = @(
     'XenoUI.Core', 'XenoUI.StandardLibrary', 'XenoUI.Media',
-    'XenoUI.Android', 'XenoUI.Media.Android', 'XenoUI.Ios',
+    'XenoUI.Platforms', 'XenoUI.Media.Android',
     'Xeno.SDK', 'XenoUI.Tooling', 'templates/XenoUI.Templates'
 )
 

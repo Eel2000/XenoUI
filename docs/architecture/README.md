@@ -29,8 +29,7 @@ flowchart TB
     SDK[Xeno.SDK NuGet - MSBuild]
     Core[XenoUI.Core]
     Std[XenoUI.StandardLibrary]
-    Android[XenoUI.Android]
-    IOS[XenoUI.Ios]
+    Hosts[XenoUI.Platforms<br/>Android/ · iOS/]
     Tasks[XenoUI.BuildTasks]
     Tool[XenoUI.Tooling]
     VSCode[Extension VS Code]
@@ -39,25 +38,22 @@ flowchart TB
     App --> SDK
     SDK --> Core
     SDK --> Std
-    SDK --> Android
-    SDK --> IOS
+    SDK --> Hosts
     SDK --> Tasks
     Std --> Core
-    Android --> Core
-    IOS --> Core
+    Hosts --> Core
     VSCode --> Tool
     Tool --> SDK
     Tool --> Device
-    Android --> Device
-    IOS --> Device
+    Hosts --> Device
 ```
 
 | Projet/zone | Responsabilité | Ne doit pas contenir |
 |---|---|---|
 | `XenoUI.Core` | composition, ECS/cache, layout, rendu, input abstrait, texte, contrats natifs | types Android/UIKit, orchestration CLI/IDE |
 | `XenoUI.StandardLibrary` | widgets composés réutilisables et icônes | cycle de vie hôte ou appels OS directs |
-| `XenoUI.Android` | surface Skia, cycle Activity/View, IME/clipboard Android, back natif | politique applicative multiplateforme |
-| `XenoUI.Ios` | surface UIKit/Skia, cycle UIView, IME/clipboard iOS | politique applicative multiplateforme |
+| `XenoUI.Platforms/Android` (`net10.0-android`) | surface Skia, cycle Activity/View, IME/clipboard Android, back natif | politique applicative multiplateforme |
+| `XenoUI.Platforms/iOS` (`net10.0-ios`) | surface UIKit/Skia, cycle UIView, IME/clipboard iOS | politique applicative multiplateforme |
 | `XenoUI.BuildTasks` | génération MSBuild déterministe | détection d’appareils ou runtime UI |
 | `Xeno.SDK` | expérience projet MSBuild, références NuGet, points d’entrée, assets | logique runtime |
 | `XenoUI.Tooling` | appareils et lancement hors processus | rendu ou état d’application |
