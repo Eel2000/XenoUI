@@ -30,7 +30,7 @@ Le CLI ne doit pas être référencé par l’app. NativeTunnel ne doit pas exé
 
 ## 2. Évaluation MSBuild actuelle
 
-Le consommateur utilise `<Project Sdk="Xeno.SDK/0.1.0-preview.2">`, ou une version centralisée dans `global.json`. Le package importe le SDK .NET standard sans dépendre du checkout :
+Le consommateur utilise `<Project Sdk="Xeno.SDK/0.1.0-preview.3">`, ou une version centralisée dans `global.json`. Le package importe le SDK .NET standard sans dépendre du checkout :
 
 1. `Sdk/Sdk.props` avant les propriétés du consommateur ;
 2. propriétés et TFM de l’application ;
@@ -156,7 +156,11 @@ Visual Studio s’appuie d’abord sur MSBuild et les workloads standard. XenoUI
 - cible Android reconnue et `AndroidApplication=true` ;
 - projet `SampleApp` marqué `<Deploy />` dans `XenoUI.slnx`.
 
-Il n’existe pas encore d’extension Visual Studio XenoUI dédiée. La liste d’appareils affichée provient donc des outils Android/.NET de Visual Studio, pas directement de `XenoUI.Tooling`.
+L’extension `tools/visualstudio/XenoUI.VisualStudio` (VisualStudio.Extensibility, hors processus) ajoute la fenêtre **XenoUI Preview**. Elle délègue tout calcul à `XenoUI.PreviewServer`, un processus .NET 10 dédié qu’elle démarre, surveille et relance : compilation Roslyn en mémoire des sources du projet, `AssemblyLoadContext` collectible, rendu headless par `XenoUI.Core.Preview.PreviewRenderer`, protocole JSON une ligne par message sur stdin/stdout. Le serveur n’évalue pas MSBuild, ne construit pas le projet et n’exécute que les membres `[Preview]`. Voir [Visual Studio](../visual-studio.md).
+
+Les templates `XenoUI.Templates` (`xenoui`, `xenoui-page`, `xenoui-component`) sont des templates `dotnet new` ; Visual Studio les affiche via `ide.host.json`.
+
+La liste d’appareils affichée par Visual Studio provient des outils Android/.NET de Visual Studio, pas directement de `XenoUI.Tooling`.
 
 Conséquence : un appareil visible par `xeno devices` valide ADB, mais pas automatiquement l’état du sélecteur Visual Studio. Le diagnostic doit comparer SDK Android, workload, TFM actif, projet de démarrage et évaluation MSBuild.
 
@@ -223,4 +227,4 @@ xeno devices
 xeno run --project MyApp/MyApp.csproj --device <id>
 ```
 
-Ce bloc décrit la cible de design, pas des commandes disponibles aujourd’hui. La release doit publier SDK/runtime/tool/template avec une même version et une matrice de compatibilité explicite.
+`dotnet new xenoui` existe désormais en preview locale (voir [Visual Studio](../visual-studio.md)) ; le reste de ce bloc décrit la cible de design, pas des commandes publiées aujourd’hui. La release doit publier SDK/runtime/tool/template avec une même version et une matrice de compatibilité explicite.

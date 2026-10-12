@@ -6,7 +6,7 @@
 
 ## Statut et prérequis
 
-Preview locale : `0.1.0-preview.2`. Aucun package n'est encore publié sur nuget.org. Il faut .NET 10 et le workload de la plateforme ciblée. Le SDK ne télécharge pas silencieusement de workload, Android SDK ou Xcode. Un build/signature/exécution d'application iOS exige toujours macOS et Xcode ; produire une bibliothèque iOS ou évaluer son projet sur Windows n'est pas une validation de l'application iOS.
+Preview locale : `0.1.0-preview.3`. Aucun package n'est encore publié sur nuget.org. Il faut .NET 10 et le workload de la plateforme ciblée. Le SDK ne télécharge pas silencieusement de workload, Android SDK ou Xcode. Un build/signature/exécution d'application iOS exige toujours macOS et Xcode ; produire une bibliothèque iOS ou évaluer son projet sur Windows n'est pas une validation de l'application iOS.
 
 ## Produire le feed local
 
@@ -39,7 +39,7 @@ Ajoutez le chemin absolu de votre feed local dans le `NuGet.Config` du nouveau p
 Créez `MyApp.csproj` :
 
 ```xml
-<Project Sdk="Xeno.SDK/0.1.0-preview.2">
+<Project Sdk="Xeno.SDK/0.1.0-preview.3">
   <PropertyGroup>
     <TargetFramework>net10.0-android</TargetFramework>
     <XenoAppId>com.example.myapp</XenoAppId>
@@ -53,7 +53,7 @@ Créez `MyApp.csproj` :
 Pour Android et iOS : `TargetFrameworks=net10.0-android;net10.0-ios`, avec les workloads/packages correspondants disponibles. La version SDK peut aussi être centralisée dans `global.json` :
 
 ```json
-{ "msbuild-sdks": { "Xeno.SDK": "0.1.0-preview.2" } }
+{ "msbuild-sdks": { "Xeno.SDK": "0.1.0-preview.3" } }
 ```
 
 Dans ce cas utilisez `<Project Sdk="Xeno.SDK">`, sans répéter la version. Il ne faut pas ajouter `Xeno.SDK` comme une simple `PackageReference` : le SDK intervient dès l'évaluation du projet.

@@ -70,7 +70,7 @@ Les suites de régression sont des exécutables console : utilisez `dotnet run`,
 Le projet consommateur utilise le SDK MSBuild `Xeno.SDK`. Le feed local doit être produit avant le premier restore. Voir [Xeno.SDK](xeno-sdk.md) pour créer un projet hors dépôt, configurer NuGet et centraliser la version.
 
 ```xml
-<Project Sdk="Xeno.SDK/0.1.0-preview.2">
+<Project Sdk="Xeno.SDK/0.1.0-preview.3">
 
   <PropertyGroup>
     <TargetFrameworks>net10.0-android;net10.0-ios</TargetFrameworks>

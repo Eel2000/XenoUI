@@ -1,0 +1,131 @@
+# Visual Studio — templates et XenoUI Preview
+
+[Documentation](README.md) · [Guide développeur](developer-guide.md) · [Xeno.SDK](xeno-sdk.md) · [Architecture du tooling](architecture/tooling-and-platforms.md)
+
+XenoUI fournit deux éléments pour Visual Studio :
+
+- **des templates** `dotnet new`, visibles dans *Créer un projet* et *Ajouter › Nouvel élément* : « XenoUI App », « XenoUI Page » et « XenoUI Component » ;
+- **l’extension XenoUI Preview** : une fenêtre d’outil qui affiche, pendant la frappe, les composants et pages marqués `[Preview]`, comme les aperçus Compose d’Android Studio. Elle ne compile pas le projet par MSBuild et ne lance ni l’application, ni un émulateur.
+
+> **Statut : preview locale `0.1.0-preview.3`.** Rien n’est publié sur nuget.org ni sur le Marketplace. Prérequis : Visual Studio 2022 17.14 ou Visual Studio 2026, et le runtime .NET 10 (installé avec le SDK .NET 10) pour le serveur de rendu. Templates, compilation en mémoire et rendu sont couverts par des tests ; l’affichage de la fenêtre dans l’IDE reste à valider avant publication.
+
+## Installer
+
+Depuis la racine du dépôt :
+
+```powershell
+./tools/Pack-XenoSdk.ps1 -IncludeMedia -IncludeVisualStudio
+```
+
+Le script produit les packages dans `artifacts/packages` (dont `XenoUI.Templates`) et l’extension dans `artifacts/visualstudio/XenoUI.VisualStudio.<version>.vsix`.
+
+```powershell
+dotnet new install ./artifacts/packages/XenoUI.Templates.0.1.0-preview.3.nupkg
+```
+
+Installez ensuite l’extension en double-cliquant sur le `.vsix`, Visual Studio fermé. Les templates `dotnet new` installés apparaissent dans Visual Studio au prochain démarrage.
+
+## Créer un projet
+
+Dans Visual Studio : *Créer un projet* › filtre « XenoUI » › **XenoUI App**. En ligne de commande :
+
+```powershell
+dotnet new xenoui -n MyApp --feed D:/chemin/XenoUI/artifacts/packages
+```
+
+| Option | Effet |
+|---|---|
+| `--feed <dossier>` | Génère un `NuGet.config` qui ajoute le feed local ; indispensable tant que le SDK n’est pas publié |
+| `--ios` | Ajoute `net10.0-ios` (workload iOS requis ; le build de l’app exige macOS et Xcode) |
+| `--appId com.example.myapp` | Identifiant Android/iOS ; par défaut `com.companyname.<nom>` |
+| `--sdkVersion <version>` | Version de `Xeno.SDK` épinglée dans `global.json` ; par défaut celle du pack de templates |
+
+Le projet contient `App.cs`, `Pages/HomePage.cs` et `Components/Counter.cs`, chacun avec des `[Preview]`.
+
+Ajouter un élément : *clic droit sur un dossier › Ajouter › Nouvel élément* › **XenoUI Page** ou **XenoUI Component**, ou :
+
+```powershell
+dotnet new xenoui-page -n ProfilePage -o Pages
+dotnet new xenoui-component -n Avatar -o Components
+```
+
+Le namespace suit le `RootNamespace` du projet restauré ; une page doit encore être enregistrée dans `App.OnStart` avec `Page<ProfilePage>()`.
+
+## Écrire des aperçus
+
+`[Preview]` (namespace `XenoUI.Core.Preview`) s’applique à :
+
+- une méthode **statique, sans paramètre**, qui retourne `XenoComponent` — aperçu de composant, aussi large que l’appareil et aussi haut que son contenu ;
+- une **`XenoPage`** avec un constructeur public sans paramètre — aperçu plein écran.
+
+```csharp
+using XenoUI.Core.Preview;
+
+public static class ProfileCard
+{
+    public static XenoComponent View(string name, string role) =>
+        Column(Text(name, 18), Text(role, 13).TextColor(0xFF6B7280))
+            .Gap(4).Padding(16).Background(0xFFF3F4F6).CornerRadius(16);
+
+    [Preview("Carte")]
+    [Preview("Carte (Pixel, RTL)", Device = "pixel", RightToLeft = true)]
+    private static XenoComponent Preview() => View("Amina", "Designer");
+}
+```
+
+| Propriété | Défaut | Rôle |
+|---|---|---|
+| `Name` | nom du membre | Titre affiché |
+| `Device` | composant : largeur `android` ; page : `android` | `android`, `pixel`, `iphone`, `iphone-se`, `foldable`, `tablet` ; force aussi la hauteur de l’appareil |
+| `Width`, `Height` | appareil | Taille logique en dp ; `Height = 0` sur un composant = hauteur du contenu |
+| `RightToLeft` | `false` | Mise en page de droite à gauche |
+| `Background` | `0xFFFFFFFF` | Couleur ARGB derrière l’aperçu |
+| `Group` | — | Libellé de regroupement affiché sous le titre |
+
+L’attribut n’a aucun effet à l’exécution. Les aperçus sont composés **isolément** : pas de `XenoApp`, de navigation, de capacité native (clavier, presse-papiers, média) ni de réseau. Une page qui lit `Application` ou `Native` dans `Body()` échoue en aperçu ; extrayez son contenu dans un composant et donnez-lui des données d’exemple. Les assets (`Assets/**`) et les polices sont chargés comme dans l’application.
+
+## Utiliser la fenêtre XenoUI Preview
+
+*Affichage › Autres fenêtres › XenoUI Preview* (ou *Extensions › XenoUI Preview*, raccourci **Ctrl+Alt+P**). La fenêtre s’ancre à droite de l’éditeur et suit le fichier C# actif :
+
+- elle affiche les `[Preview]` **déclarés dans ce fichier** ; le texte non sauvegardé est pris en compte ;
+- chaque modification relance le rendu après 350 ms d’inactivité ;
+- en cas d’erreur de compilation, les erreurs sont listées en haut et le dernier rendu valide reste affiché ;
+- une exception dans un aperçu s’affiche à sa place, sans affecter les autres ;
+- `−` / `+` règlent le zoom (100 % = taille du téléphone en dp), `⟳` force un nouveau rendu.
+
+Rien n’est calculé tant que la fenêtre est masquée.
+
+## Fonctionnement et isolation
+
+```mermaid
+flowchart LR
+    VS[devenv.exe] -- Remote UI --> Ext[Extension XenoUI<br/>hôte d'extensions VS]
+    Ext -- JSON lignes stdin/stdout --> Srv[XenoUI.PreviewServer<br/>processus .NET 10 dédié]
+    Srv --> Roslyn[Compilation en mémoire<br/>sources + assets]
+    Srv --> ALC[AssemblyLoadContext collectible]
+    ALC --> Engine[XenoEngine headless<br/>PreviewRenderer → PNG]
+```
+
+- **L’extension** est *out-of-process* (VisualStudio.Extensibility) : elle ne s’exécute jamais dans `devenv.exe`.
+- **Le serveur de rendu** est un processus distinct possédé par l’extension. Il lit le `.csproj` sans évaluer MSBuild, compile en mémoire avec Roslyn les sources partagées du projet (hors `bin`, `obj`, `Platforms/`) avec les usings implicites de `Xeno.SDK` et les générateurs de source du framework, embarque les assets, charge l’assembly dans un contexte collectible, rend chaque aperçu avec `PreviewRenderer`, puis décharge tout.
+- **Léger** : priorité basse, GC workstation non concurrent, `ConserveMemory`, plafond de tas de 768 Mo, compilation Roslyn mono-cœur, aucune activité au repos (lecture bloquante de stdin). Une requête identique à la précédente répond en quelques dizaines de millisecondes sans recompiler. Le serveur s’arrête seul après 15 minutes d’inactivité ou à la fin de l’hôte d’extensions, et redémarre à la demande.
+- **Robuste** : un aperçu qui dépasse 10 s (boucle infinie) arrête le serveur ; un plantage ou une réponse absente au bout de 45 s est signalé dans la fenêtre et le serveur est relancé à la modification suivante. L’IDE n’est jamais touché.
+
+Ordres de grandeur mesurés sur le SampleApp (poste de développement, Release) : premier rendu 4–6 s (démarrage et JIT de Roslyn), puis ~1 s de compilation et ~0,5 s de rendu par modification ; ~140 Mo de mémoire de travail.
+
+Diagnostic sans Visual Studio :
+
+```powershell
+dotnet tools/visualstudio/XenoUI.PreviewServer/bin/Release/net10.0/XenoUI.PreviewServer.dll --render samples/SampleApp/Design/Ui.cs --out ./preview-out
+```
+
+La commande imprime la réponse JSON et conserve les PNG dans `--out`.
+
+## Limites
+
+- Seuls les fichiers du dossier du projet sont compilés : les `ProjectReference`, `PackageReference` additionnels et `<Compile Include>` externes ne sont pas encore résolus. Le runtime XenoUI utilisé est celui embarqué dans l’extension, pas la version référencée par le projet.
+- Les directives `#if ANDROID` / `#if IOS` sont évaluées comme fausses ; `XENO_PREVIEW` est défini.
+- Les aperçus sont statiques : pas encore de mode interactif (clic, scroll, saisie) ni d’animation.
+- Seuls les `[Preview]` du fichier actif sont affichés ; le changement d’onglet est détecté à la première interaction dans l’éditeur (ou avec `⟳`).
+- Le serveur est lancé avec la commande `dotnet` du `PATH` ; sans runtime .NET 10, la fenêtre affiche l’erreur de démarrage.

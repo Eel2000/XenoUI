@@ -65,6 +65,7 @@ Le projet d’exemple complet se trouve dans [`samples/SampleApp`](samples/Sampl
 | Choisir le bon document et connaître son statut | [Index de la documentation](docs/README.md) |
 | Installer, créer, coder, lancer et diagnostiquer une application | [Guide développeur](docs/developer-guide.md) |
 | Utiliser le SDK NuGet sans imports locaux | [Xeno.SDK](docs/xeno-sdk.md) |
+| Créer un projet depuis Visual Studio et prévisualiser ses composants avec `[Preview]` | [Visual Studio](docs/visual-studio.md) |
 | Tester des appels HTTP et des données distantes | [Démonstration API du SampleApp](docs/sample-api.md) |
 | Configurer piles, transitions, navigation adaptative, FAB, action centrale et RTL | [Navigation et NavigationScaffold](docs/navigation-scaffold.md) |
 | Résoudre un problème par symptôme | [Dépannage](docs/troubleshooting.md) |
@@ -88,6 +89,8 @@ Le projet d’exemple complet se trouve dans [`samples/SampleApp`](samples/Sampl
 - `TextField` et `TextArea` dessinés par XenoUI, alimentés par l’IME natif Android/iOS ;
 - sélection, composition, emoji, Unicode, presse-papiers, undo/redo et masquage personnalisable ;
 - découverte et lancement sur appareils Android avec `xeno` ;
+- templates `dotnet new` (projet, page, composant) visibles dans Visual Studio ;
+- aperçus `[Preview]` rendus dans Visual Studio pendant la frappe, sans build ni lancement de l’app, par un serveur de rendu isolé de l’IDE ;
 - intégration Visual Studio par les capacités MSBuild et extension VS Code expérimentale.
 
 ## Limites à connaître

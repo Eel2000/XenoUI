@@ -1,6 +1,6 @@
 [CmdletBinding()]
 param(
-    [string]$Version = '0.1.0-preview.2',
+    [string]$Version = '0.1.0-preview.3',
     [string]$Feed,
     [string]$FallbackCache = (Join-Path ([Environment]::GetFolderPath('UserProfile')) '.nuget/packages'),
     [switch]$SkipAndroidBuild,

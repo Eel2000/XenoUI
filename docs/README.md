@@ -15,6 +15,7 @@ Cet index est le point d’entrée officiel de la documentation du dépôt. Il d
 5. [Xeno.SDK](xeno-sdk.md) : SDK NuGet, feed local, projet hors dépôt et personnalisation du build.
 6. [Démonstration API](sample-api.md) : HTTP portable, liste distante, annulation et tests, sans SQLite.
 7. [Texte contraint et paramètres typés](text-layout-navigation.md) : wrap, ellipsis, AutoSize, payloads de navigation et espace réservé à la BottomBar.
+8. [Visual Studio](visual-studio.md) : templates de projet et d’éléments, `[Preview]` et fenêtre XenoUI Preview.
 
 ### Contributeur framework
 
@@ -35,6 +36,7 @@ Cet index est le point d’entrée officiel de la documentation du dépôt. Il d
 |---|---|---|
 | [Guide développeur](developer-guide.md) | **Canonique** | Contrat d’usage public constaté dans le code actuel |
 | [Xeno.SDK](xeno-sdk.md) | **Canonique, preview locale** | Configuration et distribution du SDK MSBuild |
+| [Visual Studio](visual-studio.md) | **Canonique, preview locale** | Templates, `[Preview]` et extension XenoUI Preview |
 | [Navigation et NavigationScaffold](navigation-scaffold.md) | **Canonique** | API de navigation, transitions, Scaffold et lifecycle |
 | [Dépannage](troubleshooting.md) | **Canonique** | Diagnostic opérationnel |
 | [Module d’architecture](architecture/README.md) | **Canonique** | Référence interne et guide de contribution |
