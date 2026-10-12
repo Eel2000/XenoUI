@@ -92,7 +92,6 @@ public sealed class FeedPage : XenoPage
         ((App)Application).Feed = this;
         _post = Native.Require<IUiDispatcherCapability>().Post;
         _preloader = Native.Get<IMediaPlaybackCapability>() as IMediaPreloadCapability;
-        RequestThumbnails();
         for (int i = 0; i < FeedCatalog.Clips.Length; i++)
         {
             var clip = FeedCatalog.Clips[i];
@@ -101,6 +100,8 @@ public sealed class FeedPage : XenoPage
             _followGlyph[i] = new("\uf067");
             _posterTint[i] = new(clip.Tint);
         }
+        // After the poster states exist: a callback may update them.
+        RequestThumbnails();
         _forYouState.PageChanged += page => OnPageSettled(0, page);
         _followingState.PageChanged += page => OnPageSettled(1, page);
     }

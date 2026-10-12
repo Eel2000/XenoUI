@@ -131,15 +131,18 @@ public sealed class AndroidMediaPlaybackCapability : IMediaPlaybackCapability, I
         CheckAccess();
         ArgumentNullException.ThrowIfNull(completed);
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(maxWidth);
+        var handler = _handler;
+        // Completion is always posted, never inline: a caller still initialising
+        // (a page in OnCreate) must not see its callback before the call returns.
+        void Complete(string? result) => handler.Post(() => { if (!_disposed) completed(result); });
         string uri;
         try { uri = Resolve(source); }
         catch (Exception e) when (e is ArgumentException or IOException or InvalidOperationException)
-        { completed(null); return; }
+        { Complete(null); return; }
         string directory = Path.Combine(_context.CacheDir!.AbsolutePath, "xeno-thumbs");
         string file = Path.Combine(directory, Convert.ToHexString(
             System.Security.Cryptography.SHA1.HashData(System.Text.Encoding.UTF8.GetBytes(uri))) + "-" + maxWidth + ".jpg");
-        if (File.Exists(file)) { completed(file); return; }
-        var handler = _handler;
+        if (File.Exists(file)) { Complete(file); return; }
         _ = Task.Run(async () =>
         {
             string? result = null;
@@ -151,7 +154,7 @@ public sealed class AndroidMediaPlaybackCapability : IMediaPlaybackCapability, I
             catch (Exception e) when (e is Java.Lang.Exception or IOException or ArgumentException or UnauthorizedAccessException)
             { }
             finally { _thumbnailGate.Release(); }
-            handler.Post(() => { if (!_disposed) completed(result); });
+            Complete(result);
         });
     }
 

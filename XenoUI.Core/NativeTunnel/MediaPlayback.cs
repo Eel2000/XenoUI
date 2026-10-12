@@ -53,6 +53,8 @@ public interface IMediaPreloadCapability : INativeCapability
 /// Optional poster frames for video sources: the first frame, decoded off the
 /// control thread and kept in a disk cache. <paramref name="completed"/> runs on
 /// the control thread with a local image file path, or null when unavailable.
+/// It never runs before <c>RequestThumbnail</c> returns, even on a cache hit, so
+/// callers may request thumbnails before their own state is initialised.
 /// </summary>
 public interface IMediaThumbnailCapability : INativeCapability
 {
