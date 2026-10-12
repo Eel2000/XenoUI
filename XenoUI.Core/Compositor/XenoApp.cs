@@ -46,6 +46,37 @@ public abstract class XenoApp
     public bool CanGoBack => _scaffold?.IsDrawerOpen == true || _scaffold?.HasPendingDrawerNavigation == true || ActiveStack.Entries.Count > 1
         || _scaffold?.CanGoBackAtRoot == true;
 
+    private XenoUI.Core.Components.Enums.FlowDirection _flowDirection;
+
+    /// <summary>
+    /// Reading direction of every scene. <c>Inherit</c> (the default) follows the
+    /// device locale through <see cref="XenoUI.Core.NativeTunnel.ILayoutDirectionCapability"/>,
+    /// and is left-to-right on hosts that do not report one. Subtrees can still
+    /// override it with <c>.FlowDirection(...)</c>.
+    /// </summary>
+    public XenoUI.Core.Components.Enums.FlowDirection FlowDirection
+    {
+        get => _flowDirection;
+        set
+        {
+            if (!Enum.IsDefined(value)) throw new ArgumentOutOfRangeException(nameof(value));
+            _flowDirection = value;
+            ApplyFlowDirection();
+        }
+    }
+
+    /// <summary>The direction scenes are laid out with once <see cref="FlowDirection"/> is resolved.</summary>
+    public bool IsRightToLeft => ResolveFlowDirection() == XenoUI.Core.Components.Enums.FlowDirection.RightToLeft;
+
+    private XenoUI.Core.Components.Enums.FlowDirection ResolveFlowDirection() =>
+        _flowDirection != XenoUI.Core.Components.Enums.FlowDirection.Inherit ? _flowDirection :
+        Native.Get<XenoUI.Core.NativeTunnel.ILayoutDirectionCapability>()?.IsRightToLeft == true
+            ? XenoUI.Core.Components.Enums.FlowDirection.RightToLeft
+            : XenoUI.Core.Components.Enums.FlowDirection.LeftToRight;
+
+    private void ApplyFlowDirection() => Engine?.SetFlowDirection(ResolveFlowDirection());
+    private void OnLocaleDirectionChanged(bool _) => ApplyFlowDirection();
+
     public virtual void OnStart() { }
     public virtual void OnForeground() { }
     public virtual void OnBackground() { }
@@ -192,6 +223,13 @@ public abstract class XenoApp
     internal int InitialBuild()
     {
         _controlThreadId = Environment.CurrentManagedThreadId;
+        // Before OnStart: pages composed there already measure in the final direction.
+        if (Native.Get<XenoUI.Core.NativeTunnel.ILayoutDirectionCapability>() is { } locale)
+        {
+            locale.Changed -= OnLocaleDirectionChanged;
+            locale.Changed += OnLocaleDirectionChanged;
+        }
+        ApplyFlowDirection();
         _isStarting = true;
         try
         {

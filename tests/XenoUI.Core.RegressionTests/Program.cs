@@ -38,6 +38,10 @@ var tests = new (string Name, Action Run)[]
     ("Display paragraphs wrap, reflow and allocate zero bytes on stable frames", FrameworkContractsTests.Wrapping),
     ("Row text respects siblings, line limits, font bounds and newlines", FrameworkContractsTests.RowAndLimits),
     ("Measured custom bottom bar reserves content through resize and drawer opening", FrameworkContractsTests.ScaffoldInsets),
+    ("RTL rows mirror order, start padding and margins, and switch back exactly", RtlLayoutTests.RowMirrors),
+    ("RTL alignment, flex and stacks follow start and end", RtlLayoutTests.AlignmentMirrors),
+    ("RTL hit-testing reaches the child drawn under the finger", RtlLayoutTests.HitTestingFollowsMirror),
+    ("App direction mirrors scenes, shapes Arabic text and allocates zero on stable frames", RtlLayoutTests.RootDirectionAndText),
     ("Configurable FAB gap follows custom bar heights and rejects invalid values", FrameworkContractsTests.FabSpacing),
     ("Typed navigation restores per-entry payloads on persistent pages", FrameworkContractsTests.TypedNavigation),
     ("Right drawer drag allocates zero bytes after acquisition and disabled gestures leave it closed", () =>

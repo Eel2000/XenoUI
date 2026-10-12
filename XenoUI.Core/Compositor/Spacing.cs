@@ -25,5 +25,12 @@ public readonly struct Spacing
 
     public static Spacing Only(float left = 0f, float top = 0f, float right = 0f, float bottom = 0f) =>
         new(left, top, right, bottom);
+
+    /// <summary>
+    /// Spacing by reading direction. Layout treats the left side as the start,
+    /// so this is <see cref="Only"/> with names that read correctly in RTL code.
+    /// </summary>
+    public static Spacing Directional(float start = 0f, float top = 0f, float end = 0f, float bottom = 0f) =>
+        new(start, top, end, bottom);
 }
 

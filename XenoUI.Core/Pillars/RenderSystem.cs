@@ -200,6 +200,10 @@ public class RenderSystem : IDisposable
         ref var style = ref cacheMemory.Styles.Get(entityId);
         ref var visual = ref cacheMemory.Visuals.Get(entityId);
         ref var interaction = ref cacheMemory.Interactions.Get(entityId);
+        // Left padding is the start side; a right-to-left entity puts it on the right.
+        bool rtl = cacheMemory.LayoutCache.Get(entityId).IsRightToLeft;
+        float leftPadding = rtl ? style.PaddingRight : style.PaddingLeft;
+        float rightPadding = rtl ? style.PaddingLeft : style.PaddingRight;
 
         int presentationSave = canvas.Save();
         if (visual.TranslationX != 0 || visual.TranslationY != 0)
@@ -345,8 +349,8 @@ public class RenderSystem : IDisposable
                 var metrics = font.Metrics;
 
                 // Text is aligned inside the content box, not over its padding.
-                float contentLeft = rect.Left + style.PaddingLeft * density;
-                float contentRight = rect.Right - style.PaddingRight * density;
+                float contentLeft = rect.Left + leftPadding * density;
+                float contentRight = rect.Right - rightPadding * density;
                 float contentTop = rect.Top + style.PaddingTop * density;
                 float contentBottom = rect.Bottom - style.PaddingBottom * density;
                 if (contentRight < contentLeft) contentRight = contentLeft;
@@ -392,10 +396,10 @@ public class RenderSystem : IDisposable
                         textX = (contentLeft + contentRight - advance) / 2f;
                         break;
                     case TextAlignment.End:
-                        textX = contentRight - advance;
+                        textX = rtl ? contentLeft : contentRight - advance;
                         break;
                     default:
-                        textX = contentLeft;
+                        textX = rtl ? contentRight - advance : contentLeft;
                         break;
                 }
 
@@ -412,7 +416,7 @@ public class RenderSystem : IDisposable
 
             if (cacheMemory.TextEditors.TryGetValue(entityId, out var editor))
             {
-                float contentX = transform.X + style.PaddingLeft;
+                float contentX = transform.X + leftPadding;
                 float contentY = transform.Y + style.PaddingTop;
                 float contentWidth = Math.Max(1f,
                     transform.Width - style.PaddingLeft - style.PaddingRight);

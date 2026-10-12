@@ -102,6 +102,30 @@ public interface IWindowMetricsCapability : INativeCapability
     event Action<NativeWindowMetrics>? Changed;
 }
 
+/// <summary>
+/// Reading direction of the device locale. Apps whose <c>FlowDirection</c> is
+/// <c>Inherit</c> lay out right-to-left when the host reports it.
+/// </summary>
+public interface ILayoutDirectionCapability : INativeCapability
+{
+    bool IsRightToLeft { get; }
+    event Action<bool>? Changed;
+}
+
+/// <summary>Host-owned mutable endpoint, updated when the device locale changes.</summary>
+public sealed class LayoutDirectionCapability(bool isRightToLeft) : ILayoutDirectionCapability
+{
+    public bool IsRightToLeft { get; private set; } = isRightToLeft;
+    public event Action<bool>? Changed;
+
+    public void Update(bool isRightToLeft)
+    {
+        if (isRightToLeft == IsRightToLeft) return;
+        IsRightToLeft = isRightToLeft;
+        Changed?.Invoke(isRightToLeft);
+    }
+}
+
 /// <summary>Native accessibility preference used to suppress non-essential motion.</summary>
 public interface IMotionPreferencesCapability : INativeCapability
 {

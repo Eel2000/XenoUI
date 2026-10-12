@@ -26,11 +26,16 @@ internal sealed class DisplayTextLayout : IDisposable
         block.MaxWidth = Math.Max(1, width);
         block.MaxLines = descriptor.NoWrap ? 1 : descriptor.MaxLines > 0 ? descriptor.MaxLines : null;
         block.EllipsisEnabled = descriptor.Ellipsis;
+        // Bidi runs are ordered for the paragraph direction; Start and End are
+        // the sides of that direction, not physical left and right.
+        bool rtl = descriptor.IsRightToLeft;
+        block.BaseDirection = rtl ? TextDirection.RTL : TextDirection.LTR;
         block.Alignment = descriptor.Alignment switch
         {
             Components.Enums.TextAlignment.Center => Topten.RichTextKit.TextAlignment.Center,
-            Components.Enums.TextAlignment.End => Topten.RichTextKit.TextAlignment.Right,
-            _ => Topten.RichTextKit.TextAlignment.Left
+            Components.Enums.TextAlignment.End => rtl ? Topten.RichTextKit.TextAlignment.Left
+                : Topten.RichTextKit.TextAlignment.Right,
+            _ => rtl ? Topten.RichTextKit.TextAlignment.Right : Topten.RichTextKit.TextAlignment.Left
         };
         var style = new Style { FontSize = descriptor.FontSize, TextColor = new SKColor(descriptor.TextColor) };
         float min = Math.Min(descriptor.MinimumFontSize, descriptor.FontSize);

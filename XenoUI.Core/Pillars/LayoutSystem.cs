@@ -21,6 +21,31 @@ public class LayoutSystem
     internal Func<int, float, float, (float width, float height)>? ConstrainedTextMeasurer;
 
     /// <summary>
+    /// Direction of entities whose ancestors all inherit. Right-to-left mirrors
+    /// horizontal placement inside each content box (see <see cref="FlowDirection"/>).
+    /// </summary>
+    public FlowDirection RootFlowDirection { get; set; } = FlowDirection.LeftToRight;
+
+    private static bool IsRightToLeft(FlowDirection own, bool inherited) =>
+        own == FlowDirection.Inherit ? inherited : own == FlowDirection.RightToLeft;
+
+    /// <summary>Direction an entity inherits from its nearest explicit ancestor.</summary>
+    private bool InheritedRightToLeft(int id, XenoUICacheMemory cacheMemory)
+    {
+        for (int parent = cacheMemory.EntityStates.Get(id).ParentId; parent >= 0;
+             parent = cacheMemory.EntityStates.Get(parent).ParentId)
+        {
+            var own = cacheMemory.Styles.Get(parent).FlowDirection;
+            if (own != FlowDirection.Inherit) return own == FlowDirection.RightToLeft;
+        }
+        return RootFlowDirection == FlowDirection.RightToLeft;
+    }
+
+    /// <summary>Reflects a child's left edge inside its parent's content box.</summary>
+    private static float Mirror(float childX, float childW, float innerX, float innerW) =>
+        innerX + innerX + innerW - childX - childW;
+
+    /// <summary>
     /// Pass 1: Measure (Bottom-Up)
     /// Recursively measures children first, then computes this entity's desired size.
     /// Accepts parent constraints (maxWidth, maxHeight) for cross-axis stretching.
@@ -30,7 +55,7 @@ public class LayoutSystem
     public void Measure(int id, float maxWidth, float maxHeight, XenoUICacheMemory cacheMemory)
     {
         _measurePass = unchecked(_measurePass + 1);
-        MeasureCore(id, maxWidth, maxHeight, cacheMemory);
+        MeasureCore(id, maxWidth, maxHeight, cacheMemory, InheritedRightToLeft(id, cacheMemory));
     }
 
     // Identifies one top-level Measure call. A result computed during the current
@@ -38,18 +63,26 @@ public class LayoutSystem
     // cleared after the pass), so a Row measuring a child twice never recomputes it.
     private int _measurePass;
 
-    private void MeasureCore(int id, float maxWidth, float maxHeight, XenoUICacheMemory cacheMemory)
+    private void MeasureCore(int id, float maxWidth, float maxHeight, XenoUICacheMemory cacheMemory,
+        bool inheritedRtl)
     {
         ref var entityState = ref cacheMemory.EntityStates.Get(id);
 
         // Skip dead entities
         if (!entityState.IsAlive) return;
+        bool rtl = IsRightToLeft(cacheMemory.Styles.Get(id).FlowDirection, inheritedRtl);
 
         // Two cached constraints per entity (like Flutter's layout cache). A Row
         // measures each child at its natural constraint, then at its allocated
         // width; one entry made every nested Row remeasure its subtree twice per
         // level, O(2^depth).
         ref var measurement = ref cacheMemory.LayoutCache.Get(id);
+        // Text is shaped and aligned for one direction: a flip invalidates both entries.
+        if (measurement.MeasuredRightToLeft != rtl)
+        {
+            measurement.HasMeasureCache = measurement.HasAltMeasureCache = false;
+            measurement.MeasuredRightToLeft = rtl;
+        }
         bool clean = (entityState.Dirty & (LayoutDirtyFlags.Measure | LayoutDirtyFlags.Children)) == 0;
         if (measurement.HasMeasureCache && measurement.LastMeasureMaxWidth == maxWidth &&
             measurement.LastMeasureMaxHeight == maxHeight &&
@@ -109,6 +142,7 @@ public class LayoutSystem
             // This is a text leaf — measure the text to determine desired size
             if (TextMeasurer != null)
             {
+                textComp.IsRightToLeft = rtl;
                 string text = cacheMemory.Strings.Get(textComp.StringId);
                 var (tw, th) = ConstrainedTextMeasurer != null
                     ? ConstrainedTextMeasurer(id, innerW, style.Height > 0 ? innerH : float.PositiveInfinity)
@@ -146,7 +180,7 @@ public class LayoutSystem
                 // the child should fill the cross axis. We pass the full inner cross size as the max.
                 // (The child's DesiredSize will be set to this if no explicit size is given.)
 
-                MeasureCore(childId, childMaxW, childMaxH, cacheMemory);
+                MeasureCore(childId, childMaxW, childMaxH, cacheMemory, rtl);
 
                 ref var childCache = ref cacheMemory.LayoutCache.Get(childId);
 
@@ -199,7 +233,7 @@ public class LayoutSystem
                     if (free > 0 && grow > 0) allocated += free * Math.Max(0, cs.FlexGrow) / grow;
                     if (free < 0 && shrink > 0) allocated += free * ShrinkFactor(cs) * bw / shrink;
                     allocated = Math.Max(0, allocated);
-                    MeasureCore(childId, allocated, innerH, cacheMemory);
+                    MeasureCore(childId, allocated, innerH, cacheMemory, rtl);
                     ref var cc = ref cacheMemory.LayoutCache.Get(childId);
                     // Preserve assigned width for flex sizing, without enlarging fixed children.
                     if (cs.FlexGrow <= 0 && (cs.Width <= 0 || cs.HasFlexShrink)) cc.DesiredWidth = allocated;
@@ -252,21 +286,27 @@ public class LayoutSystem
     /// CrossAxisAlignment (Start, Center, End, Stretch), and FlexGrow space distribution.
     /// Skips clean subtrees when dirty flags are not set.
     /// </summary>
-    public void ArrangeEntity(int id, float x, float y, float w, float h, XenoUICacheMemory cacheMemory)
+    public void ArrangeEntity(int id, float x, float y, float w, float h, XenoUICacheMemory cacheMemory) =>
+        ArrangeCore(id, x, y, w, h, cacheMemory, InheritedRightToLeft(id, cacheMemory));
+
+    private void ArrangeCore(int id, float x, float y, float w, float h, XenoUICacheMemory cacheMemory,
+        bool inheritedRtl)
     {
         ref var entityState = ref cacheMemory.EntityStates.Get(id);
 
         // Skip dead entities
         if (!entityState.IsAlive) return;
+        bool rtl = IsRightToLeft(cacheMemory.Styles.Get(id).FlowDirection, inheritedRtl);
 
         // Skip clean subtrees — position unchanged
         ref var arrangement = ref cacheMemory.LayoutCache.Get(id);
         ref var transform = ref cacheMemory.Transforms.Get(id);
         if (arrangement.HasArrangeCache && transform.X == x && transform.Y == y &&
-            transform.Width == w && transform.Height == h &&
+            transform.Width == w && transform.Height == h && arrangement.IsRightToLeft == rtl &&
             (entityState.Dirty & (LayoutDirtyFlags.Arrange | LayoutDirtyFlags.Children)) == 0)
             return;
         arrangement.HasArrangeCache = true;
+        arrangement.IsRightToLeft = rtl;
 
         // Write calculated boundaries straight to the destination Transform slab row
         transform.X = x;
@@ -285,14 +325,18 @@ public class LayoutSystem
                 ? Math.Max(0, h - arrangedStyle.PaddingTop - arrangedStyle.PaddingBottom)
                 : float.PositiveInfinity;
             if (!arrangement.HasTextLayout || arrangement.TextLayoutWidth != contentWidth ||
-                arrangement.TextLayoutHeight != contentHeight)
+                arrangement.TextLayoutHeight != contentHeight || arrangedText.IsRightToLeft != rtl)
+            {
+                arrangedText.IsRightToLeft = rtl;
                 ConstrainedTextMeasurer(id, contentWidth, contentHeight);
+            }
         }
 
         ref var style = ref cacheMemory.Styles.Get(id);
 
-        // Inner content box (after padding)
-        float innerX = x + style.PaddingLeft;
+        // Inner content box (after padding). Left padding is the start side,
+        // which a right-to-left entity places on its right edge.
+        float innerX = x + (rtl ? style.PaddingRight : style.PaddingLeft);
         float innerY = y + style.PaddingTop;
         float innerW = w - style.PaddingLeft - style.PaddingRight;
         float innerH = h - style.PaddingTop - style.PaddingBottom;
@@ -311,7 +355,7 @@ public class LayoutSystem
         // ─── ZStack: all children overlap at same origin ───────────
         if (style.LayoutDirection == LayoutDirection.ZStack)
         {
-            ArrangeZStack(children, innerX, innerY, innerW, innerH, style, cacheMemory);
+            ArrangeZStack(children, innerX, innerY, innerW, innerH, style, cacheMemory, rtl);
             return;
         }
 
@@ -319,7 +363,7 @@ public class LayoutSystem
         // and normal Row/Column containers share the same bounds contract.
         if (cacheMemory.ScrollTable.Get(id) != null)
         {
-            ArrangeScrollable(id, children, innerX, innerY, innerW, innerH, style, cacheMemory);
+            ArrangeScrollable(id, children, innerX, innerY, innerW, innerH, style, cacheMemory, rtl);
             return;
         }
 
@@ -489,9 +533,12 @@ public class LayoutSystem
                 childW = childCrossSize;
                 childH = childMainSize;
             }
+            // Positions were computed for left-to-right; reflect them as a whole so
+            // order, alignment, margins and gaps all mirror consistently.
+            if (rtl) childX = Mirror(childX, childW, innerX, innerW);
 
             // Cascade down the rendering bounds hierarchy
-            ArrangeEntity(childId, childX, childY, childW, childH, cacheMemory);
+            ArrangeCore(childId, childX, childY, childW, childH, cacheMemory, rtl);
 
             // Advance the main cursor
             float childOuterMain = childMarginMainStart + childMainSize + childMarginMainEnd;
@@ -516,7 +563,8 @@ public class LayoutSystem
         List<int> children,
         float innerX, float innerY, float innerW, float innerH,
         StyleComponent parentStyle,
-        XenoUICacheMemory cacheMemory)
+        XenoUICacheMemory cacheMemory,
+        bool rtl)
     {
         foreach (int childId in children)
         {
@@ -584,7 +632,8 @@ public class LayoutSystem
                     break;
             }
 
-            ArrangeEntity(childId, childX, childY, childW, childH, cacheMemory);
+            if (rtl) childX = Mirror(childX, childW, innerX, innerW);
+            ArrangeCore(childId, childX, childY, childW, childH, cacheMemory, rtl);
         }
     }
 
@@ -615,7 +664,8 @@ public class LayoutSystem
         List<int> children,
         float innerX, float innerY, float innerW, float innerH,
         StyleComponent parentStyle,
-        XenoUICacheMemory cacheMemory)
+        XenoUICacheMemory cacheMemory,
+        bool rtl)
     {
         var scrollState = cacheMemory.ScrollTable.Get(parentId)!;
         var lazyNode = cacheMemory.LazyLists.Get(parentId);
@@ -731,7 +781,10 @@ public class LayoutSystem
                 childH = childDesiredMain;
             }
 
-            ArrangeEntity(childId, childX, childY, childW, childH, cacheMemory);
+            // Vertical lists mirror their cross axis. Horizontal scrolling keeps its
+            // left-to-right extent: offsets are not direction-aware yet.
+            if (rtl && !isHorizontal) childX = Mirror(childX, childW, innerX, innerW);
+            ArrangeCore(childId, childX, childY, childW, childH, cacheMemory, rtl);
 
             float childOuterMain = childMarginMainStart + childDesiredMain + childMarginMainEnd;
             mainCursor += childOuterMain + baseGap;

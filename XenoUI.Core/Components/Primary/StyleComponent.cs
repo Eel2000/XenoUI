@@ -104,4 +104,10 @@ public struct StyleComponent
     /// <c>Start</c> doubled as "unset" and could not override a centered parent.
     /// </summary>
     public bool HasAlignSelf;
+
+    /// <summary>
+    /// Reading direction of this entity and its descendants. <c>Inherit</c> (the
+    /// default) follows the parent, then <see cref="Pillars.LayoutSystem.RootFlowDirection"/>.
+    /// </summary>
+    public FlowDirection FlowDirection;
 }

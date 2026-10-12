@@ -60,6 +60,9 @@ public class XenoView : UIViewController
             new MotionPreferencesCapability(UIAccessibility.IsReduceMotionEnabled));
         _windowMetrics = new WindowMetricsCapability();
         _app.Native.Register<IWindowMetricsCapability>(_windowMetrics);
+        _app.Native.Register<ILayoutDirectionCapability>(new LayoutDirectionCapability(
+            UIApplication.SharedApplication.UserInterfaceLayoutDirection ==
+            UIUserInterfaceLayoutDirection.RightToLeft));
         _textInput = new TextInputCoordinator(_app.Native.Require<ITextInputCapability>());
         _engine.TextInputRequested += OnTextInputRequested;
         _engine.TextInputDismissed += OnTextInputDismissed;

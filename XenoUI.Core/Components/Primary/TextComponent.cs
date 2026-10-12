@@ -47,4 +47,6 @@ public struct TextComponent
     public bool Ellipsis;
     public float MinimumFontSize;
     public float ResolvedFontSize;
+    /// <summary>Resolved paragraph direction, written by the measure pass.</summary>
+    public bool IsRightToLeft;
 }

@@ -963,6 +963,30 @@ public partial class XenoEngine : IDisposable
         ScreenDensity = density;
     }
 
+    /// <summary>
+    /// Sets the reading direction of every scene root. Retained scenes are laid
+    /// out again on the next frame; nothing is recomposed.
+    /// </summary>
+    public void SetFlowDirection(FlowDirection direction)
+    {
+        if (direction == FlowDirection.Inherit) direction = FlowDirection.LeftToRight;
+        lock (_syncRoot)
+        {
+            if (LayoutSystem.RootFlowDirection == direction) return;
+            LayoutSystem.RootFlowDirection = direction;
+            for (int i = 0; i < _sceneRecords.Count; i++)
+            {
+                ref var scene = ref _sceneRecords.Get(i);
+                if (scene.IsAlive && scene.RootEntityId >= 0)
+                    MarkDirty(scene.RootEntityId, LayoutDirtyFlags.Measure | LayoutDirtyFlags.Arrange);
+            }
+            if (_rootEntityId >= 0)
+                MarkDirty(_rootEntityId, LayoutDirtyFlags.Measure | LayoutDirtyFlags.Arrange);
+            RequestRedrawCore();
+        }
+        FlushEvents();
+    }
+
     /// <summary>Area covered by the on-screen keyboard, in logical units.</summary>
     public void SetViewportBottomInset(float inset)
         => SetViewportBottomInset(inset, keyboardVisible: inset > 0);
@@ -1660,14 +1684,18 @@ public partial class XenoEngine : IDisposable
         var selection = layout.Value.Selection;
         var startCaret = paragraph.GetCaretRect(selection.Start);
         var endCaret = paragraph.GetCaretRect(selection.End);
-        start = new SKPoint(left + style.PaddingLeft + startCaret.Left - node.Viewport.ScrollX,
+        start = new SKPoint(left + LeftContentInset(entityId, style) + startCaret.Left - node.Viewport.ScrollX,
             paragraphTop + Math.Max(startCaret.Top + 4f, startCaret.Bottom - 4f) -
             node.Viewport.ScrollY);
-        end = new SKPoint(left + style.PaddingLeft + endCaret.Left - node.Viewport.ScrollX,
+        end = new SKPoint(left + LeftContentInset(entityId, style) + endCaret.Left - node.Viewport.ScrollX,
             paragraphTop + Math.Max(endCaret.Top + 4f, endCaret.Bottom - 4f) -
             node.Viewport.ScrollY);
         return true;
     }
+
+    /// <summary>Padding on the physical left edge: the end side of a right-to-left editor.</summary>
+    private float LeftContentInset(int entityId, in StyleComponent style) =>
+        XenoUICacheMemory.LayoutCache.Get(entityId).IsRightToLeft ? style.PaddingRight : style.PaddingLeft;
 
     private static float DistanceSquared(float x1, float y1, float x2, float y2)
     {
@@ -1694,7 +1722,7 @@ public partial class XenoEngine : IDisposable
             out float left, out float top, out _, out _);
         ref var transform = ref XenoUICacheMemory.Transforms.Get(entityId);
         ref var style = ref XenoUICacheMemory.Styles.Get(entityId);
-        float contentLeft = left + style.PaddingLeft;
+        float contentLeft = left + LeftContentInset(entityId, style);
         float contentTop = top + style.PaddingTop;
         float width = Math.Max(1, transform.Width - style.PaddingLeft - style.PaddingRight);
         float height = Math.Max(1, transform.Height - style.PaddingTop - style.PaddingBottom);
@@ -1752,7 +1780,7 @@ public partial class XenoEngine : IDisposable
         float paragraphTop = top + style.PaddingTop + (node.Multiline ? 0 :
             Math.Max(0, (innerHeight - paragraph.Height) / 2f));
         return Math.Clamp(paragraph.HitTest(
-            x - left - style.PaddingLeft + node.Viewport.ScrollX,
+            x - left - LeftContentInset(entityId, style) + node.Viewport.ScrollX,
             y - paragraphTop + node.Viewport.ScrollY),
             0, node.Controller.Value.Text.Length);
     }
@@ -1781,7 +1809,7 @@ public partial class XenoEngine : IDisposable
                 var editorRect = new NativeRect(left, top,
                     transform.Width, transform.Height);
                 var caretRect = new NativeRect(
-                    left + style.PaddingLeft + caret.Left - node.Viewport.ScrollX,
+                    left + LeftContentInset(entityId, style) + caret.Left - node.Viewport.ScrollX,
                     paragraphTop + caret.Top - node.Viewport.ScrollY, Math.Max(caret.Width, 1),
                     caret.Height > 0 ? caret.Height : node.FontSize * 1.25f);
                 return new NativeTextInputGeometry(editorRect, caretRect);
@@ -1977,6 +2005,9 @@ public partial class XenoEngine : IDisposable
         descriptor.MeasuredAdvance = intrinsic.width;
         bool shape = (!descriptor.NoWrap && intrinsic.width > width) ||
             text.Contains('\n') || (descriptor.TypefaceId < 0 && HasUnicodeText(text)) ||
+            // Joining and bidi scripts need shaping whatever the typeface: a raw
+            // blob draws Arabic letters isolated and in logical order.
+            HasBidiText(text) ||
             descriptor.Ellipsis || descriptor.MinimumFontSize > 0 || descriptor.MaxLines > 0;
         if (!shape)
         {
@@ -1993,6 +2024,15 @@ public partial class XenoEngine : IDisposable
     private static bool HasUnicodeText(string text)
     {
         for (int i = 0; i < text.Length; i++) if (text[i] > 127) return true;
+        return false;
+    }
+
+    /// <summary>Hebrew, Arabic, Syriac, Thaana, NKo and their presentation forms.</summary>
+    internal static bool HasBidiText(string text)
+    {
+        foreach (char c in text)
+            if (c is >= '֐' and <= 'ࣿ' or >= 'יִ' and <= '﷿' or >= 'ﹰ' and <= '﻿')
+                return true;
         return false;
     }
 

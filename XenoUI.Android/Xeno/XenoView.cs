@@ -14,6 +14,7 @@ namespace XenoUI.Android.Xeno
         private readonly XenoApp _app;
         private readonly TextInputCoordinator _textInput;
         private readonly WindowMetricsCapability _windowMetrics;
+        private readonly LayoutDirectionCapability _layoutDirection;
         private readonly IMediaPlaybackHostLifecycle? _mediaLifecycle;
         private NativeTextInputGeometry? _lastTextGeometry;
         private int _activePointerId = -1;
@@ -68,6 +69,8 @@ namespace XenoUI.Android.Xeno
                 new MotionPreferencesCapability(animatorScale <= 0f));
             _windowMetrics = new WindowMetricsCapability();
             _app.Native.Register<IWindowMetricsCapability>(_windowMetrics);
+            _layoutDirection = new LayoutDirectionCapability(IsLocaleRightToLeft(context.Resources?.Configuration));
+            _app.Native.Register<ILayoutDirectionCapability>(_layoutDirection);
             _textInput = new TextInputCoordinator(_app.Native.Require<ITextInputCapability>());
             _engine.TextInputRequested += OnTextInputRequested;
             _engine.TextInputDismissed += OnTextInputDismissed;
@@ -123,9 +126,14 @@ namespace XenoUI.Android.Xeno
                 _engine.SetDensity(density);
                 _engine.TrimRenderCaches(); // drop density-specific glyph/shadow caches
             }
+            _layoutDirection.Update(IsLocaleRightToLeft(newConfig));
             RequestApplyInsets();
             RequestFrame();
         }
+
+        // Requires android:supportsRtl="true", which the default manifest sets.
+        private static bool IsLocaleRightToLeft(global::Android.Content.Res.Configuration? configuration) =>
+            configuration?.LayoutDirection == global::Android.Views.LayoutDirection.Rtl;
 
         public override bool OnTouchEvent(MotionEvent? e)
         {

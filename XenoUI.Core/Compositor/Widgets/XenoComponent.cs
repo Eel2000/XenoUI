@@ -197,6 +197,20 @@ public readonly partial struct XenoComponent
     }
 
     /// <summary>Sets per-child cross-axis override.</summary>
+    /// <summary>
+    /// Sets the reading direction of this subtree. Right-to-left mirrors it:
+    /// rows start at the right edge and left padding/margin act as the start side.
+    /// </summary>
+    public XenoComponent FlowDirection(XenoUI.Core.Components.Enums.FlowDirection direction)
+    {
+        if (IsNone) return this;
+        if (!Enum.IsDefined(direction)) throw new ArgumentOutOfRangeException(nameof(direction));
+        ref var s = ref Compose.Engine.GetStyle(Id);
+        s.FlowDirection = direction;
+        Compose.Engine.MarkDirty(Id, LayoutDirtyFlags.Measure | LayoutDirtyFlags.Arrange);
+        return this;
+    }
+
     public XenoComponent AlignSelf(CrossAxisAlignment align)
     {
         if (IsNone) return this;

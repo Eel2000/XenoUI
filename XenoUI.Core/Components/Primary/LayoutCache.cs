@@ -35,4 +35,9 @@ public struct LayoutCache
     public float TextLayoutHeight;
     public bool HasTextLayout;
 
+    /// <summary>Resolved reading direction of the last arrange pass.</summary>
+    public bool IsRightToLeft;
+    // Direction each cache entry was computed for: a change invalidates it.
+    internal bool MeasuredRightToLeft;
+
 }
