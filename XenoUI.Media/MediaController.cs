@@ -122,6 +122,9 @@ public sealed class MediaController : IDisposable
         _configuration = configuration;
     }
 
+    public void Configure(float volume = 1, float speed = 1, bool loop = false) =>
+        Configure(new MediaPlaybackConfiguration(volume, speed, loop));
+
     public void Seek(long milliseconds)
     {
         CheckAccess();
