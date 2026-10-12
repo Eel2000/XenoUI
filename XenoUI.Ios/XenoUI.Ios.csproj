@@ -1,5 +1,6 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
+    <Description>XenoUI iOS host: SkiaSharp GL surface, touch, IME and clipboard. Referenced automatically by Xeno.SDK.</Description>
     <TargetFramework>net10.0-ios</TargetFramework>
     <Nullable>enable</Nullable>
     <ImplicitUsings>true</ImplicitUsings>

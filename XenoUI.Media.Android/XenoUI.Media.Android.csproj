@@ -1,5 +1,6 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
+    <Description>XenoUI media playback for Android, based on AndroidX Media3 ExoPlayer.</Description>
     <TargetFramework>net10.0-android</TargetFramework>
     <SupportedOSPlatformVersion>24</SupportedOSPlatformVersion>
     <ImplicitUsings>enable</ImplicitUsings><Nullable>enable</Nullable>

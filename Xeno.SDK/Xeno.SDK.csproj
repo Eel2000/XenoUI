@@ -4,6 +4,7 @@
     <PackageId>Xeno.SDK</PackageId>
     <Description>MSBuild project SDK for XenoUI Android and iOS applications.</Description>
     <IncludeBuildOutput>false</IncludeBuildOutput>
+    <IncludeSymbols>false</IncludeSymbols> <!-- MSBuild/template content only: no symbols -->
     <SuppressDependenciesWhenPacking>true</SuppressDependenciesWhenPacking>
     <PackageReadmeFile>README.md</PackageReadmeFile>
     <NoWarn>$(NoWarn);NU5128</NoWarn>

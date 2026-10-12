@@ -14,7 +14,12 @@ references the matching runtime packages, supplies native entry points and embed
 ```
 
 Requires .NET 10 and the corresponding Android/iOS workload. Building and signing an
-iOS application requires macOS/Xcode. Preview packages are currently produced locally;
-they are not published to nuget.org.
+iOS application requires macOS/Xcode. Start a new app with the templates:
 
-See the [SDK guide](https://github.com/Eel2000/XenoUI/blob/codex/xeno-sdk/docs/xeno-sdk.md).
+```
+dotnet new install XenoUI.Templates
+dotnet new xenoui -n MyApp
+```
+
+See the [SDK guide](https://github.com/Eel2000/XenoUI/blob/master/docs/xeno-sdk.md) and the
+[Visual Studio guide](https://github.com/Eel2000/XenoUI/blob/master/docs/visual-studio.md).

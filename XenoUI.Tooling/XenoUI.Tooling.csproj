@@ -7,6 +7,6 @@
     <PackAsTool>true</PackAsTool>
     <ToolCommandName>xeno</ToolCommandName>
     <PackageId>XenoUI.Tooling</PackageId>
-    <Description>XenoUI device discovery and application launcher.</Description>
+    <Description>xeno: .NET tool that lists Android devices and builds, installs and launches XenoUI apps.</Description>
   </PropertyGroup>
 </Project>
