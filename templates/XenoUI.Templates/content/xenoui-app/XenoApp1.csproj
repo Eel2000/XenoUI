@@ -1,0 +1,17 @@
+<Project Sdk="Xeno.SDK">
+
+  <PropertyGroup>
+<!--#if (ios) -->
+    <TargetFrameworks>net10.0-android;net10.0-ios</TargetFrameworks>
+<!--#else -->
+    <TargetFramework>net10.0-android</TargetFramework>
+<!--#endif -->
+
+    <!-- App identity -->
+    <XenoAppId>com.companyname.xenoapp1</XenoAppId>
+    <XenoAppName>XenoApp1</XenoAppName>
+    <ApplicationVersion>1</ApplicationVersion>
+    <ApplicationDisplayVersion>1.0</ApplicationDisplayVersion>
+  </PropertyGroup>
+
+</Project>
