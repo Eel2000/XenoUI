@@ -4,7 +4,7 @@ MSBuild SDK for XenoUI Android and iOS applications. It imports Microsoft.NET.Sd
 references the matching runtime packages, supplies native entry points and embeds assets.
 
 ```xml
-<Project Sdk="Xeno.SDK/0.1.0-preview.4">
+<Project Sdk="Xeno.SDK/0.1.0-preview.5">
   <PropertyGroup>
     <TargetFramework>net10.0-android</TargetFramework>
     <XenoAppId>com.example.app</XenoAppId>

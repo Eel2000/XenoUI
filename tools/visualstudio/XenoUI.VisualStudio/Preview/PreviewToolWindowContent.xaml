@@ -65,9 +65,13 @@
                   <Image Source="{Binding Image}" Width="{Binding DisplayWidth}" Height="{Binding DisplayHeight}"
                          Stretch="Fill" RenderOptions.BitmapScalingMode="HighQuality" SnapsToDevicePixels="True"
                          Visibility="{Binding HasImage, Converter={StaticResource Visible}}" />
-                  <TextBlock Text="{Binding Error}" TextWrapping="Wrap" Margin="12" MaxWidth="320"
-                             Foreground="#FFE51400" FontFamily="Consolas" FontSize="11"
-                             Visibility="{Binding HasError, Converter={StaticResource Visible}}" />
+                  <StackPanel Margin="12" MaxWidth="320"
+                              Visibility="{Binding HasError, Converter={StaticResource Visible}}">
+                    <TextBlock Text="{Binding Error}" TextWrapping="Wrap"
+                               Foreground="#FFE51400" FontFamily="Consolas" FontSize="11" />
+                    <TextBlock Text="{Binding Hint}" TextWrapping="Wrap" Margin="0,8,0,0" FontSize="11"
+                               Visibility="{Binding HasHint, Converter={StaticResource Visible}}" />
+                  </StackPanel>
                 </Grid>
               </Border>
             </StackPanel>

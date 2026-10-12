@@ -1,9 +1,12 @@
 using SampleApp.Design;
 using XenoUI.Core.Hooks;
 
+using XenoUI.Core.Preview;
+
 namespace SampleApp.Pages;
 
 /// <summary>Discover tab: a filterable catalogue of the framework's visual controls.</summary>
+[Preview]
 public sealed class ExplorePage : XenoPage
 {
     private static readonly string[] Categories =

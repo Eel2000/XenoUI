@@ -38,17 +38,21 @@ public sealed record PreviewEntry(MemberInfo Member, PreviewAttribute Attribute)
     public bool IsPage => Member is Type;
 }
 
-/// <summary>PNG of one preview, or the reason it could not be rendered.</summary>
+/// <summary>
+/// PNG of one preview, or the reason it could not be rendered. <paramref name="Hint"/>
+/// explains how to fix the failures pages typically hit in preview.
+/// </summary>
 public sealed record PreviewImage(byte[]? Png, int PixelWidth, int PixelHeight,
-    float Width, float Height, TimeSpan Elapsed, Exception? Error)
+    float Width, float Height, TimeSpan Elapsed, Exception? Error, string? Hint = null)
 {
     public bool Succeeded => Error == null && Png != null;
 }
 
 /// <summary>
 /// Headless design-time renderer: composes one preview into a private engine and
-/// encodes a PNG. No <see cref="XenoApp"/>, window, thread or native host is
-/// involved, so an IDE can render previews without running the application.
+/// encodes a PNG. The application is never run: a page preview is attached to its
+/// app object constructed but not started (see <see cref="XenoApp.IsPreview"/>),
+/// with stand-in native services; no window, device or native host is involved.
 /// </summary>
 public static class PreviewRenderer
 {
@@ -80,24 +84,81 @@ public static class PreviewRenderer
     public static PreviewImage Render(PreviewEntry entry, Assembly? assets = null, float scale = 2f)
     {
         ArgumentNullException.ThrowIfNull(entry);
-        Func<XenoComponent> content;
-        try { content = CreateContent(entry.Member); }
-        catch (Exception error)
+        switch (entry.Member)
         {
-            return new PreviewImage(null, 0, 0, 0, 0, TimeSpan.Zero, Unwrap(error));
+            case MethodInfo method:
+                Func<XenoComponent> content;
+                try { content = CreateComponent(method); }
+                catch (Exception error)
+                {
+                    return new PreviewImage(null, 0, 0, 0, 0, TimeSpan.Zero, Unwrap(error));
+                }
+                return Render(_ => content, entry.Attribute, assets, scale, wrapByDefault: true);
+            case Type type when typeof(XenoPage).IsAssignableFrom(type):
+                return RenderPage(type, entry.Attribute, assets, scale);
+            default:
+                return new PreviewImage(null, 0, 0, 0, 0, TimeSpan.Zero,
+                    new InvalidOperationException($"[Preview] is not supported on {entry.Member.Name}."));
         }
-        return Render(content, entry.Attribute, assets, scale, wrapByDefault: !entry.IsPage);
     }
 
     /// <summary>Renders a component built by <paramref name="content"/> with the given frame.</summary>
     public static PreviewImage Render(Func<XenoComponent> content, PreviewAttribute? spec = null,
-        Assembly? assets = null, float scale = 2f) =>
-        Render(content, spec ?? new PreviewAttribute(), assets, scale, wrapByDefault: false);
-
-    private static PreviewImage Render(Func<XenoComponent> content, PreviewAttribute spec,
-        Assembly? assets, float scale, bool wrapByDefault)
+        Assembly? assets = null, float scale = 2f)
     {
         ArgumentNullException.ThrowIfNull(content);
+        return Render(_ => content, spec ?? new PreviewAttribute(), assets, scale, wrapByDefault: false);
+    }
+
+    /// <summary>
+    /// A page attached to its app object (constructed, never started) with preview
+    /// native services. Work the page posts to the UI dispatcher while being
+    /// created runs before the frame is drawn; OnDestroy runs afterwards.
+    /// </summary>
+    private static PreviewImage RenderPage(Type type, PreviewAttribute spec, Assembly? assets, float scale)
+    {
+        if (type.IsAbstract || type.ContainsGenericParameters || type.GetConstructor(Type.EmptyTypes) == null)
+            return new PreviewImage(null, 0, 0, 0, 0, TimeSpan.Zero, new InvalidOperationException(
+                $"[Preview] page {type.Name} needs a public parameterless constructor."));
+        XenoPage? page = null;
+        try
+        {
+            return Render(frame =>
+            {
+                var host = PreviewHost.Create(type, spec, frame.Width, frame.Height, frame.Scale);
+                frame.Host = host;
+                // Constructed lazily inside the composition scope: field initializers
+                // may already compose (UseState, cached components).
+                return () =>
+                {
+                    if (page == null)
+                    {
+                        page = (XenoPage)Activator.CreateInstance(type)!;
+                        page.App = host.App;
+                        page.OnCreate();
+                    }
+                    return page.Body();
+                };
+            }, spec, assets, scale, wrapByDefault: false);
+        }
+        finally
+        {
+            try { page?.OnDestroy(); }
+            catch (Exception) { /* releasing preview resources must not fail the preview */ }
+        }
+    }
+
+    private sealed class Frame(float width, float height, float scale)
+    {
+        public float Width { get; } = width;
+        public float Height { get; } = height;
+        public float Scale { get; } = scale;
+        public PreviewHost? Host { get; set; }
+    }
+
+    private static PreviewImage Render(Func<Frame, Func<XenoComponent>> createContent, PreviewAttribute spec,
+        Assembly? assets, float scale, bool wrapByDefault)
+    {
         if (!float.IsFinite(scale) || scale <= 0) throw new ArgumentOutOfRangeException(nameof(scale));
         var started = Stopwatch.StartNew();
 
@@ -111,8 +172,10 @@ public static class PreviewRenderer
         scale = MathF.Min(scale, MaxPixels / height);
 
         using var engine = new XenoEngine();
+        var frame = new Frame(width, height, scale);
         try
         {
+            var content = createContent(frame);
             engine.SetDensity(scale);
             engine.SetFlowDirection(spec.RightToLeft ? FlowDirection.RightToLeft : FlowDirection.LeftToRight);
             if (assets != null)
@@ -130,6 +193,8 @@ public static class PreviewRenderer
                 measured = component;
                 return Compose.Column(component).CrossAxis(CrossAxisAlignment.Stretch);
             });
+            // State the page posted while being created (UI dispatcher) shows in the frame.
+            frame.Host?.DrainPosted();
 
             int pixelWidth = (int)MathF.Ceiling(width * scale);
             int pixelHeight = (int)MathF.Ceiling(height * scale);
@@ -156,40 +221,19 @@ public static class PreviewRenderer
         }
         catch (Exception error)
         {
-            return new PreviewImage(null, 0, 0, width, height, started.Elapsed, Unwrap(error));
+            var cause = Unwrap(error);
+            return new PreviewImage(null, 0, 0, width, height, started.Elapsed, cause,
+                frame.Host != null || cause is InvalidCastException ? PreviewHost.HintFor(cause) : null);
         }
     }
 
-    private static Func<XenoComponent> CreateContent(MemberInfo member)
+    private static Func<XenoComponent> CreateComponent(MethodInfo method)
     {
-        switch (member)
-        {
-            case MethodInfo method:
-                if (!method.IsStatic || method.GetParameters().Length != 0 ||
-                    method.ReturnType != typeof(XenoComponent) || method.ContainsGenericParameters)
-                    throw new InvalidOperationException(
-                        $"[Preview] {method.Name} must be static, parameterless and return XenoComponent.");
-                var build = method.CreateDelegate<Func<XenoComponent>>();
-                return build;
-            case Type type when typeof(XenoPage).IsAssignableFrom(type):
-                if (type.IsAbstract || type.ContainsGenericParameters || type.GetConstructor(Type.EmptyTypes) == null)
-                    throw new InvalidOperationException(
-                        $"[Preview] page {type.Name} needs a public parameterless constructor.");
-                // Constructed lazily inside the composition scope: field initializers
-                // may already compose (UseState, cached components).
-                XenoPage? page = null;
-                return () =>
-                {
-                    if (page == null)
-                    {
-                        page = (XenoPage)Activator.CreateInstance(type)!;
-                        page.OnCreate();
-                    }
-                    return page.Body();
-                };
-            default:
-                throw new InvalidOperationException($"[Preview] is not supported on {member.Name}.");
-        }
+        if (!method.IsStatic || method.GetParameters().Length != 0 ||
+            method.ReturnType != typeof(XenoComponent) || method.ContainsGenericParameters)
+            throw new InvalidOperationException(
+                $"[Preview] {method.Name} must be static, parameterless and return XenoComponent.");
+        return method.CreateDelegate<Func<XenoComponent>>();
     }
 
     private static Exception Unwrap(Exception error) =>

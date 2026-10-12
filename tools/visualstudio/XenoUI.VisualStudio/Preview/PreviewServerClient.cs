@@ -30,10 +30,17 @@ internal sealed class PreviewServerClient : IDisposable
         try
         {
             ObjectDisposedException.ThrowIf(_disposed, this);
-            var process = EnsureStarted();
             var request = new PreviewRequest { Id = ++_nextId, File = file, Text = text, Scale = scale };
-            await process.StandardInput.WriteLineAsync(JsonSerializer.Serialize(request, Json).AsMemory(), cancellationToken);
-            await process.StandardInput.FlushAsync(cancellationToken);
+            string json = JsonSerializer.Serialize(request, Json);
+            Process process;
+            try { process = await SendAsync(json, cancellationToken); }
+            catch (IOException)
+            {
+                // The server exited since the last answer (idle timeout, recycling after
+                // leaked previews): start a fresh one once, transparently.
+                Stop();
+                process = await SendAsync(json, cancellationToken);
+            }
 
             using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
             timeout.CancelAfter(RequestTimeout);
@@ -70,6 +77,14 @@ internal sealed class PreviewServerClient : IDisposable
         {
             _gate.Release();
         }
+    }
+
+    private async Task<Process> SendAsync(string json, CancellationToken cancellationToken)
+    {
+        var process = EnsureStarted();
+        await process.StandardInput.WriteLineAsync(json.AsMemory(), cancellationToken);
+        await process.StandardInput.FlushAsync(cancellationToken);
+        return process;
     }
 
     private Process EnsureStarted()
@@ -190,4 +205,5 @@ internal sealed record PreviewResult
     public int PixelHeight { get; init; }
     public long RenderMilliseconds { get; init; }
     public string? Error { get; init; }
+    public string? Hint { get; init; }
 }

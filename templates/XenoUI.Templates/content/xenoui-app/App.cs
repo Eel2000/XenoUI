@@ -10,4 +10,12 @@ public sealed class App : XenoApp
         Page<HomePage>();
         Navigate<HomePage>();
     }
+
+    /// <summary>
+    /// XenoUI Preview constructs this class without starting it (OnStart does not run).
+    /// Prepare here the sample data your pages read through Application.
+    /// </summary>
+    protected override void OnPreview()
+    {
+    }
 }

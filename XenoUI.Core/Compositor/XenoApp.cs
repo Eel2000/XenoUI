@@ -78,6 +78,31 @@ public abstract class XenoApp
     private void OnLocaleDirectionChanged(bool _) => ApplyFlowDirection();
 
     public virtual void OnStart() { }
+
+    /// <summary>
+    /// True when this instance only hosts design-time previews (Visual Studio
+    /// "XenoUI Preview"): it was constructed, <see cref="OnStart"/> never ran,
+    /// there is no engine, navigation or device, and native services are stand-ins.
+    /// Test it to skip network or other side effects in code previews reach.
+    /// </summary>
+    public bool IsPreview { get; private set; }
+
+    /// <summary>
+    /// Called instead of <see cref="OnStart"/> when the app hosts previews. Prepare
+    /// here the state your pages read (sample data, models) — without network or
+    /// navigation. <c>Native</c> already exposes the preview services (UI dispatcher,
+    /// window metrics, layout direction, clipboard); media and keyboard are absent.
+    /// </summary>
+    protected virtual void OnPreview() { }
+
+    /// <summary>Design-time host: no engine, no start, navigation disabled; see <see cref="IsPreview"/>.</summary>
+    internal void AttachForPreview()
+    {
+        IsPreview = true;
+        _controlThreadId = Environment.CurrentManagedThreadId;
+        OnPreview();
+    }
+
     public virtual void OnForeground() { }
     public virtual void OnBackground() { }
     public virtual void OnLowMemory() { }
@@ -129,15 +154,19 @@ public abstract class XenoApp
     public void Navigate<TPage>(NavigationOptions options) where TPage : XenoPage
     {
         ArgumentNullException.ThrowIfNull(options);
+        if (IsPreview) return; // previews are static: nowhere to navigate to
         XenoPage target = ResolvePage(typeof(TPage));
         NavigateCore(target, options, null);
     }
 
     /// <summary>Typed payload owned by this stack entry; restored when returning to it.</summary>
     public void Navigate<TPage, TArguments>(TArguments arguments, NavigationOptions? options = null)
-        where TPage : XenoPage<TArguments> =>
+        where TPage : XenoPage<TArguments>
+    {
+        if (IsPreview) return;
         NavigateCore(ResolvePage(typeof(TPage)), options ?? new NavigationOptions(),
             new NavigationArguments<TArguments>(arguments));
+    }
 
     public void Navigate<TPage, TArguments>(TArguments arguments, NavTransition transition,
         NavTransition? popTransition = null) where TPage : XenoPage<TArguments> =>
@@ -164,12 +193,17 @@ public abstract class XenoApp
 
     public void GoBack()
     {
+        if (IsPreview) return;
         if (!MarshalToControlThread(GoBack)) TryGoBack();
     }
-    public void OpenNavigationDrawer() => _scaffold?.OpenDrawer();
+    public void OpenNavigationDrawer()
+    {
+        if (!IsPreview) _scaffold?.OpenDrawer();
+    }
 
     public bool TryGoBack()
     {
+        if (IsPreview) return false;
         if (IsOffControlThread)
             throw new InvalidOperationException(
                 "TryGoBack must run on the UI thread; use GoBack() from other threads.");
@@ -276,6 +310,7 @@ public abstract class XenoApp
 
     internal void SelectScaffoldDestination(int index, NavigationReselectionBehavior behavior)
     {
+        if (IsPreview) return;
         if (_scaffold == null) return;
         if (!_scaffold.Select(index, behavior, out int previousIndex, out bool popToRoot)) return;
         XenoPage target = ActivePage!;

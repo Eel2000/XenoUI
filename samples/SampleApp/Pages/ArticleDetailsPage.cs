@@ -1,10 +1,13 @@
 using SampleApp.Design;
 using SampleApp.Services;
 
+using XenoUI.Core.Preview;
+
 namespace SampleApp.Pages;
 
 public sealed record ArticleDetailsArgs(Article Article);
 
+[Preview]
 public sealed class ArticleDetailsPage : XenoPage<ArticleDetailsArgs>
 {
     private ArticleDetailsModel _model = null!;

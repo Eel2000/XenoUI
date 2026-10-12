@@ -66,6 +66,7 @@ internal sealed class PreviewItemViewModel : NotifyPropertyChangedObject
         Name = result.Name;
         Image = result.Image;
         Error = result.Error;
+        Hint = result.Hint;
         Width = result.Width;
         Height = result.Height;
         Details = result.Error == null
@@ -84,6 +85,8 @@ internal sealed class PreviewItemViewModel : NotifyPropertyChangedObject
     [DataMember] public bool HasImage => Image != null;
     [DataMember] public string? Error { get; }
     [DataMember] public bool HasError => Error != null;
+    [DataMember] public string? Hint { get; }
+    [DataMember] public bool HasHint => Hint != null;
     [DataMember] public double DisplayWidth { get => _displayWidth; private set => SetProperty(ref _displayWidth, value); }
     [DataMember] public double DisplayHeight { get => _displayHeight; private set => SetProperty(ref _displayHeight, value); }
 

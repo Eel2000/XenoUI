@@ -61,6 +61,9 @@ public sealed record PreviewResult
     public int PixelHeight { get; init; }
     public long RenderMilliseconds { get; init; }
     public string? Error { get; init; }
+
+    /// <summary>How to fix <see cref="Error"/> when it is a typical preview failure.</summary>
+    public string? Hint { get; init; }
 }
 
 internal static class Json

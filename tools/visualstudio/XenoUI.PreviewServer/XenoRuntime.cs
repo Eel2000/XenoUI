@@ -197,7 +197,8 @@ internal sealed class RendererBridge
         object image = _render.Invoke(null, [entry.Handle, assets, scale])!;
         return new PreviewImageInfo(Get<byte[]?>(image, "Png"), Get<int>(image, "PixelWidth"),
             Get<int>(image, "PixelHeight"), Get<float>(image, "Width"), Get<float>(image, "Height"),
-            Get<TimeSpan>(image, "Elapsed"), Get<Exception?>(image, "Error"));
+            Get<TimeSpan>(image, "Elapsed"), Get<Exception?>(image, "Error"),
+            image.GetType().GetProperty("Hint")?.GetValue(image) as string);
     }
 
     private static T Get<T>(object target, string property) =>
@@ -207,4 +208,4 @@ internal sealed class RendererBridge
 internal sealed record PreviewEntryInfo(object Handle, string Key, string Name, string? Group);
 
 internal sealed record PreviewImageInfo(byte[]? Png, int PixelWidth, int PixelHeight,
-    float Width, float Height, TimeSpan Elapsed, Exception? Error);
+    float Width, float Height, TimeSpan Elapsed, Exception? Error, string? Hint);

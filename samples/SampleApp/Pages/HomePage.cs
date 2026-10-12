@@ -1,12 +1,15 @@
 using SampleApp.Design;
 using SampleApp.Services;
 
+using XenoUI.Core.Preview;
+
 namespace SampleApp.Pages;
 
 /// <summary>
 /// Launchpad: what the framework is, a trending clip rail that opens the feed on
 /// the tapped clip, shortcuts to every lab and a live reactive state card.
 /// </summary>
+[Preview]
 public sealed class HomePage : XenoPage
 {
     private readonly ScrollState _scroll = UseScroll();

@@ -117,6 +117,17 @@ public class App : XenoApp
         UseNavigationScaffold(_navigation);
     }
 
+    /// <summary>
+    /// XenoUI Preview constructs the app without starting it: OnStart does not run.
+    /// Give the pages the models they read; nothing here touches the network.
+    /// </summary>
+    protected override void OnPreview()
+    {
+        AppChrome.Destinations = _navigation.Destinations.Select(x => x.PageType).ToArray();
+        ArticleDetails = new ArticleDetailsModel(new ArticleService(ApiClient),
+            Native.Require<IUiDispatcherCapability>().Post);
+    }
+
     public override void OnBackground()
     {
         if (ActivePage is AudioLabPage audio) audio.Suspend();

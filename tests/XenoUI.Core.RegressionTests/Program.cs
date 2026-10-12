@@ -49,6 +49,8 @@ var tests = new (string Name, Action Run)[]
     ("Notched and custom shapes define the touch area", DockedBarTests.ShapesDefineTouchArea),
     ("Component previews render device-wide and wrap their content", PreviewTests.ComponentWrapsContent),
     ("Previews honour devices and pages and report developer failures", PreviewTests.PagesDevicesAndFailures),
+    ("Page previews attach to their app object without starting it", PreviewTests.PagesAttachToTheirAppWithoutStartingIt),
+    ("Page preview failures explain the fix", PreviewTests.PagePreviewFailuresExplainTheFix),
     ("Configurable FAB gap follows custom bar heights and rejects invalid values", FrameworkContractsTests.FabSpacing),
     ("Typed navigation restores per-entry payloads on persistent pages", FrameworkContractsTests.TypedNavigation),
     ("Right drawer drag allocates zero bytes after acquisition and disabled gestures leave it closed", () =>

@@ -43,4 +43,11 @@ public sealed class PreviewAttribute : Attribute
 
     /// <summary>Optional group, to filter related previews.</summary>
     public string? Group { get; set; }
+
+    /// <summary>
+    /// The <c>XenoApp</c> class a page preview is attached to. Only needed when the
+    /// assembly declares several apps; by default the single app of the page's
+    /// assembly is constructed (never started) and <c>OnPreview</c> is called.
+    /// </summary>
+    public Type? App { get; set; }
 }

@@ -129,7 +129,29 @@ internal sealed class PreviewService : IDisposable
             context.Unload();
         }
         Trim();
+        TrackUnloaded(context);
         return results;
+    }
+
+    /// <summary>Contexts kept alive by previewed code (timers, pending requests) beyond which we restart.</summary>
+    private const int MaxLeakedContexts = 20;
+    private readonly List<WeakReference> _unloaded = new();
+
+    /// <summary>
+    /// True once too many unloaded preview contexts are still alive: the caller exits
+    /// after answering and the extension starts a fresh server on the next change.
+    /// </summary>
+    public bool ShouldRecycle { get; private set; }
+
+    private void TrackUnloaded(PreviewLoadContext context)
+    {
+        _unloaded.Add(new WeakReference(context));
+        _unloaded.RemoveAll(reference => !reference.IsAlive);
+        if (_unloaded.Count > MaxLeakedContexts)
+        {
+            Console.Error.WriteLine($"{_unloaded.Count} preview contexts could not be unloaded; recycling the server.");
+            ShouldRecycle = true;
+        }
     }
 
     private PreviewResult RenderOne(RendererBridge bridge, PreviewEntryInfo entry, Assembly assembly, float scale)
@@ -168,6 +190,7 @@ internal sealed class PreviewService : IDisposable
             PixelHeight = image.PixelHeight,
             RenderMilliseconds = (long)image.Elapsed.TotalMilliseconds,
             Error = image.Error == null ? null : $"{image.Error.GetType().Name}: {image.Error.Message}",
+            Hint = image.Hint,
         };
         if (image.Png == null) return result;
         return result with { Image = Store(entry.Key, image.Png) };

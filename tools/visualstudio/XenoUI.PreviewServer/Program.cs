@@ -64,6 +64,7 @@ while (Console.In.ReadLine() is { } line)
     Write(request.Command == "ping"
         ? new PreviewResponse { Id = request.Id, Status = "ok" }
         : server.Handle(request));
+    if (server.ShouldRecycle) break; // answered; the extension restarts us on demand
     idle.Change(TimeSpan.FromMinutes(idleMinutes), Timeout.InfiniteTimeSpan);
 }
 return 0;

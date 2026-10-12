@@ -79,7 +79,7 @@ Un chemin vers `bin/Debug` indique les anciens imports locaux : migrez vers [Xen
 Contrôlez le SDK, le feed NuGet et le TFM :
 
 ```xml
-<Project Sdk="Xeno.SDK/0.1.0-preview.4">
+<Project Sdk="Xeno.SDK/0.1.0-preview.5">
   <PropertyGroup>
     <TargetFrameworks>net10.0-android;net10.0-ios</TargetFrameworks>
     <OutputType>Exe</OutputType>

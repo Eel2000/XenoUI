@@ -13,7 +13,7 @@
   </PropertyGroup>
   <!-- The VSIX manifest version is the assembly version, and Visual Studio only
        installs an update when it grows. It follows the package release:
-       0.1.0-preview.4 → 0.1.0.4, and a stable 0.1.0 → 0.1.0.9999 so that it sorts
+       0.1.0-preview.N → 0.1.0.N, and a stable 0.1.0 → 0.1.0.9999 so that it sorts
        after every preview of the same version. -->
   <PropertyGroup>
     <_XenoVsixCore>$(XenoPackageVersion.Split('-')[0])</_XenoVsixCore>
