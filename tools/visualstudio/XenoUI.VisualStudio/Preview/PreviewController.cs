@@ -127,12 +127,14 @@ internal sealed class PreviewController : IDisposable
                 vm.Message = response.Status switch
                 {
                     "no-previews" => "Aucun [Preview] dans ce fichier.\nAjoutez [Preview] à une méthode static qui retourne XenoComponent, ou à une XenoPage.",
-                    "compile-error" => vm.Items.Count > 0 ? null : "Le code ne compile pas encore.",
-                    _ => null,
+                    "compile-error" => vm.Items.Count > 0 ? response.Message : "Le code ne compile pas encore.",
+                    // Runtime fallback warning, if any: the previews may not match the project.
+                    _ => response.Message,
                 };
                 vm.Status = response.Status == "compile-error"
                     ? "Erreurs de compilation — dernier rendu valide affiché"
-                    : $"{response.Previews.Count} aperçu(s) · compilation {response.CompileMilliseconds} ms · rendu {response.RenderMilliseconds} ms";
+                    : $"{response.Previews.Count} aperçu(s) · compilation {response.CompileMilliseconds} ms · rendu {response.RenderMilliseconds} ms" +
+                      (response.Runtime is { } runtime ? $" · runtime {runtime}" : "");
                 break;
             case "not-xeno":
                 Replace(vm, []);

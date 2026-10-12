@@ -16,8 +16,19 @@
     <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
   </PropertyGroup>
   <ItemGroup>
-    <PackageReference Include="Microsoft.CodeAnalysis.CSharp" Version="5.0.0" />
+    <PackageReference Include="Microsoft.CodeAnalysis.CSharp" Version="5.9.0" />
   </ItemGroup>
+  <!-- Previews must compile like the real build: against the reference assemblies
+       (ref/) of XenoUI's dependencies, not their implementations. They are copied
+       next to the server in ref/. -->
+  <Target Name="_XenoCopyDependencyReferences" AfterTargets="ResolveAssemblyReferences" BeforeTargets="AssignTargetPaths">
+    <ItemGroup>
+      <_XenoDependencyRef Include="@(ReferencePath)"
+        Condition="'%(Filename)' == 'SkiaSharp' or '%(Filename)' == 'SkiaSharp.HarfBuzz' or '%(Filename)' == 'HarfBuzzSharp' or '%(Filename)' == 'Topten.RichTextKit'" />
+      <None Include="@(_XenoDependencyRef)" Link="ref/%(Filename)%(Extension)"
+            CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    </ItemGroup>
+  </Target>
   <ItemGroup>
     <ProjectReference Include="../../../XenoUI.Core/XenoUI.Core.csproj" />
     <ProjectReference Include="../../../XenoUI.StandardLibrary/XenoUI.StandardLibrary.csproj" />

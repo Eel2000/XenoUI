@@ -36,6 +36,9 @@ public sealed record PreviewResponse
     public required string Status { get; init; }
 
     public string? Project { get; init; }
+
+    /// <summary>XenoUI runtime the previews were compiled and rendered with.</summary>
+    public string? Runtime { get; init; }
     public string? Message { get; init; }
     public IReadOnlyList<PreviewDiagnostic> Diagnostics { get; init; } = [];
     public IReadOnlyList<PreviewResult> Previews { get; init; } = [];

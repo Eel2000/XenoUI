@@ -3,7 +3,6 @@ using System.Reflection;
 using System.Runtime;
 using System.Security.Cryptography;
 using System.Text;
-using XenoUI.Core.Preview;
 
 namespace XenoUI.PreviewServer;
 
@@ -16,7 +15,9 @@ internal sealed class PreviewService : IDisposable
     /// <summary>A preview that takes longer is assumed stuck (infinite loop).</summary>
     private static readonly TimeSpan RenderTimeout = TimeSpan.FromSeconds(10);
 
-    private readonly PreviewCompiler _compiler = new();
+    private readonly PreviewCompiler _compiler;
+    private readonly RuntimeLocator _locator;
+    private RuntimeLoadContext? _runtimeContext;
     private readonly string _outDir;
     private readonly Dictionary<string, string> _images = new(StringComparer.Ordinal);
     private string? _lastHash, _lastFile;
@@ -29,6 +30,8 @@ internal sealed class PreviewService : IDisposable
     {
         _outDir = outDir;
         Directory.CreateDirectory(_outDir);
+        _compiler = new PreviewCompiler();
+        _locator = new RuntimeLocator(_compiler);
     }
 
     public PreviewResponse Handle(PreviewRequest request)
@@ -45,8 +48,13 @@ internal sealed class PreviewService : IDisposable
 
         var compileClock = Stopwatch.StartNew();
         CompiledProject compiled;
+        RuntimeLoadContext runtime;
         string? previous = _lastFile == request.File && _lastScale == request.Scale ? _lastHash : null;
-        try { compiled = _compiler.Compile(project, request.File, request.Text, previous); }
+        try
+        {
+            runtime = Runtime(project);
+            compiled = _compiler.Compile(project, runtime.Runtime, request.File, request.Text, previous);
+        }
         catch (Exception error)
         {
             return new PreviewResponse { Id = request.Id, Status = "error", Project = project.Path, Message = error.Message };
@@ -57,6 +65,7 @@ internal sealed class PreviewService : IDisposable
             return new PreviewResponse
             {
                 Id = request.Id, Status = "compile-error", Project = project.Path,
+                Runtime = runtime.Runtime.Description, Message = runtime.Runtime.Warning,
                 Diagnostics = compiled.Diagnostics, CompileMilliseconds = compileClock.ElapsedMilliseconds,
                 // Keep showing the last good images, as Android Studio does.
                 Previews = _lastResponse?.Project == project.Path ? _lastResponse.Previews : [],
@@ -66,7 +75,7 @@ internal sealed class PreviewService : IDisposable
             return _lastResponse with { Id = request.Id, Status = "unchanged", CompileMilliseconds = compileClock.ElapsedMilliseconds };
 
         var renderClock = Stopwatch.StartNew();
-        var previews = RenderAll(compiled, request.Scale);
+        var previews = RenderAll(runtime, compiled, request.Scale);
         renderClock.Stop();
 
         var response = new PreviewResponse
@@ -74,28 +83,45 @@ internal sealed class PreviewService : IDisposable
             Id = request.Id,
             Status = previews.Count == 0 ? "no-previews" : "ok",
             Project = project.Path,
+            Runtime = runtime.Runtime.Description,
             Previews = previews,
             CompileMilliseconds = compileClock.ElapsedMilliseconds,
             RenderMilliseconds = renderClock.ElapsedMilliseconds,
-            Message = previews.Count == 0 ? "Add [Preview] to a static method returning XenoComponent, or to a XenoPage." : null,
+            Message = previews.Count == 0
+                ? "Add [Preview] to a static method returning XenoComponent, or to a XenoPage."
+                : runtime.Runtime.Warning,
         };
         (_lastHash, _lastFile, _lastScale) = (compiled.Hash, request.File, request.Scale);
         _lastResponse = response;
         return response;
     }
 
-    private List<PreviewResult> RenderAll(CompiledProject compiled, float scale)
+    /// <summary>
+    /// The runtime context is kept while its identity is unchanged (warm JIT); a new
+    /// framework state or package version replaces and unloads it.
+    /// </summary>
+    private RuntimeLoadContext Runtime(XenoProject project)
+    {
+        var runtime = _locator.Resolve(project);
+        if (_runtimeContext?.Runtime.Identity == runtime.Identity) return _runtimeContext;
+        _runtimeContext?.Unload();
+        _runtimeContext = null;
+        _lastResponse = null; // previews of another runtime are not comparable
+        return _runtimeContext = new RuntimeLoadContext(runtime);
+    }
+
+    private List<PreviewResult> RenderAll(RuntimeLoadContext runtime, CompiledProject compiled, float scale)
     {
         var results = new List<PreviewResult>();
-        var context = new PreviewLoadContext();
+        var context = new PreviewLoadContext(runtime);
         try
         {
             using (var image = new MemoryStream(compiled.Image, writable: false))
             {
                 var assembly = context.LoadFromStream(image);
                 foreach (var type in SafeTypes(assembly).Where(t => compiled.DocumentTypes.Contains(t.FullName ?? "")))
-                foreach (var entry in PreviewRenderer.Discover(type))
-                    results.Add(RenderOne(entry, assembly, scale));
+                foreach (var entry in runtime.Bridge.Discover(type))
+                    results.Add(RenderOne(runtime.Bridge, entry, assembly, scale));
             }
         }
         finally
@@ -106,13 +132,18 @@ internal sealed class PreviewService : IDisposable
         return results;
     }
 
-    private PreviewResult RenderOne(PreviewEntry entry, Assembly assembly, float scale)
+    private PreviewResult RenderOne(RendererBridge bridge, PreviewEntryInfo entry, Assembly assembly, float scale)
     {
-        PreviewImage? image = null;
-        var worker = new Thread(() => image = PreviewRenderer.Render(entry, assembly, scale), 16 * 1024 * 1024)
+        PreviewImageInfo? image = null;
+        Exception? failure = null;
+        var worker = new Thread(() =>
+        {
+            try { image = bridge.Render(entry, assembly, scale); }
+            catch (Exception error) { failure = error is TargetInvocationException { InnerException: { } inner } ? inner : error; }
+        }, 16 * 1024 * 1024)
         {
             IsBackground = true,
-            Name = "Preview " + entry.DisplayName,
+            Name = "Preview " + entry.Name,
         };
         worker.Start();
         if (!worker.Join(RenderTimeout))
@@ -123,12 +154,15 @@ internal sealed class PreviewService : IDisposable
             Environment.Exit(3);
         }
 
+        if (failure != null || image == null)
+            return new PreviewResult { Key = entry.Key, Name = entry.Name, Group = entry.Group,
+                Error = $"{failure?.GetType().Name}: {failure?.Message}" };
         var result = new PreviewResult
         {
             Key = entry.Key,
-            Name = entry.DisplayName,
-            Group = entry.Attribute.Group,
-            Width = image!.Width,
+            Name = entry.Name,
+            Group = entry.Group,
+            Width = image.Width,
             Height = image.Height,
             PixelWidth = image.PixelWidth,
             PixelHeight = image.PixelHeight,

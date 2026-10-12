@@ -186,6 +186,8 @@ Puis ouvrez `Check/Pages/HomePage.cs` dans Visual Studio avec la fenêtre XenoUI
 | `xeno` introuvable | Ouvrez un nouveau terminal (PATH des outils globaux : `%USERPROFILE%\.dotnet\tools`) |
 | Fenêtre XenoUI Preview : « Ce fichier n’appartient pas à un projet Xeno.SDK » | Le `.csproj` le plus proche n’utilise pas `Sdk="Xeno.SDK"` |
 | Fenêtre XenoUI Preview : « Le serveur d’aperçu s’est arrêté » | Runtime .NET 10 absent du `dotnet` du PATH, ou aperçu bloqué plus de 10 s ; le serveur redémarre à la modification suivante |
+| Fenêtre XenoUI Preview : « … n’est pas restauré … runtime embarqué » | Le projet n’a jamais été restauré : lancez un build ou `dotnet restore` pour que l’aperçu utilise la version de XenoUI du projet |
+| Fenêtre XenoUI Preview : erreurs sur des API XenoUI récentes | Extension antérieure à la résolution du runtime du projet : installez le `.vsix` à jour |
 | Fenêtre XenoUI Preview : « Aucun [Preview] dans ce fichier » | Ajoutez `[Preview]` à une méthode `static` sans paramètre retournant `XenoComponent`, ou à une `XenoPage` |
 
 D’autres cas, par symptôme : [Dépannage](troubleshooting.md).

@@ -168,6 +168,7 @@ internal sealed record PreviewResponse
     public int Id { get; init; }
     public string Status { get; init; } = "error";
     public string? Project { get; init; }
+    public string? Runtime { get; init; }
     public string? Message { get; init; }
     public List<PreviewDiagnostic> Diagnostics { get; init; } = [];
     public List<PreviewResult> Previews { get; init; } = [];

@@ -8,6 +8,7 @@ namespace XenoUI.PreviewServer;
 /// Only the settings that change how sources compile are honoured.
 /// </summary>
 internal sealed record XenoProject(string Path, string Directory, string Name,
+    string? SdkVersion, bool? UseProjectReferences,
     bool XenoUsings, bool DotNetUsings, bool Media, bool DefaultAssets, bool Nullable,
     IReadOnlyList<(string Namespace, bool Static, string? Alias)> ExtraUsings,
     IReadOnlyList<string> RemovedUsings)
@@ -60,7 +61,12 @@ internal sealed record XenoProject(string Path, string Directory, string Name,
             .Select(e => (string)e.Attribute("Remove")!).ToList();
 
         string directory = System.IO.Path.GetDirectoryName(path)!;
+        string? pinned = sdk.Split(';').Select(s => s.Trim())
+            .FirstOrDefault(s => s.StartsWith("Xeno.SDK/", StringComparison.OrdinalIgnoreCase))?["Xeno.SDK/".Length..];
+        bool? projectReferences = Property("XenoUseProjectReferences") is { } mode
+            ? mode.Equals("true", StringComparison.OrdinalIgnoreCase) : null;
         return new XenoProject(path, directory, System.IO.Path.GetFileNameWithoutExtension(path),
+            SdkVersion: pinned, UseProjectReferences: projectReferences,
             XenoUsings: Enabled("XenoEnableImplicitUsings", true),
             DotNetUsings: Enabled("ImplicitUsings", true), // Xeno.SDK enables them by default
             Media: Enabled("XenoEnableMedia", false),
@@ -116,8 +122,9 @@ internal sealed record XenoProject(string Path, string Directory, string Name,
         return lines.Where(line => !RemovedUsings.Any(r => line.EndsWith($"::{r};", StringComparison.Ordinal)));
     }
 
-    private static IEnumerable<string> EnumerateFiles(string root, string pattern)
+    internal static IEnumerable<string> EnumerateFiles(string root, string pattern)
     {
+        if (!System.IO.Directory.Exists(root)) yield break;
         var pending = new Stack<string>();
         pending.Push(root);
         while (pending.Count > 0)

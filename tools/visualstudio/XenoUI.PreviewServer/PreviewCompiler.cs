@@ -19,17 +19,16 @@ internal sealed record CompiledProject(byte[] Image, string Hash,
 }
 
 /// <summary>
-/// Compiles a XenoUI project with Roslyn, in memory, against the XenoUI runtime
-/// shipped with this server. Syntax trees and metadata references are cached so
-/// that a keystroke re-parses one file and re-emits one small assembly.
+/// Compiles a XenoUI project with Roslyn, in memory, against the project's own
+/// XenoUI runtime (see <see cref="RuntimeLocator"/>). Syntax trees and metadata
+/// references are cached so that a keystroke re-parses one file and re-emits one
+/// small assembly.
 /// </summary>
 internal sealed class PreviewCompiler
 {
-    private static readonly string[] RuntimeAssemblies =
-    [
-        "XenoUI.Core", "XenoUI.StandardLibrary", "SkiaSharp", "SkiaSharp.HarfBuzz",
-        "HarfBuzzSharp", "Topten.RichTextKit",
-    ];
+    /// <summary>Third-party dependencies of XenoUI.Core, shipped with the server.</summary>
+    private static readonly string[] DependencyAssemblies =
+        ["SkiaSharp", "SkiaSharp.HarfBuzz", "HarfBuzzSharp", "Topten.RichTextKit"];
 
     private readonly Dictionary<string, (DateTime Stamp, string? Text, SyntaxTree Tree)> _trees =
         new(StringComparer.OrdinalIgnoreCase);
@@ -37,13 +36,15 @@ internal sealed class PreviewCompiler
     private readonly Lazy<IReadOnlyList<ISourceGenerator>> _generators = new(LoadFrameworkGenerators);
     // Incremental: generator outputs are reused for files that did not change.
     private readonly Dictionary<string, GeneratorDriver> _drivers = new(StringComparer.OrdinalIgnoreCase);
-    private readonly Dictionary<string, MetadataReference> _runtime = new(StringComparer.OrdinalIgnoreCase);
+    private readonly Dictionary<string, MetadataReference> _dependencies = new(StringComparer.OrdinalIgnoreCase);
+    private string? _runtimeIdentity;
+    private List<MetadataReference> _runtimeReferences = [];
     private CSharpParseOptions _parse = CSharpParseOptions.Default
-        .WithLanguageVersion(LanguageVersion.Preview)
+        .WithLanguageVersion(LanguageVersion.Latest) // the SDK default, so previews compile what the build compiles
         .WithPreprocessorSymbols("XENO_PREVIEW", "NET", "NET10_0", "NET10_0_OR_GREATER");
 
-    public CompiledProject Compile(XenoProject project, string document, string? unsavedText,
-        string? unchangedHash = null)
+    public CompiledProject Compile(XenoProject project, XenoRuntime runtime, string document,
+        string? unsavedText, string? unchangedHash = null)
     {
         var files = project.SourceFiles().ToList();
         if (!files.Contains(document, StringComparer.OrdinalIgnoreCase)) files.Add(document);
@@ -58,7 +59,7 @@ internal sealed class PreviewCompiler
         }
         string usings = string.Join('\n', project.GlobalUsings());
         trees.Add(CSharpSyntaxTree.ParseText(usings, _parse, "XenoPreview.GlobalUsings.g.cs"));
-        hash.Add(usings);
+        hash.Add(usings).Add(runtime.Identity);
 
         var resources = new List<ResourceDescription>();
         foreach (var (file, logicalName) in project.Assets())
@@ -72,7 +73,7 @@ internal sealed class PreviewCompiler
             return new CompiledProject([], inputs, new HashSet<string>(), [], true);
 
         var compilation = CSharpCompilation.Create(
-            $"{project.Name}.Preview.{Guid.NewGuid():N}", trees, References(project),
+            $"{project.Name}.Preview.{Guid.NewGuid():N}", trees, References(project, runtime),
             new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary,
                 nullableContextOptions: project.Nullable ? NullableContextOptions.Enable : NullableContextOptions.Disable,
                 optimizationLevel: OptimizationLevel.Debug,
@@ -141,19 +142,69 @@ internal sealed class PreviewCompiler
         return names;
     }
 
-    private IEnumerable<MetadataReference> References(XenoProject project)
+    private IEnumerable<MetadataReference> References(XenoProject project, XenoRuntime runtime)
+    {
+        if (_runtimeIdentity != runtime.Identity)
+        {
+            _runtimeReferences = runtime.Assemblies
+                .Select(a => (MetadataReference)MetadataReference.CreateFromImage(a.Image, filePath: a.Name + ".dll"))
+                .ToList();
+            _runtimeIdentity = runtime.Identity;
+        }
+        return Dependencies().Concat(_runtimeReferences.Where((_, i) =>
+            project.Media || runtime.Assemblies[i].Name != "XenoUI.Media"));
+    }
+
+    private IEnumerable<MetadataReference> Dependencies()
     {
         foreach (var reference in _framework.Value) yield return reference;
-        foreach (string name in project.Media ? RuntimeAssemblies.Append("XenoUI.Media") : RuntimeAssemblies)
+        foreach (string name in DependencyAssemblies)
         {
-            if (!_runtime.TryGetValue(name, out var reference))
+            if (!_dependencies.TryGetValue(name, out var reference))
             {
-                string path = Path.Combine(AppContext.BaseDirectory, name + ".dll");
+                // Reference assembly first, as the SDK compiles; implementation as a fallback.
+                string path = Path.Combine(AppContext.BaseDirectory, "ref", name + ".dll");
+                if (!File.Exists(path)) path = Path.Combine(AppContext.BaseDirectory, name + ".dll");
                 if (!File.Exists(path)) continue;
-                _runtime[name] = reference = MetadataReference.CreateFromFile(path);
+                _dependencies[name] = reference = MetadataReference.CreateFromFile(path);
             }
             yield return reference;
         }
+    }
+
+    /// <summary>
+    /// Compiles one XenoUI library (Core, StandardLibrary, Media) of a checkout, as its
+    /// .csproj does: implicit usings, nullable, unsafe, framework source generators.
+    /// </summary>
+    public (byte[]? Image, IReadOnlyList<string> Errors) CompileLibrary(string name,
+        IReadOnlyList<string> files, IReadOnlyList<(string Name, byte[] Image)> dependencies)
+    {
+        var trees = files.Select(file => CSharpSyntaxTree.ParseText(
+                SourceText.From(File.ReadAllText(file), Encoding.UTF8), _parse, file))
+            .Append(CSharpSyntaxTree.ParseText(string.Join('\n', new[]
+                { "System", "System.Collections.Generic", "System.IO", "System.Linq", "System.Net.Http",
+                  "System.Threading", "System.Threading.Tasks" }.Select(ns => $"global using global::{ns};")),
+                _parse, name + ".GlobalUsings.g.cs"))
+            .ToList();
+        var references = Dependencies().Concat(dependencies.Select(d =>
+            (MetadataReference)MetadataReference.CreateFromImage(d.Image, filePath: d.Name + ".dll")));
+        CSharpCompilation compilation = CSharpCompilation.Create(name, trees, references,
+            new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary,
+                nullableContextOptions: NullableContextOptions.Enable,
+                optimizationLevel: OptimizationLevel.Release,
+                allowUnsafe: true,
+                concurrentBuild: false));
+        if (_generators.Value.Count > 0)
+        {
+            CSharpGeneratorDriver.Create(_generators.Value, parseOptions: _parse)
+                .RunGeneratorsAndUpdateCompilation(compilation, out var generated, out _);
+            compilation = (CSharpCompilation)generated;
+        }
+        using var image = new MemoryStream();
+        var result = compilation.Emit(image);
+        var errors = result.Diagnostics.Where(d => d.Severity == DiagnosticSeverity.Error)
+            .Select(d => d.ToString()).ToList();
+        return (result.Success ? image.ToArray() : null, errors);
     }
 
     /// <summary>
@@ -223,11 +274,3 @@ internal sealed class PreviewCompiler
     }
 }
 
-/// <summary>
-/// Holds one compiled preview assembly. XenoUI, SkiaSharp and the BCL resolve
-/// to the server's shared copies; the context is unloaded after every render.
-/// </summary>
-internal sealed class PreviewLoadContext() : AssemblyLoadContext("XenoPreview", isCollectible: true)
-{
-    protected override Assembly? Load(AssemblyName assemblyName) => null;
-}

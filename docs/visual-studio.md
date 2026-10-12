@@ -106,10 +106,16 @@ flowchart LR
 
 - **L’extension** est *out-of-process* (VisualStudio.Extensibility) : elle ne s’exécute jamais dans `devenv.exe`.
 - **Le serveur de rendu** est un processus distinct possédé par l’extension. Il lit le `.csproj` sans évaluer MSBuild, compile en mémoire avec Roslyn les sources partagées du projet (hors `bin`, `obj`, `Platforms/`) avec les usings implicites de `Xeno.SDK` et les générateurs de source du framework, embarque les assets, charge l’assembly dans un contexte collectible, rend chaque aperçu avec `PreviewRenderer`, puis décharge tout.
+- **Runtime du projet** : les aperçus sont compilés et rendus avec la même version de XenoUI que le projet, jamais avec une copie figée dans l’extension :
+  1. projet situé dans un clone XenoUI (le SampleApp, un contributeur) : `XenoUI.Core`, `StandardLibrary` et `Media` sont compilés en mémoire depuis les sources du clone, puis gardés en cache tant qu’aucun fichier ne change ; une nouvelle API du framework est donc visible sans build ;
+  2. sinon, les packages de la version `Xeno.SDK` du projet (`Sdk="Xeno.SDK/x"` ou `global.json`), lus dans le cache NuGet ;
+  3. à défaut (projet jamais restauré), le runtime embarqué dans l’extension, avec un avertissement dans la fenêtre : lancez un build ou `dotnet restore`.
+
+  Le runtime utilisé est affiché dans la ligne d’état. Comme le build, la compilation utilise C# 14 et les assemblies de référence des dépendances (SkiaSharp, RichTextKit).
 - **Léger** : priorité basse, GC workstation non concurrent, `ConserveMemory`, plafond de tas de 768 Mo, compilation Roslyn mono-cœur, aucune activité au repos (lecture bloquante de stdin). Une requête identique à la précédente répond en quelques dizaines de millisecondes sans recompiler. Le serveur s’arrête seul après 15 minutes d’inactivité ou à la fin de l’hôte d’extensions, et redémarre à la demande.
 - **Robuste** : un aperçu qui dépasse 10 s (boucle infinie) arrête le serveur ; un plantage ou une réponse absente au bout de 45 s est signalé dans la fenêtre et le serveur est relancé à la modification suivante. L’IDE n’est jamais touché.
 
-Ordres de grandeur mesurés sur le SampleApp (poste de développement, Release) : premier rendu 4–6 s (démarrage et JIT de Roslyn), puis ~1 s de compilation et ~0,5 s de rendu par modification ; ~140 Mo de mémoire de travail.
+Ordres de grandeur mesurés sur le SampleApp (poste de développement, Release) : premier rendu ~13 s quand le runtime est compilé depuis les sources du clone, ~5 s depuis les packages ; puis ~1,6 s de compilation et ~0,7 s de rendu par modification ; ~150 Mo de mémoire de travail.
 
 Diagnostic sans Visual Studio :
 
@@ -121,7 +127,8 @@ La commande imprime la réponse JSON et conserve les PNG dans `--out`.
 
 ## Limites
 
-- Seuls les fichiers du dossier du projet sont compilés : les `ProjectReference`, `PackageReference` additionnels et `<Compile Include>` externes ne sont pas encore résolus. Le runtime XenoUI utilisé est celui embarqué dans l’extension, pas la version référencée par le projet.
+- Seuls les fichiers du dossier du projet sont compilés : les `ProjectReference`, `PackageReference` additionnels et `<Compile Include>` externes ne sont pas encore résolus.
+- En mode packages, SkiaSharp est celui de l’extension : un projet qui imposerait une version de SkiaSharp plus récente que celle du runtime peut échouer en aperçu.
 - Les directives `#if ANDROID` / `#if IOS` sont évaluées comme fausses ; `XENO_PREVIEW` est défini.
 - Les aperçus sont statiques : pas encore de mode interactif (clic, scroll, saisie) ni d’animation.
 - Seuls les `[Preview]` du fichier actif sont affichés ; le changement d’onglet est détecté à la première interaction dans l’éditeur (ou avec `⟳`).
