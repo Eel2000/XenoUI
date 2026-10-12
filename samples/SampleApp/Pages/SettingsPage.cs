@@ -1,8 +1,11 @@
 using SampleApp.Design;
+using XenoUI.Core.Preview;
 
 namespace SampleApp.Pages;
 
 /// <summary>Preferences: grouped switches; this small page rebuilds when one flips.</summary>
+[Preview]
+[Preview("Settings on iPhone", Device = "iphone")]
 public sealed class SettingsPage : XenoPage
 {
     private readonly ScrollState _scroll = new();

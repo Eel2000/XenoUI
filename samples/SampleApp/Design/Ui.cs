@@ -1,4 +1,5 @@
 using XenoUI.Core.Hooks;
+using XenoUI.Core.Preview;
 
 namespace SampleApp.Design;
 
@@ -85,4 +86,21 @@ internal static class Ui
         >= 1_000 => (value / 1_000f).ToString("0.#") + "K",
         _ => value.ToString()
     };
+
+    // ─── Design-time previews (Visual Studio "XenoUI Preview" window) ───
+
+    [Preview("Buttons and pills")]
+    private static XenoComponent ButtonsPreview() =>
+        Column(
+            Row(Primary("Continue", () => { }), Secondary("Later", () => { })).Gap(10),
+            Row(Pill("NEW", Theme.GreenSoft, Theme.Green), Pill("BETA", Theme.SurfaceHigh, Theme.Ink)).Gap(8))
+        .Gap(14).Padding(20).Background(Theme.Canvas);
+
+    [Preview("Stats card")]
+    [Preview("Stats card (RTL)", RightToLeft = true)]
+    private static XenoComponent StatsPreview() =>
+        Column(
+            SectionTitle("This week", "See all", () => { }),
+            Card(Row(Stat(Count(12_400), "Views", Theme.Accent), Stat(Count(1_250), "Likes", Theme.Green)).Gap(12)))
+        .Gap(12).Padding(20).Background(Theme.Canvas);
 }
