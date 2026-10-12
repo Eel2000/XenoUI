@@ -2,6 +2,7 @@ using SampleApp.Design;
 using SampleApp.Services;
 using XenoUI.Core.Hooks;
 using XenoUI.Core.NativeTunnel;
+using XenoUI.Core.Preview;
 using XenoUI.Core.Text;
 using XenoUI.Media;
 using MediaController = XenoUI.Media.MediaController;
@@ -18,6 +19,7 @@ namespace SampleApp.Pages;
 /// swiped past; a second player keeps the previous clip so swiping back resumes it. Every page owns reactive state (video handle, poster, overlays),
 /// so settling flips a few values instead of rebuilding the screen mid-gesture.
 /// </summary>
+[Preview]
 public sealed class FeedPage : XenoPage
 {
     private const int DoubleTapMilliseconds = 260;

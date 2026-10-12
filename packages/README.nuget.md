@@ -17,7 +17,7 @@ dotnet build MyApp -f net10.0-android
 An application is an SDK-style project. The runtime packages below are referenced for you:
 
 ```xml
-<Project Sdk="Xeno.SDK/0.1.0-preview.3">
+<Project Sdk="Xeno.SDK/0.1.0-preview.4">
   <PropertyGroup>
     <TargetFramework>net10.0-android</TargetFramework>
     <XenoAppId>com.example.myapp</XenoAppId>

@@ -7,7 +7,7 @@ XenoUI fournit deux éléments pour Visual Studio :
 - **des templates** `dotnet new`, visibles dans *Créer un projet* et *Ajouter › Nouvel élément* : « XenoUI App », « XenoUI Page » et « XenoUI Component » ;
 - **l’extension XenoUI Preview** : une fenêtre d’outil qui affiche, pendant la frappe, les composants et pages marqués `[Preview]`, comme les aperçus Compose d’Android Studio. Elle ne compile pas le projet par MSBuild et ne lance ni l’application, ni un émulateur.
 
-> **Statut : preview locale `0.1.0-preview.3`.** Rien n’est publié sur nuget.org ni sur le Marketplace. Prérequis : Visual Studio 2022 17.14 ou Visual Studio 2026, et le runtime .NET 10 (installé avec le SDK .NET 10) pour le serveur de rendu. Templates, compilation en mémoire et rendu sont couverts par des tests ; l’affichage de la fenêtre dans l’IDE reste à valider avant publication.
+> **Statut : preview locale `0.1.0-preview.4`.** Rien n’est publié sur nuget.org ni sur le Marketplace. Prérequis : Visual Studio 2022 17.14 ou Visual Studio 2026, et le runtime .NET 10 (installé avec le SDK .NET 10) pour le serveur de rendu. Templates, compilation en mémoire et rendu sont couverts par des tests ; l’affichage de la fenêtre dans l’IDE reste à valider avant publication.
 
 ## Installer
 
@@ -15,10 +15,10 @@ En bref, depuis la racine du dépôt :
 
 ```powershell
 ./tools/Pack-XenoSdk.ps1 -IncludeMedia -IncludeVisualStudio
-dotnet new install ./artifacts/packages/XenoUI.Templates.0.1.0-preview.3.nupkg
+dotnet new install ./artifacts/packages/XenoUI.Templates.0.1.0-preview.4.nupkg
 ```
 
-Puis, Visual Studio fermé, double-cliquez `artifacts/visualstudio/XenoUI.VisualStudio.0.1.0-preview.3.vsix`. Les templates apparaissent dans Visual Studio au prochain démarrage.
+Puis, Visual Studio fermé, double-cliquez `artifacts/visualstudio/XenoUI.VisualStudio.0.1.0-preview.4.vsix`. Les templates apparaissent dans Visual Studio au prochain démarrage.
 
 Prérequis, installation depuis nuget.org, `VSIXInstaller` en ligne de commande, mise à jour, désinstallation et dépannage : [guide d’installation](installation.md#7-installer-le-previewer-extension-visual-studio).
 

@@ -30,7 +30,7 @@ Le CLI ne doit pas être référencé par l’app. NativeTunnel ne doit pas exé
 
 ## 2. Évaluation MSBuild actuelle
 
-Le consommateur utilise `<Project Sdk="Xeno.SDK/0.1.0-preview.3">`, ou une version centralisée dans `global.json`. Le package importe le SDK .NET standard sans dépendre du checkout :
+Le consommateur utilise `<Project Sdk="Xeno.SDK/0.1.0-preview.4">`, ou une version centralisée dans `global.json`. Le package importe le SDK .NET standard sans dépendre du checkout :
 
 1. `Sdk/Sdk.props` avant les propriétés du consommateur ;
 2. propriétés et TFM de l’application ;

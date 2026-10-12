@@ -12,7 +12,7 @@ Prérequis : SDK .NET 10, workload Android et un Android SDK fonctionnel. Pour i
 
 ```powershell
 ./tools/Pack-XenoSdk.ps1 -IncludeMedia -IncludeVisualStudio
-dotnet new install ./artifacts/packages/XenoUI.Templates.0.1.0-preview.3.nupkg
+dotnet new install ./artifacts/packages/XenoUI.Templates.0.1.0-preview.4.nupkg
 dotnet new xenoui -n MyApp --feed "$PWD/artifacts/packages"
 dotnet build MyApp -f net10.0-android
 ```

@@ -9,9 +9,18 @@
     <LangVersion>12</LangVersion>
     <RootNamespace>XenoUI.VisualStudio</RootNamespace>
     <Version>$(XenoPackageVersion)</Version>
-    <!-- Semantic version for the VSIX manifest: 0.1.0-preview.2 → 0.1.0.2 -->
-    <AssemblyVersion>0.1.0.0</AssemblyVersion>
     <NuGetAudit>false</NuGetAudit>
+  </PropertyGroup>
+  <!-- The VSIX manifest version is the assembly version, and Visual Studio only
+       installs an update when it grows. It follows the package release:
+       0.1.0-preview.4 → 0.1.0.4, and a stable 0.1.0 → 0.1.0.9999 so that it sorts
+       after every preview of the same version. -->
+  <PropertyGroup>
+    <_XenoVsixCore>$(XenoPackageVersion.Split('-')[0])</_XenoVsixCore>
+    <_XenoVsixRevision>9999</_XenoVsixRevision>
+    <_XenoVsixRevision Condition="$(XenoPackageVersion.Contains('-preview.'))">$(XenoPackageVersion.Substring($([MSBuild]::Add($(XenoPackageVersion.IndexOf('-preview.')), 9))))</_XenoVsixRevision>
+    <AssemblyVersion>$(_XenoVsixCore).$(_XenoVsixRevision)</AssemblyVersion>
+    <FileVersion>$(AssemblyVersion)</FileVersion>
   </PropertyGroup>
   <ItemGroup>
     <PackageReference Include="Microsoft.VisualStudio.Extensibility.Sdk" Version="17.14.40608" />

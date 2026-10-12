@@ -4,7 +4,7 @@
 
 Ce guide installe tout ce qu’il faut pour créer, construire et prévisualiser une application XenoUI **hors du dépôt**. Pour contribuer au framework lui-même, voir le [guide développeur](developer-guide.md#3-cloner-restaurer-et-valider-le-dépôt).
 
-> **Statut : `0.1.0-preview.3`, preview locale.** Les packages ne sont pas encore publiés sur nuget.org, ni l’extension sur le Visual Studio Marketplace. Aujourd’hui, on les produit depuis un clone du dépôt (§ 3 B). Les commandes « nuget.org » (§ 3 A) s’appliqueront telles quelles dès la publication.
+> **Statut : `0.1.0-preview.4`, preview locale.** Les packages ne sont pas encore publiés sur nuget.org, ni l’extension sur le Visual Studio Marketplace. Aujourd’hui, on les produit depuis un clone du dépôt (§ 3 B). Les commandes « nuget.org » (§ 3 A) s’appliqueront telles quelles dès la publication.
 
 ## 1. Ce qui s’installe, et comment
 
@@ -56,7 +56,7 @@ cd XenoUI
 Résultat :
 
 - **feed local** `artifacts/packages/` : `Xeno.SDK`, `XenoUI.Core`, `XenoUI.StandardLibrary`, `XenoUI.Platforms`, `XenoUI.Media*`, `XenoUI.Tooling`, `XenoUI.Templates` ;
-- **extension** `artifacts/visualstudio/XenoUI.VisualStudio.0.1.0-preview.3.vsix`.
+- **extension** `artifacts/visualstudio/XenoUI.VisualStudio.0.1.0-preview.4.vsix`.
 
 Dans la suite, `<feed>` désigne le chemin absolu de `artifacts/packages`, par exemple `D:/src/XenoUI/artifacts/packages`.
 
@@ -64,9 +64,9 @@ Dans la suite, `<feed>` désigne le chemin absolu de `artifacts/packages`, par e
 
 ```powershell
 # nuget.org
-dotnet new install XenoUI.Templates::0.1.0-preview.3
+dotnet new install XenoUI.Templates::0.1.0-preview.4
 # feed local
-dotnet new install <feed>/XenoUI.Templates.0.1.0-preview.3.nupkg
+dotnet new install <feed>/XenoUI.Templates.0.1.0-preview.4.nupkg
 ```
 
 Vérification : `dotnet new list xenoui` affiche `xenoui`, `xenoui-page` et `xenoui-component`. Visual Studio les montre dans *Créer un projet* et *Ajouter › Nouvel élément* après redémarrage.
@@ -94,7 +94,7 @@ Dans Visual Studio : *Créer un projet* › « XenoUI App » ; les mêmes option
 ```text
 MyApp/
 ├─ MyApp.csproj        <Project Sdk="Xeno.SDK">, TargetFramework, XenoAppId…
-├─ global.json         { "msbuild-sdks": { "Xeno.SDK": "0.1.0-preview.3" } }
+├─ global.json         { "msbuild-sdks": { "Xeno.SDK": "0.1.0-preview.4" } }
 ├─ NuGet.config        (seulement avec --feed) source « xeno-local »
 ├─ App.cs
 ├─ Pages/HomePage.cs   avec [Preview]
@@ -108,7 +108,7 @@ Le **SDK s’installe tout seul** : au premier `restore`/`build`, MSBuild lit la
 1. Ajoutez `global.json` à la racine de la solution :
 
    ```json
-   { "msbuild-sdks": { "Xeno.SDK": "0.1.0-preview.3" } }
+   { "msbuild-sdks": { "Xeno.SDK": "0.1.0-preview.4" } }
    ```
 
 2. Remplacez l’en-tête du projet par `<Project Sdk="Xeno.SDK">` et fixez `TargetFramework` (`net10.0-android`, `net10.0-ios` ou les deux).
@@ -134,9 +134,9 @@ Modifiez la version dans `global.json`, puis `dotnet restore`. Une version déj�
 
 ```powershell
 # nuget.org
-dotnet tool install --global XenoUI.Tooling --version 0.1.0-preview.3
+dotnet tool install --global XenoUI.Tooling --version 0.1.0-preview.4
 # feed local
-dotnet tool install --global XenoUI.Tooling --version 0.1.0-preview.3 --add-source <feed>
+dotnet tool install --global XenoUI.Tooling --version 0.1.0-preview.4 --add-source <feed>
 ```
 
 ```powershell
@@ -149,10 +149,10 @@ xeno run --project MyApp/MyApp.csproj --device <device-id>
 ## 7. Installer le previewer (extension Visual Studio)
 
 1. Fermez Visual Studio.
-2. Double-cliquez `XenoUI.VisualStudio.0.1.0-preview.3.vsix` et validez l’installation, ou en ligne de commande :
+2. Double-cliquez `XenoUI.VisualStudio.0.1.0-preview.4.vsix` et validez l’installation, ou en ligne de commande :
 
    ```powershell
-   & "C:\Program Files\Microsoft Visual Studio\18\Community\Common7\IDE\VSIXInstaller.exe" artifacts\visualstudio\XenoUI.VisualStudio.0.1.0-preview.3.vsix
+   & "C:\Program Files\Microsoft Visual Studio\18\Community\Common7\IDE\VSIXInstaller.exe" artifacts\visualstudio\XenoUI.VisualStudio.0.1.0-preview.4.vsix
    ```
 
    (Adaptez `18\Community` à votre édition : `18\Professional`, `2022\Enterprise`, etc.)
