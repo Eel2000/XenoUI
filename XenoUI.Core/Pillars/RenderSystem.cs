@@ -202,6 +202,8 @@ public class RenderSystem : IDisposable
         ref var interaction = ref cacheMemory.Interactions.Get(entityId);
         // Left padding is the start side; a right-to-left entity puts it on the right.
         bool rtl = cacheMemory.LayoutCache.Get(entityId).IsRightToLeft;
+        var shape = cacheMemory.Shape(entityId);
+        bool clipped = false;
         float leftPadding = rtl ? style.PaddingRight : style.PaddingLeft;
         float rightPadding = rtl ? style.PaddingLeft : style.PaddingRight;
 
@@ -264,7 +266,7 @@ public class RenderSystem : IDisposable
                 float clipBottom = Math.Min(deviceRect.Bottom, clipBounds.Bottom);
                 // Values only. Native Views are positioned later on the control thread.
                 // Reject partial clipping/transforms instead of silently faking effects.
-                publishVideo = visual.CornerRadius == 0 && visual.Opacity >= 0.999f &&
+                publishVideo = visual.CornerRadius == 0 && shape == null && visual.Opacity >= 0.999f &&
                     visual.TranslationX == 0 && visual.TranslationY == 0 &&
                     visual.ScaleX == 1 && visual.ScaleY == 1 &&
                     (NativeVideoUnderlay ? translationOnly && clipRight > clipLeft && clipBottom > clipTop :
@@ -289,7 +291,14 @@ public class RenderSystem : IDisposable
                 shadowRect.Offset(MathF.Round(visual.ShadowOffsetX * density * 2) * 0.5f,
                     MathF.Round(visual.ShadowOffsetY * density * 2) * 0.5f);
 
-                if (physicalRadius > 0)
+                if (shape != null)
+                {
+                    // The outline is in logical units: blur in logical units too,
+                    // the canvas scale carries both to pixels.
+                    var shapeShadow = GetOrCreateShadowPaint(visual.ShadowBlurRadius, visual.ShadowColor);
+                    DrawShape(canvas, shape, shadowRect, density, shapeShadow);
+                }
+                else if (physicalRadius > 0)
                     canvas.DrawRoundRect(shadowRect, physicalRadius, physicalRadius, shadowPaint);
                 else
                     canvas.DrawRect(shadowRect, shadowPaint);
@@ -308,7 +317,9 @@ public class RenderSystem : IDisposable
                 // Fetch a distinct, safely isolated paint instance for this specific color
                 var paint = GetPaintForColor(drawColor);
 
-                if (physicalRadius > 0)
+                if (shape != null)
+                    DrawShape(canvas, shape, rect, density, paint);
+                else if (physicalRadius > 0)
                     canvas.DrawRoundRect(rect, physicalRadius, physicalRadius, paint);
                 else
                     canvas.DrawRect(rect, paint);
@@ -319,8 +330,19 @@ public class RenderSystem : IDisposable
             if (publishVideo && NativeVideoUnderlay) canvas.DrawRect(rect, _videoHolePaint);
 
             // ── Round clipping for children + images ─────────────
-            bool needsClip = physicalRadius > 0;
-            if (needsClip)
+            clipped = physicalRadius > 0 || shape != null;
+            if (shape != null)
+            {
+                canvas.Save();
+                // Clip in the outline's logical space, then return to the
+                // entity's matrix: the clip outlives the transform.
+                var matrix = canvas.TotalMatrix;
+                canvas.Translate(rect.Left, rect.Top);
+                canvas.Scale(density);
+                canvas.ClipPath(shape.GetPath(rect.Width / density, rect.Height / density), antialias: true);
+                canvas.SetMatrix(matrix);
+            }
+            else if (clipped)
             {
                 canvas.Save();
                 _clipRoundRect.SetRect(rect, physicalRadius, physicalRadius);
@@ -482,7 +504,7 @@ public class RenderSystem : IDisposable
 
         // ── Recurse into children (drawn ON TOP of parent) ────────
         bool restoreNativeVideo = _nativeVideoAllowed;
-        _nativeVideoAllowed &= visual.CornerRadius == 0 && visual.Opacity >= 0.999f &&
+        _nativeVideoAllowed &= visual.CornerRadius == 0 && shape == null && visual.Opacity >= 0.999f &&
             (NativeVideoUnderlay || cacheMemory.ScrollTable.Get(entityId) == null);
         if (cacheMemory.ChildrenMap.TryGetValue(entityId, out var children))
         {
@@ -576,11 +598,19 @@ public class RenderSystem : IDisposable
 
         // Restore clip AFTER children so they are clipped to parent's rounded bounds
         _nativeVideoAllowed = restoreNativeVideo;
-        if (rect.Width > 0 && rect.Height > 0 && visual.CornerRadius * density > 0)
-        {
-            canvas.Restore();
-        }
+        if (clipped) canvas.Restore();
         canvas.RestoreToCount(presentationSave);
+    }
+
+    /// <summary>Paints a logical-unit outline over a pixel rect.</summary>
+    private static void DrawShape(SKCanvas canvas, XenoUI.Core.Compositor.XenoShape shape, SKRect rect,
+        float density, SKPaint paint)
+    {
+        int save = canvas.Save();
+        canvas.Translate(rect.Left, rect.Top);
+        canvas.Scale(density);
+        canvas.DrawPath(shape.GetPath(rect.Width / density, rect.Height / density), paint);
+        canvas.RestoreToCount(save);
     }
 
     // ═══════════════════════════════════════════════════════════════

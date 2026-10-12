@@ -117,6 +117,7 @@ public abstract class XenoApp
             _windowMetrics.Changed += OnWindowMetricsChanged;
             if (_windowMetrics.Current.Width > 0)
                 scaffold.UpdateWindowWidth(_windowMetrics.Current.Width);
+            scaffold.UpdateSafeAreaBottom(_windowMetrics.Current.SafeAreaBottom);
         }
     }
 
@@ -322,8 +323,15 @@ public abstract class XenoApp
 
     internal void NotifyScaffoldControlStateChanged() => OnRebuildRequested?.Invoke();
 
-    private void OnWindowMetricsChanged(XenoUI.Core.NativeTunnel.NativeWindowMetrics metrics) =>
-        SetWindowWidth(metrics.Width);
+    private void OnWindowMetricsChanged(XenoUI.Core.NativeTunnel.NativeWindowMetrics metrics)
+    {
+        if (_scaffold == null) return;
+        // A new safe area changes the bar's padding: one rebuild covers both.
+        bool insetChanged = _scaffold.UpdateSafeAreaBottom(metrics.SafeAreaBottom);
+        bool modeChanged = _scaffold.UpdateWindowWidth(metrics.Width);
+        if (modeChanged) RebuildScaffoldChrome();
+        else if (insetChanged) RebuildScaffoldChrome(NavTransitions.None);
+    }
 
     internal void HandleForeground()
     {

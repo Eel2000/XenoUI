@@ -99,6 +99,19 @@ public class XenoUICacheMemory : IDisposable
         _displayTexts[id]?.Dispose();
         _displayTexts[id] = layout;
     }
+    // Optional custom outlines, indexed by entity like display text layouts.
+    private XenoUI.Core.Compositor.XenoShape?[] _shapes = new XenoUI.Core.Compositor.XenoShape?[1024];
+    internal XenoUI.Core.Compositor.XenoShape? Shape(int id) => id < _shapes.Length ? _shapes[id] : null;
+    internal void SetShape(int id, XenoUI.Core.Compositor.XenoShape? shape)
+    {
+        if (id >= _shapes.Length)
+        {
+            if (shape == null) return;
+            Array.Resize(ref _shapes, Math.Max(id + 1, _shapes.Length * 2));
+        }
+        _shapes[id] = shape;
+    }
+
     private void ClearDisplayTexts()
     {
         for (int i = 0; i < _displayTexts.Length; i++)
@@ -205,6 +218,7 @@ public class XenoUICacheMemory : IDisposable
         ref var state = ref EntityStates.Get(id);
         if (!state.IsAlive) return;
         SetDisplayText(id, null);
+        SetShape(id, null);
         state.IsAlive = false;
         state.Generation = state.Generation == uint.MaxValue ? 1u : state.Generation + 1u;
         state.ParentId = -1;
@@ -227,6 +241,7 @@ public class XenoUICacheMemory : IDisposable
         ObjectDisposedException.ThrowIf(_disposed, this);
         Styles.Clear();
         ClearDisplayTexts();
+        Array.Clear(_shapes);
         Transforms.Clear();
         Visuals.Clear();
         LayoutCache.Clear();

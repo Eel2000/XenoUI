@@ -276,6 +276,18 @@ public readonly partial struct XenoComponent
     }
 
     /// <summary>Sets the corner radius for rounded rectangles.</summary>
+    /// <summary>
+    /// Gives this entity a custom outline for its background, shadow, child clip
+    /// and touch area. <c>null</c> restores the corner-radius rectangle.
+    /// </summary>
+    public XenoComponent Shape(XenoShape? shape)
+    {
+        if (IsNone) return this;
+        Compose.Engine.XenoUICacheMemory.SetShape(Id, shape);
+        Compose.Engine.MarkDirty(Id, LayoutDirtyFlags.Visual);
+        return this;
+    }
+
     public XenoComponent CornerRadius(float r)
     {
         if (IsNone) return this;

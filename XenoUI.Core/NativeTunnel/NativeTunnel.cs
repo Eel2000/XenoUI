@@ -93,8 +93,13 @@ public interface IClipboardCapability : INativeCapability
     void SetText(string text);
 }
 
-/// <summary>Cross-platform logical viewport metrics supplied by the native host.</summary>
-public readonly record struct NativeWindowMetrics(float Width, float Height, float Density);
+/// <summary>
+/// Cross-platform logical viewport metrics supplied by the native host.
+/// <paramref name="SafeAreaBottom"/> is the part of the surface under a home
+/// indicator or gesture bar; bottom bars pad their content by it.
+/// </summary>
+public readonly record struct NativeWindowMetrics(float Width, float Height, float Density,
+    float SafeAreaBottom = 0);
 
 public interface IWindowMetricsCapability : INativeCapability
 {
@@ -143,9 +148,9 @@ public sealed class WindowMetricsCapability : IWindowMetricsCapability
     public NativeWindowMetrics Current { get; private set; }
     public event Action<NativeWindowMetrics>? Changed;
 
-    public void Update(float width, float height, float density)
+    public void Update(float width, float height, float density, float safeAreaBottom = 0)
     {
-        var next = new NativeWindowMetrics(width, height, density);
+        var next = new NativeWindowMetrics(width, height, density, safeAreaBottom);
         if (next == Current) return;
         Current = next;
         Changed?.Invoke(next);

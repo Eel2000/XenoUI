@@ -103,6 +103,34 @@ public readonly struct NavigationPresentationContext
         _state.SelectFromChrome(index, behavior);
 
     public bool IsDrawerOpen => _state.IsDrawerOpen;
+
+    /// <summary>The scaffold's non-destination bar button, if any.</summary>
+    public NavigationAction? CenterAction => _state.CenterAction;
+    /// <summary>Row slot of <see cref="CenterAction"/>; -1 places it in the middle of the bar's items.</summary>
+    public int CenterActionPosition => _state.CenterActionPosition;
+    /// <summary>Bottom area covered by a home indicator or gesture bar, in logical units.</summary>
+    public float SafeAreaBottom => _state.SafeAreaBottom;
+    /// <summary>True when scenes are laid out right-to-left.</summary>
+    public bool IsRightToLeft => _app.IsRightToLeft;
+    public void InvokeCenterAction() => _state.CenterAction?.OnTap();
+
+    /// <summary>
+    /// Insets content by this entity's height instead of the whole bar slot, so a
+    /// raised button or decoration above the bar overlaps the content.
+    /// </summary>
+    public XenoComponent ReserveBottomBarBounds(XenoComponent surface)
+    {
+        _state.ReserveBottomBarBounds(surface);
+        return surface;
+    }
+
+    /// <summary>
+    /// Selection transition for the items this slot registered. It overrides the
+    /// mode-level transitions; per-pair and per-destination ones still win.
+    /// </summary>
+    public void UseSelectionTransition(NavigationSelectionTransition transition) =>
+        _state.UseChromeSelectionTransition(transition);
+
     public void OpenDrawer() => _state.OpenDrawer();
     public void CloseDrawer() => _state.CloseDrawer();
     public void ToggleDrawer() => _state.ToggleDrawer();
@@ -146,6 +174,9 @@ public sealed class NavigationScaffoldState
     private NavigationChromeItemHandles[]? _chromeItems;
     private EntityHandle _fabHandle = EntityHandle.None;
     private EntityHandle _sharedIndicatorHandle = EntityHandle.None;
+    private int _reservedBottomBar = -1;
+    private NavigationSelectionTransition? _chromeSelectionTransition;
+    private float _safeAreaBottom;
     private bool[]? _fabVisible;
     private Func<Type, object>? _createStack;
     private XenoApp? _app;
@@ -250,6 +281,17 @@ public sealed class NavigationScaffoldState
     /// <summary>Gap in logical pixels between the FAB row and the top of the
     /// bottom-bar slot, including its margins/padding. Applied only in BottomBar mode.</summary>
     public float FabBottomBarGap { get; init; } = 16;
+
+    /// <summary>
+    /// A bar button that runs an action rather than selecting a destination. The
+    /// default bottom bar becomes <see cref="NavigationBars.Docked"/> when it is set.
+    /// </summary>
+    public NavigationAction? CenterAction { get; init; }
+    /// <summary>Row slot of <see cref="CenterAction"/>; -1 (default) is the middle.</summary>
+    public int CenterActionPosition { get; init; } = -1;
+    /// <summary>Appearance of the default docked bar used with <see cref="CenterAction"/>.</summary>
+    public DockedNavigationBarStyle? DockedBarStyle { get; init; }
+    public float SafeAreaBottom => _safeAreaBottom;
 
     internal object? ActiveStack => _stacks?[_selectedIndex];
     internal DestinationSceneRecord ActiveScene => _host!.Destinations[_selectedIndex];
@@ -416,6 +458,8 @@ public sealed class NavigationScaffoldState
         if (!Enum.IsDefined(DrawerDirection)) throw new ArgumentOutOfRangeException(nameof(DrawerDirection));
         if ((uint)InitialDestinationIndex >= (uint)_destinations.Length)
             throw new ArgumentOutOfRangeException(nameof(InitialDestinationIndex));
+        if (CenterActionPosition < -1 || CenterActionPosition > _destinations.Length)
+            throw new ArgumentOutOfRangeException(nameof(CenterActionPosition));
         if (!Enum.IsDefined(RootBackBehavior))
             throw new ArgumentOutOfRangeException(nameof(RootBackBehavior));
         if (_app != null && !ReferenceEquals(_app, app))
@@ -476,6 +520,20 @@ public sealed class NavigationScaffoldState
             return pair.Forward;
         NavTransition selected = _destinations[to].Transition ?? _destinationTransition;
         return to >= from ? selected : selected.Reversed();
+    }
+
+    /// <summary>
+    /// Rebuilds the bar, rail or drawer slot on the UI thread, for slots that read
+    /// app state such as a theme or language. Pages and stacks are untouched.
+    /// </summary>
+    public void RefreshChrome() => _app?.RebuildScaffoldChrome();
+
+    internal bool UpdateSafeAreaBottom(float inset)
+    {
+        inset = float.IsFinite(inset) ? Math.Max(0, inset) : 0;
+        if (Math.Abs(inset - _safeAreaBottom) < 0.5f) return false;
+        _safeAreaBottom = inset;
+        return true;
     }
 
     internal bool UpdateWindowWidth(float width)
@@ -544,7 +602,7 @@ public sealed class NavigationScaffoldState
     private XenoComponent BuildContentBottomBar(in NavigationPresentationContext context)
     {
         var bar = BuildBottomBar(context);
-        _app!.Engine!.RegisterScaffoldBottomBar(bar.Id);
+        _app!.Engine!.RegisterScaffoldBottomBar(_reservedBottomBar >= 0 ? _reservedBottomBar : bar.Id);
         return bar;
     }
 
@@ -578,6 +636,7 @@ public sealed class NavigationScaffoldState
         Type target = _destinations[to].PageType;
         if (_selectionTransitions.TryGetValue((source, target), out var pair)) return pair;
         if (_destinations[to].SelectionTransition is { } destination) return destination;
+        if (_chromeSelectionTransition != null) return _chromeSelectionTransition;
         return (_isDrawerOpen ? NavigationMode.Drawer : EffectiveMode) switch
         {
             NavigationMode.BottomBar when BottomBarSelectionTransition != null =>
@@ -625,6 +684,16 @@ public sealed class NavigationScaffoldState
         }
     }
 
+    internal void ReserveBottomBarBounds(XenoComponent surface)
+    {
+        if (_app?.Engine == null) throw new InvalidOperationException(
+            "Bar bounds can only be reserved while the scaffold is composed.");
+        _reservedBottomBar = surface.IsNone ? -1 : surface.Id;
+    }
+
+    internal void UseChromeSelectionTransition(NavigationSelectionTransition transition) =>
+        _chromeSelectionTransition = transition ?? throw new ArgumentNullException(nameof(transition));
+
     internal void RegisterSharedIndicator(XenoComponent indicator)
     {
         var engine = _app?.Engine ?? throw new InvalidOperationException(
@@ -638,15 +707,19 @@ public sealed class NavigationScaffoldState
         if (_fabVisible != null) Array.Clear(_fabVisible);
         _fabHandle = EntityHandle.None;
         _sharedIndicatorHandle = EntityHandle.None;
+        _reservedBottomBar = -1;
+        _chromeSelectionTransition = null;
     }
 
     private XenoComponent BuildBottomBar(in NavigationPresentationContext context)
     {
         if (BottomBar != null) return BottomBar(context);
+        if (CenterAction != null) return NavigationBars.Docked(context, DockedBarStyle);
         var items = new XenoComponent[_destinations.Length];
         for (int i = 0; i < items.Length; i++)
             items[i] = BuildItem(i, vertical: true, drawer: false, expand: true);
-        return Compose.Row(items).Height(72).Padding(8, 7).Gap(4)
+        return Compose.Row(items).Height(72 + _safeAreaBottom)
+            .Padding(Spacing.Only(8, 7, 8, 7 + _safeAreaBottom)).Gap(4)
             .Background(0xFFFFFFFF).CrossAxis(CrossAxisAlignment.Stretch);
     }
 

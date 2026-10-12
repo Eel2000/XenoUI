@@ -119,8 +119,15 @@ public class XenoView : UIViewController
     {
         base.ViewDidLayoutSubviews();
         _windowMetrics?.Update((float)_skglView.Bounds.Width,
-            (float)_skglView.Bounds.Height, _engine.ScreenDensity);
+            (float)_skglView.Bounds.Height, _engine.ScreenDensity,
+            (float)_skglView.SafeAreaInsets.Bottom);
         UpdateKeyboardInset();
+    }
+
+    public override void ViewSafeAreaInsetsDidChange()
+    {
+        base.ViewSafeAreaInsetsDidChange();
+        View?.SetNeedsLayout();
     }
 
     public void HandleForeground() => _app?.HandleForeground();

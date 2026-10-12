@@ -733,7 +733,15 @@ public class InputSystem
     {
         engine.MapPointerForEntity(entityId, ref x, ref y);
         if (!MapPresentationPoint(entityId, cache, ref x, ref y)) return false;
+        return Contains(x, y, entityId, cache);
+    }
+
+    /// <summary>Touch area: the custom outline when there is one, else the rounded rect.</summary>
+    private static bool Contains(float x, float y, int entityId, XenoUICacheMemory cache)
+    {
         ref var rect = ref cache.Transforms.Get(entityId);
+        if (cache.Shape(entityId) is { } shape)
+            return shape.Contains(x - rect.X, y - rect.Y, rect.Width, rect.Height);
         return ContainsRounded(x, y, rect, cache.Visuals.Get(entityId).CornerRadius);
     }
 
@@ -747,8 +755,9 @@ public class InputSystem
             ref var parentRect = ref cache.Transforms.Get(parent);
             float radius = cache.Visuals.Get(parent).CornerRadius;
             var scroll = cache.ScrollTable.Get(parent);
-            if ((radius > 0 || scroll != null) &&
-                !ContainsRounded(x, y, parentRect, radius)) return false;
+            // Parents clip their children with their rounded rect or outline.
+            if ((radius > 0 || scroll != null || cache.Shape(parent) != null) &&
+                !Contains(x, y, parent, cache)) return false;
             if (scroll != null)
             {
                 float pivot = scroll.IsHorizontal ? parentRect.X : parentRect.Y;

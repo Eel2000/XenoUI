@@ -42,6 +42,10 @@ var tests = new (string Name, Action Run)[]
     ("RTL alignment, flex and stacks follow start and end", RtlLayoutTests.AlignmentMirrors),
     ("RTL hit-testing reaches the child drawn under the finger", RtlLayoutTests.HitTestingFollowsMirror),
     ("App direction mirrors scenes, shapes Arabic text and allocates zero on stable frames", RtlLayoutTests.RootDirectionAndText),
+    ("Docked center action runs on tap, keeps the selection and insets content by the bar only", DockedBarTests.CenterActionIsNotADestination),
+    ("Docked bar mirrors destinations in RTL and keeps its action centred", DockedBarTests.DockedBarMirrors),
+    ("Docked bar pads its content by the safe area and follows its changes", DockedBarTests.SafeAreaPadsTheBar),
+    ("Notched and custom shapes define the touch area", DockedBarTests.ShapesDefineTouchArea),
     ("Configurable FAB gap follows custom bar heights and rejects invalid values", FrameworkContractsTests.FabSpacing),
     ("Typed navigation restores per-entry payloads on persistent pages", FrameworkContractsTests.TypedNavigation),
     ("Right drawer drag allocates zero bytes after acquisition and disabled gestures leave it closed", () =>

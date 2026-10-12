@@ -24,6 +24,7 @@ namespace XenoUI.Android.Xeno
         private int _lastGestureWidth = -1, _lastGestureHeight = -1;
         private readonly global::Android.Graphics.Rect _visibleWindowFrame = new();
         private readonly int[] _surfaceLocation = new int[2];
+        private readonly int[] _windowLocation = new int[2];
         private bool _observingWindowLayout;
         private bool _runtimeReleased;
         private readonly INativeVideoOutputCapability? _videoOutput;
@@ -239,7 +240,21 @@ namespace XenoUI.Android.Xeno
             int overlap = AndroidViewportInsets.BottomOverlap(
                 _surfaceLocation[1], Height, _visibleWindowFrame.Bottom);
             _engine.SetViewportBottomInset(overlap / density, keyboardVisible);
+            _windowMetrics.Update(Width / density, Height / density, density,
+                SafeAreaBottom(rootInsets) / density);
             UpdateDrawerGestureExclusion();
+        }
+
+        /// <summary>
+        /// Pixels of this surface under the navigation bar: zero while the window
+        /// stops above the bar, its height once the app draws edge-to-edge.
+        /// </summary>
+        private int SafeAreaBottom(WindowInsets? insets)
+        {
+            if (!OperatingSystem.IsAndroidVersionAtLeast(30) || insets == null || RootView == null) return 0;
+            int bars = insets.GetInsets(WindowInsets.Type.SystemBars()).Bottom;
+            GetLocationInWindow(_windowLocation);
+            return Math.Max(0, _windowLocation[1] + Height - (RootView.Height - bars));
         }
 
         private void OnTextInputRequested(TextEditController controller,
