@@ -23,7 +23,7 @@ public sealed class SettingsPage : XenoPage
             Column(
                 Row(
                     AppChrome.Logo(64),
-                    Column(Text("XenoUI Preview", 18).TextColor(Theme.Ink),
+                    Column(Text("XenoUI Preview 1", 18).TextColor(Theme.Ink),
                         Text("Framework showcase · v1", 12).TextColor(Theme.Muted),
                         Ui.Pill("UP TO DATE", Theme.GreenSoft, Theme.Green)).Gap(5).FlexGrow(1))
                     .Gap(14).Padding(18).Background(Theme.Surface).CornerRadius(20)
