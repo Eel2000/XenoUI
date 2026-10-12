@@ -14,9 +14,9 @@ public sealed class App : XenoApp
     private const string Font = "Font Awesome 5 Free-Solid-900";
 
     private readonly NavigationScaffoldState _navigation = new(
-        NavigationDestination.For<HomePage>("Home", new IconDef("\uf015", Font)),
-        NavigationDestination.For<SearchPage>("Search", new IconDef("\uf002", Font)),
-        NavigationDestination.For<ProfilePage>("Profile", new IconDef("\uf007", Font)))
+        NavigationDestination.For<HomePage>("Home", Glyph("\uf015", Font)),
+        NavigationDestination.For<SearchPage>("Search", Glyph("\uf002", Font)),
+        NavigationDestination.For<ProfilePage>("Profile", Glyph("\uf007", Font)))
     {
         Mode = NavigationMode.Automatic,
         DestinationTransition = NavTransitions.FadeThrough(),
@@ -103,7 +103,7 @@ private readonly NavigationScaffoldState _navigation = new(...)
 };
 
 // Dans Body() d'une page :
-Compose.Box(44, 44, Compose.Icon(new IconDef("\uf0c9", iconFont), 19))
+Box(44, 44, Icon(Glyph("\uf0c9", iconFont), 19))
     .CenterContent().Clickable(OpenNavigationDrawer);
 ```
 
@@ -116,11 +116,8 @@ Une opération peut remplacer la transition :
 ```csharp
 Navigate<DetailsPage>(NavTransitions.SlideHorizontal());
 
-Navigate<DetailsPage>(new NavigationOptions
-{
-    Transition = NavTransitions.SlideVertical(320),
-    PopTransition = NavTransitions.Fade(220)
-});
+// Aller, puis retour :
+Navigate<DetailsPage>(NavTransitions.SlideVertical(320), NavTransitions.Fade(220));
 ```
 
 La priorité est : option de l’opération, paire source/cible, page cible, `PlatformDefault`. `DestinationTransition` ne s’applique qu’aux changements BottomBar/Rail/Drawer. Une application peut définir les deux niveaux intermédiaires dans `OnStart()` :
@@ -173,7 +170,7 @@ BottomBar = context =>
 },
 FloatingActionButton = context =>
 {
-    var fab = NavigationFab.Standard(new IconDef("\uf067", Font),
+    var fab = NavigationFab.Standard(Glyph("\uf067", Font),
         () => context.Select(1));
     return context.RegisterFab(fab, 0); // visible uniquement sur Home
 }
@@ -230,12 +227,12 @@ private readonly NavigationScaffoldState _navigation = new(
     NavigationDestination.For<FavoritesPage>("المفضلة", favorites),
     NavigationDestination.For<AccountPage>("حسابي", account))
 {
-    CenterAction = new NavigationAction(new IconDef("", Font), OpenComposer)
+    CenterAction = NavigationAction.For(Glyph("", Font), OpenComposer) with
     {
         Background = 0xFFF5B301, Size = 60
     },
     CenterActionPosition = -1, // milieu des onglets visibles (défaut)
-    DockedBarStyle = new DockedNavigationBarStyle
+    DockedBarStyle = DockedNavigationBarStyle.Default with
     {
         Background = 0xFFFFFFFF,
         SelectedColor = 0xFFF5B301,
@@ -255,7 +252,7 @@ BottomBar = context => NavigationBars.Docked(context, style with
 {
     ShowDestination = index => index != FeedIndex,
     LabelFor = destination => Localize(destination.Label)
-}, new NavigationAction(feedIcon, () => context.Select(FeedIndex)))
+}, NavigationAction.For(feedIcon, () => context.Select(FeedIndex)))
 ```
 
 Le contexte expose aussi `CenterAction`, `CenterActionPosition`, `SafeAreaBottom`, `IsRightToLeft`, `ReserveBottomBarBounds(surface)` (réserve la hauteur de ce seul élément) et `UseSelectionTransition(transition)` (la transition des items de ce slot ; les transitions par paire ou par destination restent prioritaires). `RefreshChrome()` reconstruit le slot quand l’état qu’il lit change (langue, thème), sans toucher aux pages.
@@ -278,7 +275,7 @@ var wave = XenoShape.Create((path, width, height) =>
     path.Close();
 });
 
-DockedBarStyle = new DockedNavigationBarStyle { Shape = wave }
+DockedBarStyle = DockedNavigationBarStyle.Default with { Shape = wave }
 // ou sur n'importe quel élément :
 Box(0, 80).Background(0xFF111827).Shape(wave)
 ```

@@ -110,7 +110,8 @@ Contrat public principal :
 - `XenoApp.OnStart`, `Page<T>`, `Navigate<T>`, `GoBack`, `TryGoBack`, `Body`, `Native` ;
 - `XenoPage.Body`, `Rebuild`, `Navigate<T>`, `GoBack` ;
 - factories `Compose` et modificateurs `XenoComponent` ;
-- `State<T>`, `ScrollState`, `TextEditController` ;
+- `State<T>`, `ScrollState`, `LazyListState`, `TextEditController`, créés par les hooks `UseState`, `UseStates`, `UseScroll`, `UseLazyList`, `UseTextEdit` ;
+- fabriques d’options `InputOptions`, `Selection`, `Caret`, `Glyph` : le DSL n’exige pas `new` ;
 - contrats `NativeTunnel` destinés aux extensions contrôlées.
 
 Contrats internes à ne pas exposer comme API stable : IDs d’entités, slabs, tables cache, nœuds paragraphes, génération d’arbre, implémentations platform view et heuristiques de scrolling.

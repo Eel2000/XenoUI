@@ -36,8 +36,7 @@ public sealed class ArticleDetailsPage : XenoPage<ArticleDetailsArgs>
 
 // Page<T>() reste inchangé et crée une instance persistante.
 Navigate<ArticleDetailsPage, ArticleDetailsArgs>(
-    new(article),
-    new NavigationOptions { Transition = NavTransitions.SlideHorizontal(280) });
+    new(article), NavTransitions.SlideHorizontal(280));
 ```
 
 Le type de page et celui des paramètres sont contrôlés à la compilation. Chaque entrée de pile conserve son payload ; Retour et restauration d'une destination appliquent les paramètres de l'entrée retrouvée. `OnNavigatedTo` est un callback de préparation, pas un callback exécuté par frame ni une promesse que la transition sera commitée. Une page persistante peut recevoir plusieurs payloads au cours de sa vie. Deux entrées de la même page restent deux entrées distinctes, avec activation/désactivation au commit.

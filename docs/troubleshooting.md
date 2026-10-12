@@ -109,7 +109,7 @@ dotnet msbuild path/to/App.csproj `
 
 - chaque page cible doit avoir été enregistrée une fois dans `OnStart()` ;
 - ne gardez pas d’ID d’entité ou de `XenoComponent` dans un champ : ils appartiennent à un arbre transitoire ;
-- conservez uniquement les modèles persistants (`State`, `ScrollState`, `TextEditController`) ;
+- conservez uniquement les modèles persistants (`State`, `ScrollState`, `TextEditController`), déclarés en champs avec `UseState`, `UseScroll`, `UseTextEdit` ;
 - ne déclenchez pas manuellement plusieurs reconstructions imbriquées depuis `Body()` ;
 - vérifiez les callbacks asynchrones : une callback d’un ancien arbre doit être annulée ou version-guarded ;
 - lancez la régression navigation/rebuild et répétez le parcours sur appareil avec logs.
@@ -119,7 +119,7 @@ Le moteur publie l’ancien ou le nouvel arbre complet sous le même verrou. Un 
 ## Le scroll continue indéfiniment ou dépasse le contenu
 
 - utilisez un seul `ScrollState` persistant par viewport ;
-- ne recréez pas le `ScrollState` dans `Body()` ;
+- ne recréez pas le `ScrollState` dans `Body()` : `UseScroll()` va dans l’initialiseur d’un champ, un appel dans `Body()` crée un nouvel état à chaque reconstruction ;
 - imposez au viewport une hauteur/largeur finie (`Height` ou `FlexGrow` dans un parent contraint) ;
 - vérifiez que le contenu mesuré n’est pas artificiellement infini ;
 - testez contenu plus court que le viewport : l’offset attendu est `0` et l’animation doit s’arrêter ;

@@ -50,6 +50,7 @@ The XenoUI-painted contextual toolbar dispatches Cut, Copy, Paste and Select
 All through a typed clipboard capability in `NativeTunnel`; secure fields hide
 Cut and Copy.
 
+Pages build it with `InputOptions(keyboard, action, autoCorrect, secure, autofill, label)`.
 `TextInputConfiguration` also carries portable accessibility labels and
 autofill semantics (name, email, username, password, new password, telephone
 and one-time code). Android exposes them on the hidden `EditText`, overrides its

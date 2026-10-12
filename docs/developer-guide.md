@@ -238,7 +238,7 @@ Le bouton standard fournit un feedback pressé par assombrissement. Il retourne 
 ### Mise à jour fine du texte
 
 ```csharp
-private readonly XenoUI.Core.Hooks.State<int> _count = UseState(0);
+private readonly State<int> _count = UseState(0);
 
 public override XenoComponent Body() =>
     Column(
@@ -272,6 +272,25 @@ Une reconstruction remet à zéro l’arbre ECS transitoire et rappelle `Body()`
 
 > Dans le `SampleApp`, un `UseState` local est utilisé à des fins de démonstration. Pour une identité et une durée de vie non ambiguës à travers les reconstructions, préférez un champ.
 
+### Déclarer sans `new`
+
+Le DSL ne demande jamais `new` : chaque objet persistant ou option a sa fabrique, importée par `using static` avec le SDK.
+
+| Besoin | Fabrique | Type créé |
+|---|---|---|
+| État réactif | `UseState(valeur)`, `UseStates(n, valeur)` | `State<T>`, `State<T>[]` |
+| Scroll | `UseScroll()` | `ScrollState` |
+| Liste lazy / pager | `UseLazyList()` | `LazyListState` |
+| Champ de texte | `UseTextEdit("initial")` | `TextEditController` |
+| Clavier/IME | `InputOptions(...)` | `TextInputConfiguration` |
+| Sélection | `Selection(a, b)`, `Caret(i)` | `TextSelection` |
+| Icône | `Glyph(glyphe, police)` | `IconDef` |
+| Action de barre | `NavigationAction.For(icône, tap) with { ... }` | `NavigationAction` |
+| Style de barre | `DockedNavigationBarStyle.Default with { ... }` | `DockedNavigationBarStyle` |
+| Lecteur média | `Native.CreatePlayer(MediaKind.Video)`, `Configure(loop: true)` | `MediaController` |
+
+Une fabrique `Use…` crée un objet neuf à chaque appel : appelez-la dans l’initialiseur d’un champ, jamais dans `Body()`. Seul `NavigationScaffoldState`, configuré une fois dans l’`App`, garde un initialiseur d’objet.
+
 ## 8. Navigation et Retour natif
 
 Les pages sont instanciées une seule fois lors de `Page<T>()`, puis réutilisées. Leurs champs conservent donc leur valeur entre les navigations.
@@ -296,14 +315,14 @@ Sur Android 7–12, l’hôte intercepte `OnBackPressed`. À partir d’Android 
 
 Sur iOS, utilisez pour l’instant une action visible `GoBack()`. L’intégration du geste interactif natif n’est pas encore équivalente.
 
-`Navigate<TPage>()` accepte aussi un `NavTransition` ou des `NavigationOptions` pour définir séparément l’aller et le retour. Pour une navigation principale adaptative avec une pile par destination, BottomBar, Rail, Drawer permanent et FAB, consultez [Navigation et NavigationScaffold](navigation-scaffold.md).
+`Navigate<TPage>(transition, popTransition)` définit séparément l’aller et le retour, par exemple `Navigate<DetailsPage>(NavTransitions.SlideVertical(320), NavTransitions.Fade(220))` ; `NavigationOptions` reste accepté. Pour une navigation principale adaptative avec une pile par destination, BottomBar, Rail, Drawer permanent et FAB, consultez [Navigation et NavigationScaffold](navigation-scaffold.md).
 
 ## 9. Scrolling et listes
 
 ### Conteneur scrollable
 
 ```csharp
-private readonly ScrollState _scroll = new();
+private readonly ScrollState _scroll = UseScroll();
 
 public override XenoComponent Body() =>
     Column(
@@ -320,7 +339,7 @@ Le moteur borne l’offset au contenu, arrête le mouvement lorsque le contenu t
 ### Liste
 
 ```csharp
-private readonly LazyListState _peopleState = new(); // optionnel
+private readonly LazyListState _peopleState = UseLazyList(); // optionnel
 
 public override XenoComponent Body() =>
     LazyColumn(_people, person =>
@@ -370,17 +389,17 @@ XenoUI suit une architecture hybride proche de Flutter : le système d’exploit
 ### Champ mono-ligne
 
 ```csharp
-private readonly TextEditController _email = new();
+private readonly TextEditController _email = UseTextEdit();
 
 TextField(
     _email,
     "nom@example.com",
-    new TextInputConfiguration(
+    InputOptions(
         NativeKeyboardType.Email,
         NativeInputAction.Next,
-        AutoCorrect: false,
-        AutofillHint: NativeAutofillHint.Email,
-        AccessibilityLabel: "Adresse e-mail"),
+        autoCorrect: false,
+        autofill: NativeAutofillHint.Email,
+        label: "Adresse e-mail"),
     onAction: action => HandleAction(action)
 ).Height(54);
 ```
@@ -388,32 +407,32 @@ TextField(
 ### Champ multi-ligne
 
 ```csharp
-private readonly TextEditController _note = new("Texte initial");
+private readonly TextEditController _note = UseTextEdit("Texte initial");
 
 TextArea(
     _note,
     "Écrire une note…",
-    new TextInputConfiguration(
+    InputOptions(
         NativeKeyboardType.Multiline,
         NativeInputAction.None,
-        AccessibilityLabel: "Note")
+        label: "Note")
 ).Height(160);
 ```
 
 ### Mot de passe personnalisable
 
 ```csharp
-private readonly TextEditController _password = new();
+private readonly TextEditController _password = UseTextEdit();
 private bool _reveal;
 
 Column(
     TextField(
         _password,
         "Mot de passe",
-        new TextInputConfiguration(
+        InputOptions(
             NativeKeyboardType.Password,
-            Secure: true,
-            AutofillHint: NativeAutofillHint.Password),
+            secure: true,
+            autofill: NativeAutofillHint.Password),
         obscureText: !_reveal),
     Button(_reveal ? "Masquer" : "Afficher", () =>
     {
@@ -423,13 +442,13 @@ Column(
 );
 ```
 
-`Secure` configure la sémantique native ; `obscureText` décide séparément du rendu masqué. Cette séparation permet un bouton afficher/masquer sans abandonner l’IME natif.
+`secure` configure la sémantique native ; `obscureText` décide séparément du rendu masqué. Cette séparation permet un bouton afficher/masquer sans abandonner l’IME natif.
 
 ### Contrôleur et édition
 
 `TextEditController.Value` contient texte, sélection et plage de composition. Les index sont des offsets UTF-16. API utiles :
 
-- `SetValue`, `SetSelection`, `ReplaceSelection` ;
+- `SetText` (curseur en fin), `SelectAll`, `SetValue`, `SetSelection`, `ReplaceSelection` ;
 - `CommitText`, `SetComposingText`, `FinishComposition` ;
 - `DeleteBackward`, `DeleteSurroundingText`, `DeleteSurroundingCodePoints` ;
 - `GetTextBeforeSelection`, `GetTextAfterSelection`, `GetSelectedText` ;
@@ -442,7 +461,8 @@ _note.Changed += (_, change) =>
 
 _note.Undo();
 _note.Redo();
-_note.SetSelection(new TextSelection(0, _note.Value.Text.Length));
+_note.SelectAll();
+_note.SetSelection(Caret(0));
 ```
 
 Le moteur gère la composition, les paires de substitution, la suppression par points de code, les emoji/grappes, la sélection de mot, les poignées, la barre contextuelle et le scrolling interne multi-ligne. Les champs sécurisés n’exposent pas Copier/Couper.

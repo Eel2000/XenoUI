@@ -53,7 +53,7 @@ public sealed class App : XenoApp
 
 public sealed class HomePage : XenoPage
 {
-    private readonly XenoUI.Core.Hooks.State<int> _count = UseState(0);
+    private readonly State<int> _count = UseState(0);
 
     public override XenoComponent Body() =>
         Column(

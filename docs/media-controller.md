@@ -27,7 +27,8 @@ using XenoUI.Media;
 using XenoUI.Core.NativeTunnel;
 using MediaController = XenoUI.Media.MediaController; // évite Android.Widget.MediaController
 
-var player = new MediaController(nativeTunnel, MediaKind.Audio);
+var player = nativeTunnel.CreatePlayer(); // MediaKind.Audio par défaut
+player.Configure(volume: 0.35f);
 player.Prepare(MediaSource.Https("https://example.org/track.mp3"));
 player.Play(); // intention de lecture, pas une garantie de son immédiat
 player.Suspend(); // conserve l’intention pour un retour éventuel
@@ -49,7 +50,7 @@ L'Activity SDK optionnelle utilise un `FrameLayout` contenant la vue Xeno et une
 
 ```csharp
 // Activation/création de page, thread de contrôle :
-var player = new MediaController(Native, MediaKind.Video);
+var player = Native.CreatePlayer(MediaKind.Video);
 player.Prepare(MediaSource.Https(videoUrl));
 // Body(), sous un parent CrossAxis(Stretch), hors de tout scroll :
 var viewport = MediaView.Video(player, height: 210);
