@@ -25,6 +25,17 @@ public class App : XenoApp
 
     internal void SelectTab(int index) => _navigation.SelectDestination(index);
 
+    /// <summary>
+    /// Arabic demo: the whole app lays out right-to-left and the bar becomes a
+    /// docked bar. Pages are relaid out, not recomposed; only the bar is rebuilt.
+    /// </summary>
+    internal void SetArabicNavigation(bool on)
+    {
+        AppChrome.ArabicDemo = on;
+        FlowDirection = on ? FlowDirection.RightToLeft : FlowDirection.Inherit;
+        _navigation.RefreshChrome();
+    }
+
     /// <summary>Switches to the feed and opens it on a given clip.</summary>
     internal void OpenFeedClip(int clip)
     {
@@ -90,6 +101,7 @@ public class App : XenoApp
 
     public override void OnStart()
     {
+        AppChrome.Destinations = _navigation.Destinations.Select(x => x.PageType).ToArray();
         ArticleDetails = new ArticleDetailsModel(new ArticleService(ApiClient),
             Native.Require<IUiDispatcherCapability>().Post);
         Page<HomePage>();

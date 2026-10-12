@@ -71,8 +71,12 @@ public sealed record DockedNavigationBarStyle
     /// <summary>
     /// Animates selection. Defaults to a colour tint of icons and labels
     /// between <see cref="UnselectedColor"/> and <see cref="SelectedColor"/>.
+    /// Selection visuals are driven only by this transition: a replacement
+    /// needs its own <c>ForegroundColor</c> tracks or the colours stay put.
     /// </summary>
     public NavigationSelectionTransition? SelectionTransition { get; init; }
+    /// <summary>False applies the default tint instantly instead of animating it.</summary>
+    public bool AnimateSelection { get; init; } = true;
 }
 
 /// <summary>Ready-made bottom bars for <see cref="NavigationScaffoldState.BottomBar"/>.</summary>
@@ -186,5 +190,5 @@ public static class NavigationBars
         NavigationSelectionTransition.Create()
             .Icon(x => x.ForegroundColor(style.UnselectedColor, style.SelectedColor).Scale(0.9f, 1))
             .Label(x => x.ForegroundColor(style.UnselectedColor, style.SelectedColor))
-            .Duration(200).Easing(NavEasing.Emphasized).Build();
+            .Duration(style.AnimateSelection ? 200 : 0).Easing(NavEasing.Emphasized).Build();
 }

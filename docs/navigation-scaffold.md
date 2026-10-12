@@ -217,6 +217,82 @@ Les slots sont appelés uniquement sur le cold path initial ou lors d’un chang
 
 `ChromeTransition` reste disponible pour un véritable remplacement structurel, par exemple BottomBar → Rail → Drawer. Il n’est jamais utilisé lors d’une simple sélection.
 
+## Action centrale, barre à encoche et RTL
+
+### Action centrale (hors destination)
+
+`CenterAction` ajoute à la BottomBar un bouton qui exécute une action (« créer », « scanner »…) au lieu de sélectionner une destination. Il occupe un emplacement de la rangée mais ne devient jamais `SelectedIndex`. Quand il est défini et qu’aucun slot `BottomBar` n’est fourni, la barre par défaut devient `NavigationBars.Docked` : le bouton dépasse au-dessus de la barre et se loge dans une encoche découpée dans celle-ci.
+
+```csharp
+private readonly NavigationScaffoldState _navigation = new(
+    NavigationDestination.For<HomePage>("الرئيسية", home),
+    NavigationDestination.For<CategoriesPage>("الأقسام", categories),
+    NavigationDestination.For<FavoritesPage>("المفضلة", favorites),
+    NavigationDestination.For<AccountPage>("حسابي", account))
+{
+    CenterAction = new NavigationAction(new IconDef("", Font), OpenComposer)
+    {
+        Background = 0xFFF5B301, Size = 60
+    },
+    CenterActionPosition = -1, // milieu des onglets visibles (défaut)
+    DockedBarStyle = new DockedNavigationBarStyle
+    {
+        Background = 0xFFFFFFFF,
+        SelectedColor = 0xFFF5B301,
+        UnselectedColor = 0xFF9A9AA8,
+        LabelFontFamily = "Cairo-Regular", // police arabe enregistrée (optionnel)
+        TopCornerRadius = 22
+    }
+};
+```
+
+Le bouton est un frère peint après la barre : il gagne le tap, y compris sur sa partie au-dessus du bord. L’encoche autour de lui n’est pas une zone tactile. Le contenu est réservé de la hauteur de la barre seulement ; le bouton qui dépasse recouvre le contenu.
+
+Un slot `BottomBar` personnalisé peut réutiliser le même rendu, par exemple pour masquer une destination qui n’est atteinte que par l’action :
+
+```csharp
+BottomBar = context => NavigationBars.Docked(context, style with
+{
+    ShowDestination = index => index != FeedIndex,
+    LabelFor = destination => Localize(destination.Label)
+}, new NavigationAction(feedIcon, () => context.Select(FeedIndex)))
+```
+
+Le contexte expose aussi `CenterAction`, `CenterActionPosition`, `SafeAreaBottom`, `IsRightToLeft`, `ReserveBottomBarBounds(surface)` (réserve la hauteur de ce seul élément) et `UseSelectionTransition(transition)` (la transition des items de ce slot ; les transitions par paire ou par destination restent prioritaires). `RefreshChrome()` reconstruit le slot quand l’état qu’il lit change (langue, thème), sans toucher aux pages.
+
+### Zone sûre
+
+`SafeAreaBottom` est la partie de la surface sous la barre d’accueil (iOS) ou sous la barre de navigation (Android, uniquement si l’app dessine edge-to-edge). La barre dockée et la barre par défaut ajoutent cette hauteur sous leur contenu et se reconstruisent quand elle change (rotation).
+
+### Formes personnalisées
+
+`.Shape(XenoShape)` remplace le rectangle arrondi d’une entité pour le fond, l’ombre, le clip des enfants et la zone tactile. `XenoShapes.TopNotch(...)` est l’encoche intégrée ; `DockedNavigationBarStyle.Shape` remplace entièrement le contour de la barre :
+
+```csharp
+var wave = XenoShape.Create((path, width, height) =>
+{
+    path.MoveTo(0, 12);
+    path.CubicTo(width * 0.3f, -8, width * 0.7f, 28, width, 12);
+    path.LineTo(width, height);
+    path.LineTo(0, height);
+    path.Close();
+});
+
+DockedBarStyle = new DockedNavigationBarStyle { Shape = wave }
+// ou sur n'importe quel élément :
+Box(0, 80).Background(0xFF111827).Shape(wave)
+```
+
+Le chemin est construit en unités logiques, origine en haut à gauche de l’entité, uniquement quand la taille change : les frames stables n’allouent rien. Une forme n’est pas mise en miroir automatiquement en RTL ; une forme asymétrique lit `context.IsRightToLeft` pour se refléter.
+
+### Droite à gauche
+
+`XenoApp.FlowDirection` vaut `Inherit` : la direction suit la langue de l’appareil (`ILayoutDirectionCapability`, mise à jour à chaud sur Android). `LeftToRight` ou `RightToLeft` la forcent ; `.FlowDirection(...)` la change pour un sous-arbre.
+
+Une scène RTL est le reflet exact de sa mise en page LTR : les `Row` commencent au bord droit, le padding et la marge gauches deviennent le côté « début » (`Spacing.Directional(start:, end:)` les nomme ainsi), `CrossAxisAlignment.Start` d’une colonne est à droite, et le hit-testing suit puisqu’il lit les positions arrangées. `TextAlignment.Start` suit la direction du paragraphe ; l’hébreu et l’arabe sont toujours façonnés, même avec une police enregistrée, pour que les lettres se lient. Changer de direction relaie les scènes sans recomposer les pages.
+
+Limites : les conteneurs à défilement horizontal gardent une étendue gauche → droite ; le Rail et le drawer ne changent pas de côté automatiquement (`DrawerDirection = FromRight` reste explicite) ; une police enregistrée sans un glyphe ne bascule pas encore sur une police de secours.
+
 ## Quelle opération reconstruit quoi ?
 
 1. **Recomposition du chrome** : concerne uniquement un changement adaptatif BottomBar/Rail/Drawer ou une modification structurelle explicite. Les roots de contenu restent intacts.

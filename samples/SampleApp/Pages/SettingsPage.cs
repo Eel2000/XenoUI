@@ -11,6 +11,7 @@ public sealed class SettingsPage : XenoPage
     private readonly Toggle _notifications = new(true);
     private readonly Toggle _haptics = new(true);
     private readonly Toggle _reduceMotion = new(false);
+    private readonly Toggle _arabic = new(AppChrome.ArabicDemo);
 
     public override XenoComponent Body() =>
         Column(
@@ -30,6 +31,9 @@ public sealed class SettingsPage : XenoPage
                     Setting("\uf0f3", "Notifications", "New clips from people you follow", _notifications),
                     Setting("\uf10b", "Haptic feedback", "Feel every interaction", _haptics),
                     Setting("\uf06e", "Reduce motion", "Shorter transitions", _reduceMotion)),
+                Group("LANGUAGE",
+                    Setting("\uf1ab", "\u0627\u0644\u0639\u0631\u0628\u064a\u0629 \u00b7 RTL", "Right-to-left layout and docked bar",
+                        _arabic, on => ((App)Application).SetArabicNavigation(on))),
                 Ui.Primary("Done", GoBack, 15))
                 .Gap(16).Padding(Spacing.Only(left: 16, right: 16, bottom: 24))
                 .CrossAxis(CrossAxisAlignment.Stretch))
@@ -50,7 +54,8 @@ public sealed class SettingsPage : XenoPage
             .Gap(8).CrossAxis(CrossAxisAlignment.Stretch);
     }
 
-    private XenoComponent Setting(string glyph, string title, string subtitle, Toggle toggle) =>
+    private XenoComponent Setting(string glyph, string title, string subtitle, Toggle toggle,
+        Action<bool>? changed = null) =>
         Row(
             Box(40, 40, Icon(Theme.Glyph(glyph), 15).TextColor(Theme.Accent))
                 .Background(Theme.AccentSoft).CornerRadius(13).CenterContent(),
@@ -61,7 +66,7 @@ public sealed class SettingsPage : XenoPage
                 .Width(48).Height(28).Padding(3)
                 .Background(toggle.On ? Theme.Accent : 0xFF3A3A48).CornerRadius(14))
         .Gap(12).CrossAxis(CrossAxisAlignment.Center)
-        .Clickable(() => { toggle.On = !toggle.On; Rebuild(); });
+        .Clickable(() => { toggle.On = !toggle.On; changed?.Invoke(toggle.On); Rebuild(); });
 
     private sealed class Toggle(bool on)
     {

@@ -9,8 +9,39 @@ internal static class AppChrome
     /// <summary>Destination rendered as the centre feed button.</summary>
     internal const int FeedIndex = 2;
 
+    /// <summary>Arabic right-to-left demo: a docked bar whose raised button opens the feed.</summary>
+    internal static bool ArabicDemo { get; set; }
+
+    private static readonly string[] ArabicLabels = { "الرئيسية", "استكشاف", "الفيديو", "الأشخاص", "الاستوديو" };
+
+    private static readonly DockedNavigationBarStyle ArabicStyle = new()
+    {
+        Background = Theme.White,
+        SelectedColor = 0xFFF5B301,
+        UnselectedColor = 0xFF9A9AA8,
+        LabelSize = 11,
+        TopCornerRadius = 22,
+        // The feed is the raised button, not a tab.
+        ShowDestination = index => index != FeedIndex,
+        LabelFor = destination => ArabicLabels[Array.IndexOf(Destinations, destination.PageType)],
+        ShadowBlur = 12,
+        ShadowColor = 0x26000000
+    };
+
+    // Destination page types in scaffold order, to map a destination to its label.
+    internal static Type[] Destinations = Array.Empty<Type>();
+
     internal static XenoComponent BottomBar(NavigationPresentationContext context)
     {
+        if (ArabicDemo)
+            return NavigationBars.Docked(context, ArabicStyle,
+                new NavigationAction(context.Destinations[FeedIndex].Icon, () => context.Select(FeedIndex))
+                {
+                    Background = 0xFFF5B301,
+                    Foreground = Theme.White,
+                    Size = 60,
+                    Elevation = 10
+                });
         var items = new XenoComponent[context.Destinations.Count];
         for (int i = 0; i < items.Length; i++)
             items[i] = i == FeedIndex ? FeedItem(context, i) : BottomItem(context, i);

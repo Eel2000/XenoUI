@@ -35,6 +35,9 @@ internal static class DockedBarTests
             Equal(expected[slot], app.Navigation.SelectedIndex, $"Slot {slot} selected the wrong destination");
         }
         Equal(1, app.ActionTaps, "A destination tap ran the action");
+        Equal(0xFFF5B301u, LabelColor(engine, "حسابي"), "The selected label was not tinted");
+        Equal(DockedNavigationBarStyle.Default.UnselectedColor, LabelColor(engine, "الرئيسية"),
+            "The previously selected label kept its tint");
 
         // Content ends at the bar's top edge; the raised button overlaps it.
         Near(BarTop, engine.XenoUICacheMemory.Transforms.Get(app.RootEntityId).Height,
@@ -134,7 +137,7 @@ internal static class DockedBarTests
                 ChromeTransition = NavTransitions.None,
                 CenterAction = new NavigationAction(new IconDef("+", "test"), () => ActionTaps++),
                 DockedBarStyle = new DockedNavigationBarStyle
-                    { SelectedColor = 0xFFF5B301, SelectionTransition = NavigationSelectionTransitions.None }
+                    { SelectedColor = 0xFFF5B301, AnimateSelection = false }
             };
             UseNavigationScaffold(Navigation);
         }
@@ -152,6 +155,17 @@ internal static class DockedBarTests
         engine.HandlePointerDown(x, y);
         engine.HandlePointerUp(x, y);
         Refresh(engine);
+    }
+    private static uint LabelColor(XenoEngine engine, string label)
+    {
+        var cache = engine.XenoUICacheMemory;
+        for (int id = 0; id < cache.EntityCount; id++)
+        {
+            ref var text = ref cache.Texts.Get(id);
+            if (cache.EntityStates.Get(id).IsAlive && text.StringId >= 0 && cache.Strings.Get(text.StringId) == label)
+                return text.TextColor;
+        }
+        throw new InvalidOperationException($"Label {label} not found");
     }
     private static void Near(float expected, float actual, string message) =>
         Check(Math.Abs(expected - actual) < 0.01f, $"{message} (expected {expected}, got {actual})");

@@ -10,7 +10,7 @@ Cet index est le point d’entrée officiel de la documentation du dépôt. Il d
 
 1. [Guide développeur](developer-guide.md) : installation, création d’un projet, API, état, navigation, assets, texte, appareils et IDE.
 2. [Dépannage par symptôme](troubleshooting.md) : appareil absent, build, écran vide, scroll, clavier, assets et navigation.
-3. [Navigation et NavigationScaffold](navigation-scaffold.md) : piles, transitions, navigation adaptative et FAB.
+3. [Navigation et NavigationScaffold](navigation-scaffold.md) : piles, transitions, navigation adaptative, FAB, action centrale, formes et RTL.
 4. [`SampleApp`](../samples/SampleApp) : démonstration exécutable des capacités actuelles.
 5. [Xeno.SDK](xeno-sdk.md) : SDK NuGet, feed local, projet hors dépôt et personnalisation du build.
 6. [Démonstration API](sample-api.md) : HTTP portable, liste distante, annulation et tests, sans SQLite.
