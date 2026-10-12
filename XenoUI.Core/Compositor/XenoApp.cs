@@ -122,8 +122,9 @@ public abstract class XenoApp
     }
 
     public void Navigate<TPage>() where TPage : XenoPage => Navigate<TPage>(new NavigationOptions());
-    public void Navigate<TPage>(NavTransition transition) where TPage : XenoPage =>
-        Navigate<TPage>(new NavigationOptions { Transition = transition });
+    public void Navigate<TPage>(NavTransition transition, NavTransition? popTransition = null)
+        where TPage : XenoPage =>
+        Navigate<TPage>(new NavigationOptions { Transition = transition, PopTransition = popTransition });
 
     public void Navigate<TPage>(NavigationOptions options) where TPage : XenoPage
     {
@@ -137,6 +138,11 @@ public abstract class XenoApp
         where TPage : XenoPage<TArguments> =>
         NavigateCore(ResolvePage(typeof(TPage)), options ?? new NavigationOptions(),
             new NavigationArguments<TArguments>(arguments));
+
+    public void Navigate<TPage, TArguments>(TArguments arguments, NavTransition transition,
+        NavTransition? popTransition = null) where TPage : XenoPage<TArguments> =>
+        Navigate<TPage, TArguments>(arguments,
+            new NavigationOptions { Transition = transition, PopTransition = popTransition });
 
     private void NavigateCore(XenoPage target, NavigationOptions options, NavigationArguments? arguments)
     {

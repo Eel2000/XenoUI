@@ -42,6 +42,7 @@ var tests = new (string Name, Action Run)[]
     ("RTL alignment, flex and stacks follow start and end", RtlLayoutTests.AlignmentMirrors),
     ("RTL hit-testing reaches the child drawn under the finger", RtlLayoutTests.HitTestingFollowsMirror),
     ("App direction mirrors scenes, shapes Arabic text and allocates zero on stable frames", RtlLayoutTests.RootDirectionAndText),
+    ("DSL hooks and option factories match their constructors", DslFactoryTests.FactoriesMatchConstructors),
     ("Docked center action runs on tap, keeps the selection and insets content by the bar only", DockedBarTests.CenterActionIsNotADestination),
     ("Docked bar mirrors destinations in RTL and keeps its action centred", DockedBarTests.DockedBarMirrors),
     ("Docked bar pads its content by the safe area and follows its changes", DockedBarTests.SafeAreaPadsTheBar),

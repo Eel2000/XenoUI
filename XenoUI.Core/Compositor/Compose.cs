@@ -385,6 +385,12 @@ public static partial class Compose
     public static XenoComponent Icon(IconDef icon, float size = 24f)
         => Icon(icon.Glyph, icon.FontName, size);
 
+    /// <summary>
+    /// Pairs a glyph with its icon font, for destinations, actions and <see cref="Icon(IconDef, float)"/>.
+    /// <code>NavigationDestination.For&lt;HomePage&gt;("Home", Glyph("", IconFont))</code>
+    /// </summary>
+    public static IconDef Glyph(string glyph, string fontName) => new(glyph, fontName);
+
     // ═══════════════════════════════════════════════════════════════
     //  LEGACY API — preserved for backward compatibility
     // ═══════════════════════════════════════════════════════════════

@@ -10,6 +10,9 @@ namespace XenoUI.Core.Compositor;
 /// </summary>
 public sealed record NavigationAction(IconDef Icon, Action OnTap)
 {
+    /// <summary>Customise with <c>with { Background = ... }</c>.</summary>
+    public static NavigationAction For(IconDef icon, Action onTap) => new(icon, onTap);
+
     public uint Background { get; init; } = 0xFF6D28D9;
     public uint Foreground { get; init; } = 0xFFFFFFFF;
     /// <summary>Diameter of the round button, in logical units.</summary>

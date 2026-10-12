@@ -20,10 +20,14 @@ public abstract class XenoPage
     public abstract XenoComponent Body();
     protected void Rebuild() => App?.Rebuild();
     protected void Navigate<TPage>() where TPage : XenoPage => App?.Navigate<TPage>();
-    protected void Navigate<TPage>(NavTransition transition) where TPage : XenoPage => App?.Navigate<TPage>(transition);
+    protected void Navigate<TPage>(NavTransition transition, NavTransition? popTransition = null)
+        where TPage : XenoPage => App?.Navigate<TPage>(transition, popTransition);
     protected void Navigate<TPage>(NavigationOptions options) where TPage : XenoPage => App?.Navigate<TPage>(options);
     protected void Navigate<TPage, TArguments>(TArguments arguments, NavigationOptions? options = null)
         where TPage : XenoPage<TArguments> => App?.Navigate<TPage, TArguments>(arguments, options);
+    protected void Navigate<TPage, TArguments>(TArguments arguments, NavTransition transition,
+        NavTransition? popTransition = null) where TPage : XenoPage<TArguments> =>
+        App?.Navigate<TPage, TArguments>(arguments, transition, popTransition);
     protected void GoBack() => App?.GoBack();
     protected void OpenNavigationDrawer() => App?.OpenNavigationDrawer();
 }

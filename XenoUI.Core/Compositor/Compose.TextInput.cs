@@ -24,6 +24,25 @@ public static partial class Compose
             configuration ?? new TextInputConfiguration(NativeKeyboardType.Multiline,
                 NativeInputAction.None), true, false, onAction);
 
+    /// <summary>
+    /// Keyboard and IME behaviour of a <see cref="TextField"/> or <see cref="TextArea"/>.
+    /// <code>TextField(_email, "name@example.com", InputOptions(NativeKeyboardType.Email, autoCorrect: false))</code>
+    /// </summary>
+    public static TextInputConfiguration InputOptions(
+        NativeKeyboardType keyboard = NativeKeyboardType.Text,
+        NativeInputAction action = NativeInputAction.Done,
+        bool autoCorrect = true,
+        bool secure = false,
+        NativeAutofillHint autofill = NativeAutofillHint.None,
+        string? label = null)
+        => new(keyboard, action, autoCorrect, secure, autofill, label);
+
+    /// <summary>Selection from <paramref name="anchor"/> to <paramref name="extent"/>, in UTF-16 offsets.</summary>
+    public static TextSelection Selection(int anchor, int extent) => new(anchor, extent);
+
+    /// <summary>Collapsed selection: the caret at <paramref name="offset"/>.</summary>
+    public static TextSelection Caret(int offset) => new(offset, offset);
+
     private static XenoComponent CreateEditor(TextEditController controller, string placeholder,
         TextInputConfiguration configuration, bool multiline, bool? obscureText,
         Action<NativeInputAction>? onAction)

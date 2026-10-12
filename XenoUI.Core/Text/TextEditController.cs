@@ -142,6 +142,17 @@ public sealed class TextEditController
         FlushDeferredExternalValue();
     }
 
+    /// <summary>Replaces the whole text and puts the caret at its end.</summary>
+    public void SetText(string text, TextEditOrigin origin = TextEditOrigin.Programmatic)
+    {
+        ArgumentNullException.ThrowIfNull(text);
+        SetValue(new TextEditingValue(text, new TextSelection(text.Length, text.Length)), origin);
+    }
+
+    /// <summary>Selects the whole text.</summary>
+    public void SelectAll(TextEditOrigin origin = TextEditOrigin.Programmatic) =>
+        SetSelection(new TextSelection(0, Value.Text.Length), origin);
+
     public void SetSelection(TextSelection selection, TextEditOrigin origin = TextEditOrigin.Programmatic)
     {
         TextEditingChangedEventArgs? change;
