@@ -2031,10 +2031,12 @@ public partial class XenoEngine : IDisposable
     internal static bool HasBidiText(string text)
     {
         foreach (char c in text)
-            if (c is >= '֐' and <= 'ࣿ' or >= 'יִ' and <= '﷿' or >= 'ﹰ' and <= '﻿')
-                return true;
+            if (IsBidiChar(c)) return true;
         return false;
     }
+
+    internal static bool IsBidiChar(char c) =>
+        c is >= '֐' and <= 'ࣿ' or >= 'יִ' and <= '﷿' or >= 'ﹰ' and <= 'ﻼ';
 
     // ─── Frame Heartbeat ───────────────────────────────────────────
 

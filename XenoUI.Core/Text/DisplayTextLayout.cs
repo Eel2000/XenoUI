@@ -14,6 +14,8 @@ internal sealed class DisplayTextLayout : IDisposable
     internal int LineCount { get; }
     internal float FontSize { get; }
     internal uint Color { get; }
+    /// <summary>Bidi base direction the paragraph was shaped with.</summary>
+    internal bool IsBaseRightToLeft { get; }
     private sealed class RegisteredFontMapper(SKTypeface face) : FontMapper
     {
         public override SKTypeface TypefaceFromStyle(IStyle style, bool ignoreFontVariants) => face;
@@ -26,10 +28,12 @@ internal sealed class DisplayTextLayout : IDisposable
         block.MaxWidth = Math.Max(1, width);
         block.MaxLines = descriptor.NoWrap ? 1 : descriptor.MaxLines > 0 ? descriptor.MaxLines : null;
         block.EllipsisEnabled = descriptor.Ellipsis;
-        // Bidi runs are ordered for the paragraph direction; Start and End are
-        // the sides of that direction, not physical left and right.
+        // Start and End follow the layout direction. Bidi runs follow the text's
+        // first strong letter, so an English sentence in a right-to-left app keeps
+        // its trailing punctuation on the right; neutral text uses the layout.
         bool rtl = descriptor.IsRightToLeft;
-        block.BaseDirection = rtl ? TextDirection.RTL : TextDirection.LTR;
+        block.BaseDirection = FirstStrongDirection(text) ?? (rtl ? TextDirection.RTL : TextDirection.LTR);
+        IsBaseRightToLeft = block.BaseDirection == TextDirection.RTL;
         block.Alignment = descriptor.Alignment switch
         {
             Components.Enums.TextAlignment.Center => Topten.RichTextKit.TextAlignment.Center,
@@ -81,5 +85,17 @@ internal sealed class DisplayTextLayout : IDisposable
         block.Paint(canvas, SKPoint.Empty, new TextPaintOptions());
         TintMask = recorder.EndRecording();
     }
+
+    private static TextDirection? FirstStrongDirection(string text)
+    {
+        foreach (char c in text)
+        {
+            if (Pillars.XenoEngine.IsBidiChar(c))
+                return TextDirection.RTL;
+            if (char.IsLetter(c)) return TextDirection.LTR;
+        }
+        return null;
+    }
+
     public void Dispose() { Picture.Dispose(); TintMask.Dispose(); }
 }

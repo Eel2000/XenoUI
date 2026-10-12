@@ -80,11 +80,12 @@ internal static class RtlLayoutTests
     internal static void RootDirectionAndText()
     {
         using var engine = new XenoEngine();
-        int first = -1, label = -1, arabic = -1;
+        int first = -1, label = -1, arabic = -1, english = -1;
         engine.ReplaceTree(() => Compose.Column(
             Compose.Row(Capture(Compose.Box(40, 20), out first), Compose.Box(40, 20)),
             Capture(Compose.Text("Start", 14).Width(200), out label),
-            Capture(Compose.Text("مركز خدمة العملاء", 16), out arabic)));
+            Capture(Compose.Text("مركز خدمة العملاء", 16), out arabic),
+            Capture(Compose.Text("Body copy stays readable on dark surfaces.", 14).Width(120), out english)));
         Refresh(engine, 300, 200);
         var cache = engine.XenoUICacheMemory;
         Near(0, cache.Transforms.Get(first).X, "LTR root moved the row");
@@ -95,6 +96,9 @@ internal static class RtlLayoutTests
         Near(260, cache.Transforms.Get(first).X, "Root direction did not mirror the scene");
         Check(cache.Texts.Get(label).IsRightToLeft, "Text did not learn its paragraph direction");
         Check(cache.Texts.Get(arabic).IsRightToLeft, "Shaped text kept its old direction");
+        Check(cache.DisplayText(arabic)!.IsBaseRightToLeft, "Arabic paragraph was not ordered right-to-left");
+        Check(!cache.DisplayText(english)!.IsBaseRightToLeft,
+            "An English sentence took the app direction: its trailing period would move left");
 
         // A stable mirrored frame is as allocation-free as a left-to-right one.
         for (int i = 0; i < 30; i++) Refresh(engine, 300, 200);
