@@ -3,9 +3,16 @@
   "displayName": "XenoUI",
   "description": "XenoUI Preview, project, page and component templates, device selection and application launching for XenoUI projects.",
   "version": "0.1.0",
-  "publisher": "xenoui",
+  "publisher": "EliezerBwana",
+  "author": { "name": "Eliezer BWANA" },
+  "icon": "icon.png",
+  "galleryBanner": { "color": "#2B1A5E", "theme": "dark" },
+  "homepage": "https://github.com/Eel2000/XenoUI",
+  "repository": { "type": "git", "url": "https://github.com/Eel2000/XenoUI.git", "directory": "tools/vscode-xenoui" },
+  "bugs": { "url": "https://github.com/Eel2000/XenoUI/issues" },
   "engines": { "vscode": "^1.95.0" },
   "categories": ["Debuggers", "Visualization", "Snippets", "Other"],
+  "keywords": ["xenoui", "mobile", "android", "ios", "skiasharp", "declarative-ui", "cross-platform", "preview", "dotnet"],
   "activationEvents": [
     "workspaceContains:**/*.csproj",
     "onLanguage:csharp"

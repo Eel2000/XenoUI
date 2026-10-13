@@ -21,10 +21,10 @@ cd tools/vscode-xenoui && npm run package -- --target darwin-arm64
 Cibles : `darwin-arm64`, `darwin-x64`, `linux-x64`, `linux-arm64`, `alpine-x64`, `win32-x64`, `win32-arm64` ; sans `--target`, toutes sont produites. Chaque `.vsix` contient le serveur de rendu avec les seules bibliothèques natives SkiaSharp de sa plateforme, et le package `XenoUI.Templates`. Avec PowerShell, `./tools/Pack-XenoSdk.ps1 -IncludeVsCode` produit les mêmes fichiers en même temps que les packages.
 
 ```bash
-code --install-extension artifacts/vscode/xenoui-darwin-arm64-0.1.0-preview.5.vsix
+code --install-extension artifacts/vscode/xenoui-darwin-arm64-0.1.5.vsix
 ```
 
-Ou *Extensions › … › Installer depuis un VSIX*. Mise à jour : installez le nouveau `.vsix`. Désinstallation : `code --uninstall-extension xenoui.xenoui`.
+Ou *Extensions › … › Installer depuis un VSIX*. Mise à jour : installez le nouveau `.vsix`. Désinstallation : `code --uninstall-extension EliezerBwana.xenoui`.
 
 ## Créer un projet, une page, un composant
 

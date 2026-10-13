@@ -169,7 +169,7 @@ Mise à jour : installez le nouveau `.vsix` (il remplace l’ancien). Désinstal
 
 ```bash
 cd tools/vscode-xenoui && npm run package -- --target darwin-arm64   # ou linux-x64, win32-x64… ; sans --target : toutes
-code --install-extension ../../artifacts/vscode/xenoui-darwin-arm64-0.1.0-preview.5.vsix
+code --install-extension ../../artifacts/vscode/xenoui-darwin-arm64-0.1.5.vsix
 ```
 
 Puis, dans VS Code, **XenoUI: New Project…** crée une application, et **XenoUI: Open Preview** (**Cmd/Ctrl+Alt+P**) affiche les aperçus du fichier C# actif. Les templates sont installés automatiquement au premier usage. Commandes, réglages et limites : [Visual Studio Code](vscode.md).

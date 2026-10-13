@@ -33,6 +33,12 @@ const option = name => {
 const version = option('--version')[0]
   || />([^<]+)<\/XenoPackageVersion>/.exec(fs.readFileSync(path.join(repo, 'Directory.Build.props'), 'utf8'))[1];
 const targets = option('--target').length ? option('--target') : Object.keys(TARGETS);
+// The Marketplace only takes x.y.z: x.y.0-<tag>.N ships as x.y.N flagged pre-release,
+// so the first stable release after a x.y preview must be x.(y+1).0.
+const preview = /^(\d+)\.(\d+)\.0-[0-9A-Za-z-]+\.(\d+)$/.exec(version);
+if (!preview && !/^\d+\.\d+\.\d+$/.test(version))
+  throw new Error(`Cannot map ${version} to a Marketplace version: expected x.y.z or x.y.0-<tag>.N.`);
+const vsixVersion = preview ? `${preview[1]}.${preview[2]}.${preview[3]}` : version;
 for (const target of targets)
   if (!TARGETS[target]) throw new Error(`Unknown target ${target}. Known: ${Object.keys(TARGETS).join(', ')}`);
 
@@ -53,7 +59,7 @@ run('dotnet', ['pack', path.join(repo, 'templates', 'XenoUI.Templates', 'XenoUI.
   '-c', 'Release', '-o', templates, `-p:XenoPackageVersion=${version}`, '-p:NuGetAudit=false', '-v:minimal']);
 
 const manifest = JSON.parse(fs.readFileSync(path.join(extensionDir, 'package.json'), 'utf8'));
-manifest.version = version;
+manifest.version = vsixVersion;
 delete manifest.scripts;
 
 for (const target of targets) {
@@ -62,6 +68,7 @@ for (const target of targets) {
   for (const file of EXTENSION_FILES)
     fs.copyFileSync(path.join(extensionDir, file), path.join(root, file));
   fs.copyFileSync(path.join(repo, 'LICENSE.txt'), path.join(root, 'LICENSE.txt'));
+  fs.copyFileSync(path.join(repo, 'packages', 'icon.png'), path.join(root, 'icon.png'));
   fs.writeFileSync(path.join(root, 'package.json'), JSON.stringify(manifest, null, 2));
   fs.cpSync(templates, path.join(root, 'templates'), { recursive: true });
   fs.cpSync(server, path.join(root, 'server'), {
@@ -72,8 +79,8 @@ for (const target of targets) {
       return relative[0] !== 'runtimes' || relative.length === 1 || TARGETS[target].includes(relative[1]);
     }
   });
-  const vsix = path.join(output, `xenoui-${target}-${version}.vsix`);
+  const vsix = path.join(output, `xenoui-${target}-${vsixVersion}.vsix`);
   run('npx', ['--yes', '@vscode/vsce@3', 'package', '--target', target, '--out', vsix,
-    '--allow-missing-repository', '--skip-license'], root);
+    '--skip-license', ...(preview ? ['--pre-release'] : [])], root);
 }
 console.log(`VS Code extension: ${output}`);
