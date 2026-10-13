@@ -1,0 +1,42 @@
+<Project>
+  <PropertyGroup>
+    <XenoPackageVersion Condition="'$(XenoPackageVersion)' == ''">0.1.0-preview.5</XenoPackageVersion>
+  </PropertyGroup>
+  <!-- Everything published to nuget.org: one version, one set of metadata. -->
+  <PropertyGroup>
+    <XenoPublishedPackage Condition="'$(MSBuildProjectName)' == 'XenoUI.Core' or '$(MSBuildProjectName)' == 'XenoUI.Media' or '$(MSBuildProjectName)' == 'XenoUI.Media.Android' or '$(MSBuildProjectName)' == 'XenoUI.StandardLibrary' or '$(MSBuildProjectName)' == 'XenoUI.Platforms' or '$(MSBuildProjectName)' == 'XenoUI.Tooling' or '$(MSBuildProjectName)' == 'XenoUI.Templates' or '$(MSBuildProjectName)' == 'Xeno.SDK'">true</XenoPublishedPackage>
+  </PropertyGroup>
+  <PropertyGroup Condition="'$(XenoPublishedPackage)' == 'true'">
+    <Version>$(XenoPackageVersion)</Version>
+    <PackageVersion>$(XenoPackageVersion)</PackageVersion>
+    <Authors>XenoUI contributors</Authors>
+    <Copyright>Copyright © XenoUI contributors</Copyright>
+    <Description>XenoUI declarative mobile framework.</Description>
+    <PackageProjectUrl>https://github.com/Eel2000/XenoUI</PackageProjectUrl>
+    <RepositoryUrl>https://github.com/Eel2000/XenoUI</RepositoryUrl>
+    <RepositoryType>git</RepositoryType>
+    <PackageLicenseExpression>BSL-1.0</PackageLicenseExpression>
+    <PackageRequireLicenseAcceptance>false</PackageRequireLicenseAcceptance>
+    <PackageIcon>icon.png</PackageIcon>
+    <PackageReadmeFile Condition="'$(PackageReadmeFile)' == ''">README.md</PackageReadmeFile>
+    <PackageTags>xenoui;mobile;android;ios;skiasharp;declarative-ui;cross-platform</PackageTags>
+    <!-- Debuggable packages: Source Link (built into the .NET SDK) plus .snupkg symbols. -->
+    <PublishRepositoryUrl>true</PublishRepositoryUrl>
+    <EmbedUntrackedSources>true</EmbedUntrackedSources>
+    <IncludeSymbols>true</IncludeSymbols>
+    <SymbolPackageFormat>snupkg</SymbolPackageFormat>
+    <Deterministic>true</Deterministic>
+  </PropertyGroup>
+  <ItemGroup Condition="'$(XenoPublishedPackage)' == 'true'">
+    <None Include="$(MSBuildThisFileDirectory)LICENSE.txt" Pack="true" PackagePath="/" Visible="false" />
+    <None Include="$(MSBuildThisFileDirectory)packages/icon.png" Pack="true" PackagePath="/" Visible="false" />
+    <!-- Xeno.SDK ships its own README; the other packages share the NuGet landing page. -->
+    <None Include="$(MSBuildThisFileDirectory)packages/README.nuget.md" Pack="true" PackagePath="/README.md" Visible="false"
+          Condition="'$(MSBuildProjectName)' != 'Xeno.SDK'" />
+  </ItemGroup>
+  <!-- Repository development only. This file is never included in Xeno.SDK. -->
+  <PropertyGroup Condition="'$(MSBuildProjectName)' == 'SampleApp'">
+    <XenoUseProjectReferences Condition="'$(XenoUseProjectReferences)' == ''">true</XenoUseProjectReferences>
+    <XenoSourceRoot Condition="'$(XenoSourceRoot)' == ''">$(MSBuildThisFileDirectory)</XenoSourceRoot>
+  </PropertyGroup>
+</Project>

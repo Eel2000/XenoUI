@@ -24,6 +24,9 @@ public struct InteractionComponent
     /// </summary>
     public int TapCallbackId;
 
+    /// <summary>Logical hit-test gate independent from visual opacity.</summary>
+    public bool IsEnabled;
+
     /// <summary>
     /// Current interaction state for visual feedback.
     /// Written by <see cref="Pillars.InputSystem"/>, read by <see cref="Pillars.RenderSystem"/>.

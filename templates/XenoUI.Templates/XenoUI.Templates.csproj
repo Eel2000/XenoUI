@@ -1,0 +1,41 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- dotnet new / Visual Studio templates: "XenoUI App", "XenoUI Page", "XenoUI Component".
+       dotnet new install XenoUI.Templates::<version> -->
+  <PropertyGroup>
+    <PackageType>Template</PackageType>
+    <PackageId>XenoUI.Templates</PackageId>
+    <Title>XenoUI templates</Title>
+    <Description>Project and item templates for XenoUI applications (Android, iOS) with design-time [Preview]s.</Description>
+    <PackageTags>xenoui;mobile;android;ios;skia;templates</PackageTags>
+    <TargetFramework>netstandard2.0</TargetFramework>
+    <IncludeContentInPack>true</IncludeContentInPack>
+    <IncludeBuildOutput>false</IncludeBuildOutput>
+    <IncludeSymbols>false</IncludeSymbols> <!-- MSBuild/template content only: no symbols -->
+    <ContentTargetFolders>content</ContentTargetFolders>
+    <NoDefaultExcludes>true</NoDefaultExcludes>
+    <EnableDefaultItems>false</EnableDefaultItems>
+    <NoWarn>$(NoWarn);NU5128;NU5110;NU5111</NoWarn>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <_XenoTemplateName Include="xenoui-app;xenoui-page;xenoui-component" />
+    <Content Include="content/**/*" Exclude="content/**/.template.config/template.json"
+             Pack="true" PackagePath="content/" />
+    <None Include="content/**/.template.config/template.json" />
+  </ItemGroup>
+
+  <!-- Templates default to the Xeno.SDK version being packed: each template.json is
+       staged with XENO_SDK_VERSION replaced; every other file is packed as is. -->
+  <Target Name="_XenoStageTemplates" BeforeTargets="_GetPackageFiles">
+    <PropertyGroup>
+      <_XenoStage>$(IntermediateOutputPath)staged/</_XenoStage>
+    </PropertyGroup>
+    <WriteLinesToFile File="$(_XenoStage)%(_XenoTemplateName.Identity)/template.json"
+      Lines="$([MSBuild]::Escape($([System.IO.File]::ReadAllText('$(MSBuildProjectDirectory)/content/%(_XenoTemplateName.Identity)/.template.config/template.json').Replace('XENO_SDK_VERSION', '$(XenoPackageVersion)'))))"
+      Overwrite="true" WriteOnlyWhenDifferent="true" />
+    <ItemGroup>
+      <Content Include="$(_XenoStage)%(_XenoTemplateName.Identity)/template.json" Pack="true"
+               PackagePath="content/%(_XenoTemplateName.Identity)/.template.config/" />
+    </ItemGroup>
+  </Target>
+</Project>

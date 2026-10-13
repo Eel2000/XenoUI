@@ -6,14 +6,27 @@
     </Project>
   </Folder>
   <Folder Name="/src/">
+    <Project Path="XenoUI.Media/XenoUI.Media.csproj" />
     <Project Path="XenoUI.Core/XenoUI.Core.csproj" Id="b7c0512e-a306-427a-a784-5a9b71aed7cc" />
     <Project Path="XenoUI.StandardLibrary/XenoUI.StandardLibrary.csproj" Id="0e3691da-739b-41c3-825e-c5ad964a26c2" />
   </Folder>
   <Folder Name="/src/XenoUI.Platforms/">
-    <Project Path="XenoUI.Android/XenoUI.Android.csproj" />
-    <Project Path="XenoUI.Ios/XenoUI.Ios.csproj" />
+    <Project Path="XenoUI.Media.Android/XenoUI.Media.Android.csproj" />
+    <Project Path="XenoUI.Platforms/XenoUI.Platforms.csproj" />
   </Folder>
-  <Folder Name="/src/XenoUI.Sdk/" />
+  <Folder Name="/src/XenoUI.Sdk/">
+    <Project Path="Xeno.SDK/Xeno.SDK.csproj" />
+  </Folder>
+  <Folder Name="/src/XenoUI.Tooling/">
+    <Project Path="XenoUI.Tooling/XenoUI.Tooling.csproj" />
+  </Folder>
+  <Folder Name="/src/XenoUI.Tooling/VisualStudio/">
+    <Project Path="tools/visualstudio/XenoUI.PreviewServer/XenoUI.PreviewServer.csproj" />
+    <Project Path="tools/visualstudio/XenoUI.VisualStudio/XenoUI.VisualStudio.csproj" />
+  </Folder>
+  <Folder Name="/src/XenoUI.Sdk/Templates/">
+    <Project Path="templates/XenoUI.Templates/XenoUI.Templates.csproj" />
+  </Folder>
   <Folder Name="/src/XenoUI.Sdk/BuildTasks/">
     <Project Path="XenoUI.BuildTasks/XenoUI.BuildTasks.csproj" Id="1261eac6-a2df-442f-b8f4-3b2360c37b96" />
   </Folder>
@@ -21,5 +34,10 @@
     <File Path="Sdk.props" />
     <File Path="Sdk.targets" />
   </Folder>
-  <Folder Name="/tests/" />
+  <Folder Name="/tests/">
+    <Project Path="tests/XenoUI.Media.RegressionTests/XenoUI.Media.RegressionTests.csproj" />
+    <Project Path="tests/SampleApp.Api.RegressionTests/SampleApp.Api.RegressionTests.csproj" />
+    <Project Path="tests/XenoUI.Core.RegressionTests/XenoUI.Core.RegressionTests.csproj" />
+    <Project Path="tests/XenoUI.Tooling.RegressionTests/XenoUI.Tooling.RegressionTests.csproj" />
+  </Folder>
 </Solution>

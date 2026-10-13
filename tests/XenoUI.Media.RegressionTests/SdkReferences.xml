@@ -1,0 +1,13 @@
+<Project>
+  <!-- Evaluation fixture (not a build project): use the repository SDK. -->
+  <Import Project="Sdk.props" Sdk="Microsoft.NET.Sdk" />
+  <PropertyGroup>
+    <TargetFramework>net10.0-android</TargetFramework>
+    <XenoSourceRoot>$(MSBuildThisFileDirectory)../../</XenoSourceRoot>
+    <XenoSdkRoot>$(XenoSourceRoot)Xeno.SDK/</XenoSdkRoot>
+    <XenoRuntimeVersion>0.1.0-preview.5</XenoRuntimeVersion>
+    <XenoAppId>com.xenoui.sdk.media.test</XenoAppId>
+    <XenoMinAndroidVersion>24</XenoMinAndroidVersion>
+  </PropertyGroup>
+  <Import Project="../../Xeno.SDK/Sdk/Sdk.targets" />
+</Project>

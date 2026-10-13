@@ -8,6 +8,18 @@ namespace XenoUI.Core.Components.Primary;
 /// </summary>
 public struct EntityState
 {
+    /// <summary>Incremented whenever this slab slot is recycled.</summary>
+    public uint Generation;
+
+    /// <summary>Scene that owns this entity. Zero is the legacy/default scene.</summary>
+    public int SceneId;
+
+    /// <summary>Dense ownership slot, or -1 for entities without a scene.</summary>
+    public int SceneOwnershipIndex;
+
+    /// <summary>Direct scene slab slot; avoids scanning scenes during input/layout.</summary>
+    public int SceneRecordIndex;
+
     /// <summary>
     /// Bitfield of stale layout/render passes.
     /// </summary>

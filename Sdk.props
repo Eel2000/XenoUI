@@ -1,10 +1,27 @@
 <Project>
+  <!-- Legacy repository import. New apps and SampleApp use Project Sdk="Xeno.SDK".
+       Kept temporarily for existing consumers; not included in the NuGet SDK. -->
   <PropertyGroup>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
     <LangVersion>latest</LangVersion>
-    
+
     <XenoUIProject>true</XenoUIProject>
+    <!-- XenoUI consumer projects are applications unless explicitly overridden. -->
+    <OutputType Condition="'$(OutputType)' == ''">Exe</OutputType>
+  </PropertyGroup>
+
+  <!-- Expose a stable capability for IDE integrations without impersonating MAUI. -->
+  <ItemGroup>
+    <ProjectCapability Include="XenoUI" />
+  </ItemGroup>
+
+  <!-- Keep the default manifest visible during design-time evaluation. The consumer
+       can override it by adding AndroidManifest.xml at the project root or setting
+       AndroidManifest explicitly. -->
+  <PropertyGroup Condition="$([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)')) == 'android'">
+    <AndroidManifest Condition="'$(AndroidManifest)' == '' and Exists('$(MSBuildProjectDirectory)/AndroidManifest.xml')">AndroidManifest.xml</AndroidManifest>
+    <AndroidManifest Condition="'$(AndroidManifest)' == ''">$([MSBuild]::MakeRelative($(MSBuildProjectDirectory), $(MSBuildThisFileDirectory)platforms/android/AndroidManifest.xml))</AndroidManifest>
   </PropertyGroup>
 
   <PropertyGroup>
@@ -16,10 +33,8 @@
     <ProjectReference Include="$(MSBuildThisFileDirectory)XenoUI.Core/XenoUI.Core.csproj" />
     <ProjectReference Include="$(MSBuildThisFileDirectory)XenoUI.StandardLibrary/XenoUI.StandardLibrary.csproj" />
 
-    <ProjectReference Condition="'$(TargetPlatformIdentifier)' == 'Android'"
-                      Include="$(MSBuildThisFileDirectory)XenoUI.Android/XenoUI.Android.csproj" />
-    <ProjectReference Condition="'$(TargetPlatformIdentifier)' == 'iOS'"
-                      Include="$(MSBuildThisFileDirectory)XenoUI.Ios/XenoUI.Ios.csproj" />
+    <ProjectReference Condition="$([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)')) == 'android' or $([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)')) == 'ios'"
+                      Include="$(MSBuildThisFileDirectory)XenoUI.Platforms/XenoUI.Platforms.csproj" />
   </ItemGroup>
 
   <ItemGroup>
@@ -27,6 +42,13 @@
     <Using Include="XenoUI.Core.Compositor.Widgets" />
     <Using Include="XenoUI.Core.Components.Enums" />
     <Using Include="XenoUI.Core.Compositor.Compose" Static="true" />
+    <Using Include="XenoUI.Core.Hooks.Hooks" Static="true" />
+    <Using Include="XenoUI.StandardLibrary.Controls" />
+    <Using Include="XenoUI.StandardLibrary.Controls.Widgets" Static="true" />
+
+    <!-- Resolve ScrollState ambiguity on Android (Android.Widget.ScrollState exists) -->
+    <Using Include="XenoUI.Core.Compositor.ScrollState" Alias="ScrollState" 
+           Condition="$([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)')) == 'android'" />
   </ItemGroup>
 
   <!-- Defaults ONLY — consumer can override all of these in their csproj PropertyGroup -->
@@ -42,4 +64,8 @@
     They're set in Sdk.targets which evaluates AFTER the consumer's PropertyGroup,
     so the consumer's XenoAppId/XenoMinIosVersion values are available.
   -->
+  <!-- ═══ XenoAsset — auto-glob images, fonts, custom assets ═══ -->
+  <ItemGroup>
+    <XenoAsset Include="Assets/**/*" Exclude="Assets/**/*.DS_Store" />
+  </ItemGroup>
 </Project>

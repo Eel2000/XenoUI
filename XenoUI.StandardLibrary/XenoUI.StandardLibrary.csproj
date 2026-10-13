@@ -1,16 +1,20 @@
-﻿<Project Sdk="Microsoft.NET.Sdk">
+<Project Sdk="Microsoft.NET.Sdk">
 
   <PropertyGroup>
+    <Description>XenoUI standard controls and widgets (buttons, toggles, icons) built on XenoUI.Core.</Description>
     <TargetFramework>net10.0</TargetFramework>
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
   </PropertyGroup>
 
   <ItemGroup>
-    <Folder Include="Controls\" />
     <Folder Include="Overlays\" />
     <Folder Include="Shell\" />
     <Folder Include="Theming\" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\XenoUI.Core\XenoUI.Core.csproj" />
   </ItemGroup>
 
 </Project>

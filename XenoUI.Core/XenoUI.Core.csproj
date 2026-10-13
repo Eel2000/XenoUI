@@ -1,6 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
   <PropertyGroup>
+    <Description>XenoUI runtime: declarative composition, layout engine, SkiaSharp renderer, reactive state, navigation and design-time [Preview] rendering.</Description>
     <TargetFramework>net10.0</TargetFramework>
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
@@ -13,11 +14,13 @@
 
   <ItemGroup>
     <PackageReference Include="SkiaSharp" Version="3.119.4" />
+    <PackageReference Include="SkiaSharp.HarfBuzz" Version="3.119.4" />
+    <PackageReference Include="Topten.RichTextKit" Version="0.4.167" />
   </ItemGroup>
 
   <ItemGroup>
-    <InternalsVisibleTo Include="XenoUI.Android" />
-    <InternalsVisibleTo Include="XenoUI.Ios" />
+    <InternalsVisibleTo Include="XenoUI.Platforms" />
+    <InternalsVisibleTo Include="XenoUI.Core.RegressionTests" />
   </ItemGroup>
 
 </Project>

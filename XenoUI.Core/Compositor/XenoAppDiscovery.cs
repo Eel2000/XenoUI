@@ -19,7 +19,9 @@ public static class XenoAppDiscovery
                 try { return a.GetTypes(); }
                 catch { return []; }
             })
-            .Where(t => t.IsSubclassOf(typeof(XenoApp)) && !t.IsAbstract)
+            .Where(t => t.IsSubclassOf(typeof(XenoApp)) && !t.IsAbstract &&
+                // XenoUI's own hosts (the preview stand-in) are never the developer's app.
+                t.Assembly != typeof(XenoApp).Assembly)
             .ToList();
 
         return appTypes.Count switch

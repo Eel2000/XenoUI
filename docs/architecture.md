@@ -1,5 +1,7 @@
 # XenoUI Architecture Deep Dive
 
+> **Document remplacé.** Ce document est conservé pour la traçabilité historique et peut décrire un état antérieur. La référence actuelle est le [module d’architecture](architecture/README.md). En cas de contradiction, le code, les tests et ce nouveau module prévalent.
+
 This document provides a comprehensive technical reference for the XenoUI rendering engine internals.
 
 ---

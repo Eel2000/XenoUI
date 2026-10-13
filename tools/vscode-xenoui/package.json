@@ -1,0 +1,35 @@
+{
+  "name": "xenoui",
+  "displayName": "XenoUI",
+  "description": "Device selection and application launching for XenoUI projects.",
+  "version": "0.1.0",
+  "publisher": "xenoui",
+  "engines": { "vscode": "^1.95.0" },
+  "categories": ["Debuggers", "Other"],
+  "activationEvents": [
+    "workspaceContains:**/*.csproj",
+    "onCommand:xenoui.selectDevice",
+    "onCommand:xenoui.refreshDevices",
+    "onCommand:xenoui.run"
+  ],
+  "main": "./extension.js",
+  "contributes": {
+    "commands": [
+      { "command": "xenoui.selectDevice", "title": "XenoUI: Select Device" },
+      { "command": "xenoui.refreshDevices", "title": "XenoUI: Refresh Devices" },
+      { "command": "xenoui.run", "title": "XenoUI: Run on Selected Device" }
+    ],
+    "configuration": {
+      "title": "XenoUI",
+      "properties": {
+        "xenoui.cliPath": {
+          "type": "string",
+          "default": "xeno",
+          "description": "Path to the XenoUI CLI executable. The source repository is detected automatically during framework development."
+        }
+      }
+    }
+  },
+  "scripts": { "test": "node --test project-detection.test.js", "package": "npx @vscode/vsce package" },
+  "license": "MIT"
+}

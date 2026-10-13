@@ -1,0 +1,27 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0-android</TargetFramework>
+    <OutputType>Exe</OutputType>
+    <AssemblyName>XenoUI.Core.RegressionTests</AssemblyName>
+    <ApplicationId>com.xenoui.benchmarks</ApplicationId>
+    <ApplicationVersion>1</ApplicationVersion>
+    <ApplicationDisplayVersion>1.0</ApplicationDisplayVersion>
+    <SupportedOSPlatformVersion>24</SupportedOSPlatformVersion>
+    <RuntimeIdentifier>android-arm64</RuntimeIdentifier>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <EmbedAssembliesIntoApk>true</EmbedAssembliesIntoApk>
+    <PublishTrimmed>false</PublishTrimmed>
+    <RunAOTCompilation>false</RunAOTCompilation>
+    <AndroidPackageFormats>apk</AndroidPackageFormats>
+    <AndroidLinkTool>d8</AndroidLinkTool>
+    <AndroidEnableProguard>false</AndroidEnableProguard>
+    <JavaMaximumHeapSize>1G</JavaMaximumHeapSize>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../../XenoUI.Core/XenoUI.Core.csproj" />
+    <PackageReference Include="SkiaSharp.Views" Version="3.119.4" />
+    <Compile Include="../XenoUI.Core.RegressionTests/RuntimeBenchmark.cs" Link="RuntimeBenchmark.cs" />
+  </ItemGroup>
+</Project>

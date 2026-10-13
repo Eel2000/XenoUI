@@ -16,4 +16,28 @@ public struct LayoutCache
     /// </summary>
     public float DesiredHeight;
 
+    public float LastMeasureMaxWidth;
+    public float LastMeasureMaxHeight;
+    public bool HasMeasureCache;
+    public bool HasArrangeCache;
+    internal int MeasurePass;
+
+    // Second measure entry: a Row measures each child at two constraints.
+    internal float AltMeasureMaxWidth;
+    internal float AltMeasureMaxHeight;
+    internal float AltDesiredWidth;
+    internal float AltDesiredHeight;
+    internal int AltMeasurePass;
+    internal bool HasAltMeasureCache;
+
+    /// <summary>Content box the current display-text layout was shaped for.</summary>
+    public float TextLayoutWidth;
+    public float TextLayoutHeight;
+    public bool HasTextLayout;
+
+    /// <summary>Resolved reading direction of the last arrange pass.</summary>
+    public bool IsRightToLeft;
+    // Direction each cache entry was computed for: a change invalidates it.
+    internal bool MeasuredRightToLeft;
+
 }

@@ -200,6 +200,10 @@ PublishScripts/
 **/[Pp]ackages/*
 # except build/, which is used as an MSBuild target.
 !**/[Pp]ackages/build/
+# XenoUI release folder: package sources are tracked, generated packs are not.
+!/packages/README.md
+!/packages/README.nuget.md
+!/packages/icon.png
 # Uncomment if necessary however generally it will be regenerated when needed
 #!**/[Pp]ackages/repositories.config
 # NuGet v3's project.json files produces more ignorable files
@@ -361,3 +365,6 @@ MigrationBackup/
 
 # Fody - auto-generated XML schema
 FodyWeavers.xsd
+
+# Repository-local verification outputs
+.artifacts/

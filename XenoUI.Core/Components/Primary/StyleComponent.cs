@@ -90,10 +90,24 @@ public struct StyleComponent
     /// 0 = don't grow (default). Positive values distribute remaining space proportionally.
     /// </summary>
     public float FlexGrow;
+    public float FlexShrink;
+    public bool HasFlexShrink;
 
     /// <summary>
     /// Optional per-child cross-axis override. When set to a value other than Start,
     /// overrides the parent's CrossAxisAlignment for this specific child.
     /// </summary>
     public CrossAxisAlignment AlignSelf;
+
+    /// <summary>
+    /// True when <see cref="AlignSelf"/> was set explicitly. Without this flag
+    /// <c>Start</c> doubled as "unset" and could not override a centered parent.
+    /// </summary>
+    public bool HasAlignSelf;
+
+    /// <summary>
+    /// Reading direction of this entity and its descendants. <c>Inherit</c> (the
+    /// default) follows the parent, then <see cref="Pillars.LayoutSystem.RootFlowDirection"/>.
+    /// </summary>
+    public FlowDirection FlowDirection;
 }
