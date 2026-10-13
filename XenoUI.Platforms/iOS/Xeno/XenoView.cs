@@ -12,6 +12,10 @@ namespace XenoUI.Ios.Xeno;
 public class XenoView : UIViewController
 {
     private SKGLView _skglView = null!;
+    // Native video sits under the transparent Skia view, in its own host view.
+    private UIView _videoHost = null!;
+    private IosMediaPlaybackCapability? _media;
+    private readonly NativeVideoPlacementMailbox _videoPlacement = new();
     private XenoEngine _engine = null!;
     private XenoApp _app = null!;
     private TextInputCoordinator _textInput = null!;
@@ -31,12 +35,29 @@ public class XenoView : UIViewController
         //     AutoresizingMask = UIViewAutoresizing.FlexibleWidth | UIViewAutoresizing.FlexibleHeight
         // };
         
-        _skglView = new(View!.Frame)
+        var frame = View!.Frame;
+        var root = new UIView(frame)
         {
+            // What a page leaves unpainted (formerly the Skia clear colour).
+            BackgroundColor = UIColor.White,
             AutoresizingMask = UIViewAutoresizing.FlexibleWidth | UIViewAutoresizing.FlexibleHeight
         };
-        
-        View = _skglView;
+        _videoHost = new UIView(root.Bounds)
+        {
+            BackgroundColor = UIColor.Clear,
+            UserInteractionEnabled = false,
+            AutoresizingMask = UIViewAutoresizing.FlexibleWidth | UIViewAutoresizing.FlexibleHeight
+        };
+        _skglView = new(root.Bounds)
+        {
+            // Transparent: the renderer clears a hole where native video shows through.
+            Opaque = false,
+            BackgroundColor = UIColor.Clear,
+            AutoresizingMask = UIViewAutoresizing.FlexibleWidth | UIViewAutoresizing.FlexibleHeight
+        };
+        root.AddSubview(_videoHost);
+        root.AddSubview(_skglView);
+        View = root;
     }
 
     public override void ViewDidLoad()
@@ -74,6 +95,12 @@ public class XenoView : UIViewController
             UpdateKeyboardInset();
         });
         _app.OnRebuildRequested = () => _skglView.SetNeedsDisplay();
+
+        // AVFoundation ships with iOS: media is always available, video under the UI.
+        _media = new IosMediaPlaybackCapability(_app.GetType().Assembly, _videoHost);
+        _app.Native.Register<IMediaPlaybackCapability>(_media);
+        _app.Native.Register<INativeVideoOutputCapability>(_media);
+        _engine.RenderSystem.NativeVideoUnderlay = true;
 
         // Initialize asset pipeline — loads images + fonts from embedded resources
         _engine.AssetLoader = new AssetLoader(_app.GetType().Assembly);
@@ -130,8 +157,17 @@ public class XenoView : UIViewController
         View?.SetNeedsLayout();
     }
 
-    public void HandleForeground() => _app?.HandleForeground();
-    public void HandleBackground() => _app?.HandleBackground();
+    public void HandleForeground()
+    {
+        _media?.Foreground();
+        _app?.HandleForeground();
+    }
+
+    public void HandleBackground()
+    {
+        _app?.HandleBackground();
+        _media?.Background();
+    }
 
     public override void DidReceiveMemoryWarning()
     {
@@ -228,9 +264,14 @@ public class XenoView : UIViewController
         float physicalHeight = e.Info.Height;
         
         var canvas = e.Surface.Canvas;
-        canvas.Clear(SKColors.White);
+        canvas.Clear(SKColors.Transparent);
 
         _engine.Refresh(canvas, physicalWidth, physicalHeight);
+
+        // GLKView draws on the main thread, which is also the media control
+        // thread: move the video with this very frame, no posting.
+        if (_media != null && _videoPlacement.Publish(_engine.RenderSystem.NativeVideoPlacement))
+            _media.Present(_videoPlacement.Read());
 
         UpdateTextGeometry();
 
@@ -253,6 +294,8 @@ public class XenoView : UIViewController
             if (_skglView is not null)
                 _skglView.PaintSurface -= OnPaintSkglSurface;
             _app?.Detach();
+            _media?.Dispose();
+            _media = null;
             _engine?.Dispose();
         }
         base.Dispose(disposing);
