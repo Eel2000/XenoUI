@@ -1,6 +1,6 @@
 # Installer XenoUI : packages, SDK, outil `xeno` et previewer
 
-[Documentation](README.md) · [Xeno.SDK](xeno-sdk.md) · [Visual Studio](visual-studio.md) · [Guide développeur](developer-guide.md) · [Dépannage](troubleshooting.md)
+[Documentation](README.md) · [Xeno.SDK](xeno-sdk.md) · [Visual Studio](visual-studio.md) · [VS Code](vscode.md) · [Guide développeur](developer-guide.md) · [Dépannage](troubleshooting.md)
 
 Ce guide installe tout ce qu’il faut pour créer, construire et prévisualiser une application XenoUI **hors du dépôt**. Pour contribuer au framework lui-même, voir le [guide développeur](developer-guide.md#3-cloner-restaurer-et-valider-le-dépôt).
 
@@ -15,6 +15,7 @@ Ce guide installe tout ce qu’il faut pour créer, construire et prévisualiser
 | `XenoUI.Templates` | Modèles « XenoUI App / Page / Component » (CLI et Visual Studio) | `dotnet new install` (§ 4) |
 | `XenoUI.Tooling` | Outil `xeno` : appareils Android, build, installation, lancement | `dotnet tool install` (§ 6) |
 | Extension **XenoUI Preview** | Aperçus `[Preview]` dans Visual Studio | Fichier `.vsix` (§ 7) |
+| Extension **XenoUI** pour VS Code | Aperçus `[Preview]`, création de projets, pages et composants (macOS, Linux, Windows) | Fichier `.vsix` par plateforme (§ 7 bis) |
 
 Les runtimes ne s’ajoutent jamais en `PackageReference` : `Xeno.SDK` choisit les bons packages et l’hôte de la plateforme (`XenoUI.Platforms`) d’après `TargetFramework`.
 
@@ -26,6 +27,7 @@ Les runtimes ne s’ajoutent jamais en `PackageReference` : `Xeno.SDK` choisit l
 | Android | `dotnet workload install android`, un Android SDK avec platform-tools, un émulateur ou un téléphone en débogage USB |
 | iOS | `dotnet workload install ios` ; construire, signer et lancer une app exige **macOS + Xcode** |
 | Previewer | Visual Studio 2022 17.14+ ou Visual Studio 2026 (Windows x64/arm64) ; le runtime .NET 10 (fourni par le SDK .NET 10) |
+| Previewer VS Code | VS Code 1.95+ (macOS, Linux, Windows) ; le SDK .NET 10 ; Node.js 18+ pour produire le `.vsix` |
 
 ```powershell
 dotnet --version
@@ -163,6 +165,15 @@ L’extension ne construit pas et ne lance pas le projet : elle démarre son pro
 
 Mise à jour : installez le nouveau `.vsix` (il remplace l’ancien). Désinstallation : *Extensions › Gérer les extensions › Installées › XenoUI Preview › Désinstaller*, puis redémarrez Visual Studio.
 
+## 7 bis. Installer l’extension VS Code (macOS, Linux, Windows)
+
+```bash
+cd tools/vscode-xenoui && npm run package -- --target darwin-arm64   # ou linux-x64, win32-x64… ; sans --target : toutes
+code --install-extension ../../artifacts/vscode/xenoui-darwin-arm64-0.1.0-preview.5.vsix
+```
+
+Puis, dans VS Code, **XenoUI: New Project…** crée une application, et **XenoUI: Open Preview** (**Cmd/Ctrl+Alt+P**) affiche les aperçus du fichier C# actif. Les templates sont installés automatiquement au premier usage. Commandes, réglages et limites : [Visual Studio Code](vscode.md).
+
 ## 8. Vérifier l’ensemble
 
 ```powershell
@@ -172,7 +183,7 @@ dotnet build -f net10.0-android            # SDK + runtimes restaurés, APK comp
 xeno devices                               # outil installé
 ```
 
-Puis ouvrez `Check/Pages/HomePage.cs` dans Visual Studio avec la fenêtre XenoUI Preview : la page s’affiche, et se met à jour quand vous modifiez un texte.
+Puis ouvrez `Check/Pages/HomePage.cs` dans Visual Studio avec la fenêtre XenoUI Preview (ou dans VS Code avec **XenoUI: Open Preview**) : la page s’affiche, et se met à jour quand vous modifiez un texte.
 
 ## 9. Problèmes fréquents
 

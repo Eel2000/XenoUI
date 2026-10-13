@@ -1,23 +1,46 @@
 {
   "name": "xenoui",
   "displayName": "XenoUI",
-  "description": "Device selection and application launching for XenoUI projects.",
+  "description": "XenoUI Preview, project, page and component templates, device selection and application launching for XenoUI projects.",
   "version": "0.1.0",
   "publisher": "xenoui",
   "engines": { "vscode": "^1.95.0" },
-  "categories": ["Debuggers", "Other"],
+  "categories": ["Debuggers", "Visualization", "Snippets", "Other"],
   "activationEvents": [
     "workspaceContains:**/*.csproj",
-    "onCommand:xenoui.selectDevice",
-    "onCommand:xenoui.refreshDevices",
-    "onCommand:xenoui.run"
+    "onLanguage:csharp"
   ],
   "main": "./extension.js",
   "contributes": {
     "commands": [
-      { "command": "xenoui.selectDevice", "title": "XenoUI: Select Device" },
-      { "command": "xenoui.refreshDevices", "title": "XenoUI: Refresh Devices" },
-      { "command": "xenoui.run", "title": "XenoUI: Run on Selected Device" }
+      { "command": "xenoui.selectDevice", "title": "Select Device", "category": "XenoUI" },
+      { "command": "xenoui.refreshDevices", "title": "Refresh Devices", "category": "XenoUI" },
+      { "command": "xenoui.run", "title": "Run on Selected Device", "category": "XenoUI" },
+      { "command": "xenoui.preview.open", "title": "Open Preview", "category": "XenoUI", "icon": "$(open-preview)" },
+      { "command": "xenoui.preview.refresh", "title": "Refresh Preview", "category": "XenoUI" },
+      { "command": "xenoui.newProject", "title": "New Project…", "category": "XenoUI" },
+      { "command": "xenoui.newPage", "title": "New Page…", "category": "XenoUI" },
+      { "command": "xenoui.newComponent", "title": "New Component…", "category": "XenoUI" },
+      { "command": "xenoui.installTemplates", "title": "Install Templates", "category": "XenoUI" }
+    ],
+    "submenus": [
+      { "id": "xenoui.explorer.new", "label": "XenoUI" }
+    ],
+    "menus": {
+      "editor/title": [
+        { "command": "xenoui.preview.open", "when": "resourceLangId == csharp", "group": "navigation" }
+      ],
+      "explorer/context": [
+        { "submenu": "xenoui.explorer.new", "when": "explorerResourceIsFolder", "group": "navigation@9" }
+      ],
+      "xenoui.explorer.new": [
+        { "command": "xenoui.newPage", "group": "1_items@1" },
+        { "command": "xenoui.newComponent", "group": "1_items@2" },
+        { "command": "xenoui.newProject", "group": "2_project@1" }
+      ]
+    },
+    "keybindings": [
+      { "command": "xenoui.preview.open", "key": "ctrl+alt+p", "mac": "cmd+alt+p", "when": "editorLangId == csharp" }
     ],
     "configuration": {
       "title": "XenoUI",
@@ -26,10 +49,25 @@
           "type": "string",
           "default": "xeno",
           "description": "Path to the XenoUI CLI executable. The source repository is detected automatically during framework development."
+        },
+        "xenoui.previewServerPath": {
+          "type": "string",
+          "default": "",
+          "description": "Path to XenoUI.PreviewServer.dll. Empty: built from the XenoUI checkout in the workspace, else the server shipped with the extension."
+        },
+        "xenoui.previewScale": {
+          "type": "number",
+          "default": 2,
+          "minimum": 1,
+          "maximum": 4,
+          "description": "Pixels per dp of the preview images."
         }
       }
     }
   },
-  "scripts": { "test": "node --test project-detection.test.js", "package": "npx @vscode/vsce package" },
+  "scripts": {
+    "test": "node --test",
+    "package": "node scripts/package.js"
+  },
   "license": "MIT"
 }

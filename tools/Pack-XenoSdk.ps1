@@ -6,7 +6,9 @@ param(
     [switch]$SkipIos,
     [switch]$IncludeMedia,
     # Also builds the Visual Studio extension (XenoUI Preview) into artifacts/visualstudio.
-    [switch]$IncludeVisualStudio
+    [switch]$IncludeVisualStudio,
+    # Also builds the VS Code extension (XenoUI Preview, templates) into artifacts/vscode, one .vsix per platform.
+    [switch]$IncludeVsCode
 )
 $ErrorActionPreference = 'Stop'
 $repo = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..'))
@@ -37,6 +39,10 @@ try {
         Copy-Item (Join-Path $repo 'tools/visualstudio/XenoUI.VisualStudio/bin/Release/net8.0-windows8.0/XenoUI.VisualStudio.vsix') `
             (Join-Path $vsixDirectory "XenoUI.VisualStudio.$Version.vsix") -Force
         Write-Host "Visual Studio extension: $vsixDirectory"
+    }
+    if ($IncludeVsCode) {
+        & node (Join-Path $repo 'tools/vscode-xenoui/scripts/package.js') --version $Version
+        if ($LASTEXITCODE -ne 0) { throw "Packaging the VS Code extension failed (exit $LASTEXITCODE). Node.js 18+ is required." }
     }
     Write-Host "Local SDK feed: $OutputDirectory ($Version). No package was published."
 } finally {
