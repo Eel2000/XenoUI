@@ -416,7 +416,16 @@ public sealed class IosMediaPlaybackCapability : IMediaPlaybackCapability, IMedi
 
         private void OnPlayedToEnd(object? sender, NSNotificationEventArgs e)
         {
-            if (_disposed || !_source || !ReferenceEquals(e.Notification.Object, _item)) return;
+            // AVFoundation may post this notification on a background thread; all
+            // session state and page callbacks belong to the main thread.
+            var ended = e.Notification.Object;
+            if (NSThread.IsMain) PlayedToEnd(ended);
+            else DispatchQueue.MainQueue.DispatchAsync(() => PlayedToEnd(ended));
+        }
+
+        private void PlayedToEnd(NSObject? ended)
+        {
+            if (_disposed || !_source || !ReferenceEquals(ended, _item)) return;
             if (_loop)
             {
                 Player.Seek(CMTime.Zero);
@@ -519,8 +528,10 @@ public sealed class IosMediaPlaybackCapability : IMediaPlaybackCapability, IMedi
             }
             // Something else paused us (a call, another app's audio): like Android
             // losing focus, the user must press play again.
+            // At the end of the item the player pauses itself before the end
+            // notification arrives: that is not an interruption.
             if (_wantPlay && !_owner._background && !failed && item.Status == AVPlayerItemStatus.ReadyToPlay &&
-                !_ended && Player.Rate == 0 && Player.TimeControlStatus == AVPlayerTimeControlStatus.Paused)
+                !_ended && !AtEnd(item) && Player.Rate == 0 && Player.TimeControlStatus == AVPlayerTimeControlStatus.Paused)
             {
                 _wantPlay = false; _requiresUserPlay = true;
             }
@@ -575,6 +586,12 @@ public sealed class IosMediaPlaybackCapability : IMediaPlaybackCapability, IMedi
             return !_disposed && !_owner._background &&
                 (state is MediaPlaybackState.Preparing or MediaPlaybackState.Buffering or MediaPlaybackState.Playing ||
                  _wantPlay && state == MediaPlaybackState.Paused);
+        }
+
+        private static bool AtEnd(AVPlayerItem item)
+        {
+            long duration = Milliseconds(item.Duration);
+            return duration > 0 && Milliseconds(item.CurrentTime) >= duration - 100;
         }
 
         /// <summary>-1 for an indefinite or invalid time (live streams, not loaded yet).</summary>
