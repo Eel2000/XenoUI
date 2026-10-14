@@ -17,7 +17,7 @@ test('parseResponse fills missing lists and rejects malformed lines', () => {
 test('resolveServer prefers the setting, then the checkout, then the bundled server', () => {
   assert.equal(resolveServer({ configuredPath: '/x/server.dll', workspaceFolders: ['/repo'], extensionPath: '/ext', exists: () => true }).dll,
     path.resolve('/x/server.dll'));
-  const fromRepo = resolveServer({ workspaceFolders: ['/app', '/repo'], extensionPath: '/ext', exists: file => file.startsWith('/repo') });
+  const fromRepo = resolveServer({ workspaceFolders: ['/app', '/repo'], extensionPath: '/ext', exists: file => file.startsWith(path.join('/repo')) });
   assert.equal(fromRepo.project, path.join('/repo', 'tools', 'visualstudio', 'XenoUI.PreviewServer', 'XenoUI.PreviewServer.csproj'));
   assert.equal(fromRepo.dll, path.join('/repo', 'tools', 'visualstudio', 'XenoUI.PreviewServer', 'bin', 'Debug', 'net10.0', 'XenoUI.PreviewServer.dll'));
   assert.equal(resolveServer({ workspaceFolders: ['/app'], extensionPath: '/ext', exists: () => false }).dll,
