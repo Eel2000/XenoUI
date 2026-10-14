@@ -1,8 +1,13 @@
 const vscode = require('vscode');
 const cp = require('child_process');
 const fs = require('fs');
+const os = require('os');
 const path = require('path');
 const { isXenoAndroidProject } = require('./project-detection');
+const { PreviewServerClient, resolveServer } = require('./preview-server');
+const { PreviewPanel } = require('./preview-panel');
+const { registerCreateCommands } = require('./create-commands');
+const { runDotnet } = require('./templates');
 
 let selectedDevice;
 let devices = [];
@@ -97,9 +102,59 @@ function activate(context) {
     })
   );
 
+  const preview = createPreview(context, output);
+  context.subscriptions.push(
+    preview,
+    vscode.commands.registerCommand('xenoui.preview.open', () => preview.open()),
+    vscode.commands.registerCommand('xenoui.preview.refresh', () => preview.refresh()),
+    ...registerCreateCommands(context, output)
+  );
+
   refresh(false);
   const timer = setInterval(() => refresh(false), 10000);
   context.subscriptions.push({ dispose: () => clearInterval(timer) });
+}
+
+/** XenoUI Preview: the webview panel and the render server it drives. */
+function createPreview(context, output) {
+  // The server writes its PNGs here; it is the only folder the webview may read.
+  const imageRoot = path.join(fs.realpathSync(os.tmpdir()), 'XenoUI.Preview', `vscode-${process.pid}`);
+  let builtProject;
+
+  const prepare = async () => {
+    const server = resolveServer({
+      configuredPath: vscode.workspace.getConfiguration('xenoui').get('previewServerPath', ''),
+      workspaceFolders: (vscode.workspace.workspaceFolders || []).map(folder => folder.uri.fsPath),
+      extensionPath: context.extensionPath
+    });
+    // Framework development: build the server from the checkout once per session.
+    if (server.project && builtProject !== server.project) {
+      output.appendLine(`Building ${server.project}`);
+      const result = await vscode.window.withProgress(
+        { location: vscode.ProgressLocation.Window, title: 'Building the XenoUI preview server' },
+        () => runDotnet(['build', server.project, '-c', 'Debug', '-v', 'q', '-nologo']));
+      output.append(result.stdout + result.stderr);
+      if (result.code !== 0)
+        throw new Error('Building the preview server failed. See the XenoUI output channel.');
+      builtProject = server.project;
+    }
+    if (!fs.existsSync(server.dll))
+      throw new Error(`Preview server not found: ${server.dll}`);
+    return {
+      command: 'dotnet',
+      args: [server.dll, '--parent', String(process.pid), '--out', imageRoot],
+      cwd: path.dirname(server.dll)
+    };
+  };
+
+  const client = new PreviewServerClient(prepare, { log: line => output.appendLine(line) });
+  const panel = new PreviewPanel(client, imageRoot,
+    () => vscode.workspace.getConfiguration('xenoui').get('previewScale', 2));
+  return {
+    open: () => panel.open(),
+    refresh: () => panel.refresh(),
+    dispose: () => { panel.dispose(); client.dispose(); }
+  };
 }
 
 function updateStatus(status) {

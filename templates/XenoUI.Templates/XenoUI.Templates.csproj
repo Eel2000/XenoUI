@@ -25,14 +25,31 @@
   </ItemGroup>
 
   <!-- Templates default to the Xeno.SDK version being packed: each template.json is
-       staged with XENO_SDK_VERSION replaced; every other file is packed as is. -->
+       staged with XENO_SDK_VERSION replaced; every other file is packed as is.
+       Not WriteLinesToFile: on macOS and Linux MSBuild turns the \" of the JSON
+       conditions into /" and the templates no longer load. -->
+  <UsingTask TaskName="XenoStageTemplate" TaskFactory="RoslynCodeTaskFactory"
+             AssemblyFile="$(MSBuildToolsPath)/Microsoft.Build.Tasks.Core.dll">
+    <ParameterGroup>
+      <Source ParameterType="System.String" Required="true" />
+      <Destination ParameterType="System.String" Required="true" />
+      <Version ParameterType="System.String" Required="true" />
+    </ParameterGroup>
+    <Task>
+      <Code Type="Fragment" Language="cs"><![CDATA[
+        string text = System.IO.File.ReadAllText(Source).Replace("XENO_SDK_VERSION", Version);
+        System.IO.Directory.CreateDirectory(System.IO.Path.GetDirectoryName(Destination));
+        if (!System.IO.File.Exists(Destination) || System.IO.File.ReadAllText(Destination) != text)
+            System.IO.File.WriteAllText(Destination, text);
+      ]]></Code>
+    </Task>
+  </UsingTask>
   <Target Name="_XenoStageTemplates" BeforeTargets="_GetPackageFiles">
     <PropertyGroup>
       <_XenoStage>$(IntermediateOutputPath)staged/</_XenoStage>
     </PropertyGroup>
-    <WriteLinesToFile File="$(_XenoStage)%(_XenoTemplateName.Identity)/template.json"
-      Lines="$([MSBuild]::Escape($([System.IO.File]::ReadAllText('$(MSBuildProjectDirectory)/content/%(_XenoTemplateName.Identity)/.template.config/template.json').Replace('XENO_SDK_VERSION', '$(XenoPackageVersion)'))))"
-      Overwrite="true" WriteOnlyWhenDifferent="true" />
+    <XenoStageTemplate Source="$(MSBuildProjectDirectory)/content/%(_XenoTemplateName.Identity)/.template.config/template.json"
+      Destination="$(_XenoStage)%(_XenoTemplateName.Identity)/template.json" Version="$(XenoPackageVersion)" />
     <ItemGroup>
       <Content Include="$(_XenoStage)%(_XenoTemplateName.Identity)/template.json" Pack="true"
                PackagePath="content/%(_XenoTemplateName.Identity)/.template.config/" />

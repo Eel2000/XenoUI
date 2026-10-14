@@ -8,7 +8,7 @@ Cet index est le point d’entrée officiel de la documentation du dépôt. Il d
 
 ### Développeur d’application
 
-1. [Installation](installation.md) : packages, SDK, templates, outil `xeno` et previewer Visual Studio, depuis nuget.org ou un feed local.
+1. [Installation](installation.md) : packages, SDK, templates, outil `xeno` et previewer Visual Studio ou VS Code, depuis nuget.org ou un feed local.
 2. [Guide développeur](developer-guide.md) : création d’un projet, API, état, navigation, assets, texte, appareils et IDE.
 3. [Dépannage par symptôme](troubleshooting.md) : appareil absent, build, écran vide, scroll, clavier, assets et navigation.
 4. [Navigation et NavigationScaffold](navigation-scaffold.md) : piles, transitions, navigation adaptative, FAB, action centrale, formes et RTL.
@@ -17,6 +17,7 @@ Cet index est le point d’entrée officiel de la documentation du dépôt. Il d
 7. [Démonstration API](sample-api.md) : HTTP portable, liste distante, annulation et tests, sans SQLite.
 8. [Texte contraint et paramètres typés](text-layout-navigation.md) : wrap, ellipsis, AutoSize, payloads de navigation et espace réservé à la BottomBar.
 9. [Visual Studio](visual-studio.md) : templates de projet et d’éléments, `[Preview]` et fenêtre XenoUI Preview.
+10. [Visual Studio Code](vscode.md) : XenoUI Preview, création de projets, pages et composants sur macOS, Linux et Windows.
 
 ### Contributeur framework
 
@@ -39,6 +40,7 @@ Cet index est le point d’entrée officiel de la documentation du dépôt. Il d
 | [Guide développeur](developer-guide.md) | **Canonique** | Contrat d’usage public constaté dans le code actuel |
 | [Xeno.SDK](xeno-sdk.md) | **Canonique, preview locale** | Configuration et distribution du SDK MSBuild |
 | [Visual Studio](visual-studio.md) | **Canonique, preview locale** | Templates, `[Preview]` et extension XenoUI Preview |
+| [Visual Studio Code](vscode.md) | **Canonique, preview locale** | Extension XenoUI multiplateforme : aperçus, projets, pages, composants |
 | [Navigation et NavigationScaffold](navigation-scaffold.md) | **Canonique** | API de navigation, transitions, Scaffold et lifecycle |
 | [Dépannage](troubleshooting.md) | **Canonique** | Diagnostic opérationnel |
 | [Module d’architecture](architecture/README.md) | **Canonique** | Référence interne et guide de contribution |
