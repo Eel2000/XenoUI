@@ -4,7 +4,7 @@
 
 Ce guide installe tout ce qu’il faut pour créer, construire et prévisualiser une application XenoUI **hors du dépôt**. Pour contribuer au framework lui-même, voir le [guide développeur](developer-guide.md#3-cloner-restaurer-et-valider-le-dépôt).
 
-> **Statut : `0.1.0-preview.5`, preview locale.** Les packages ne sont pas encore publiés sur nuget.org, ni l’extension sur le Visual Studio Marketplace. Aujourd’hui, on les produit depuis un clone du dépôt (§ 3 B). Les commandes « nuget.org » (§ 3 A) s’appliqueront telles quelles dès la publication.
+> **Statut : `0.1.0-preview.5`, preview locale.** Les packages ne sont pas encore publiés sur nuget.org, ni l’extension Visual Studio sur le Visual Studio Marketplace ; l’extension VS Code y est publiée en préversion (§ 7 bis). Aujourd’hui, on les produit depuis un clone du dépôt (§ 3 B). Les commandes « nuget.org » (§ 3 A) s’appliqueront telles quelles dès la publication.
 
 ## 1. Ce qui s’installe, et comment
 
@@ -15,7 +15,7 @@ Ce guide installe tout ce qu’il faut pour créer, construire et prévisualiser
 | `XenoUI.Templates` | Modèles « XenoUI App / Page / Component » (CLI et Visual Studio) | `dotnet new install` (§ 4) |
 | `XenoUI.Tooling` | Outil `xeno` : appareils Android, build, installation, lancement | `dotnet tool install` (§ 6) |
 | Extension **XenoUI Preview** | Aperçus `[Preview]` dans Visual Studio | Fichier `.vsix` (§ 7) |
-| Extension **XenoUI** pour VS Code | Aperçus `[Preview]`, création de projets, pages et composants (macOS, Linux, Windows) | Fichier `.vsix` par plateforme (§ 7 bis) |
+| Extension **XenoUI** pour VS Code | Aperçus `[Preview]`, création de projets, pages et composants (macOS, Linux, Windows) | Marketplace VS Code, `EliezerBwana.xenoui` (§ 7 bis) |
 
 Les runtimes ne s’ajoutent jamais en `PackageReference` : `Xeno.SDK` choisit les bons packages et l’hôte de la plateforme (`XenoUI.Platforms`) d’après `TargetFramework`.
 
@@ -27,7 +27,7 @@ Les runtimes ne s’ajoutent jamais en `PackageReference` : `Xeno.SDK` choisit l
 | Android | `dotnet workload install android`, un Android SDK avec platform-tools, un émulateur ou un téléphone en débogage USB |
 | iOS | `dotnet workload install ios` ; construire, signer et lancer une app exige **macOS + Xcode** |
 | Previewer | Visual Studio 2022 17.14+ ou Visual Studio 2026 (Windows x64/arm64) ; le runtime .NET 10 (fourni par le SDK .NET 10) |
-| Previewer VS Code | VS Code 1.95+ (macOS, Linux, Windows) ; le SDK .NET 10 ; Node.js 18+ pour produire le `.vsix` |
+| Previewer VS Code | VS Code 1.95+ (macOS, Linux, Windows) ; le SDK .NET 10 ; Node.js 18+ seulement pour produire un `.vsix` depuis un clone |
 
 ```powershell
 dotnet --version
@@ -166,6 +166,14 @@ L’extension ne construit pas et ne lance pas le projet : elle démarre son pro
 Mise à jour : installez le nouveau `.vsix` (il remplace l’ancien). Désinstallation : *Extensions › Gérer les extensions › Installées › XenoUI Preview › Désinstaller*, puis redémarrez Visual Studio.
 
 ## 7 bis. Installer l’extension VS Code (macOS, Linux, Windows)
+
+Dans VS Code : *Extensions*, recherchez **XenoUI**, puis **Install Pre-Release**. Ou :
+
+```bash
+code --install-extension EliezerBwana.xenoui --pre-release
+```
+
+Depuis un clone, sans passer par le Marketplace :
 
 ```bash
 cd tools/vscode-xenoui && npm run package -- --target darwin-arm64   # ou linux-x64, win32-x64… ; sans --target : toutes

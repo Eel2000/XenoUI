@@ -16,7 +16,15 @@ Commands:
 - `XenoUI: New Project…`, `XenoUI: New Page…`, `XenoUI: New Component…`, `XenoUI: Install Templates`
 - `XenoUI: Select Device`, `XenoUI: Refresh Devices`, `XenoUI: Run on Selected Device`
 
-Requires the .NET 10 SDK on `PATH`.
+Requirements:
+
+- VS Code 1.95+ and the .NET 10 SDK on `PATH` (the preview compiles against its
+  reference assemblies; project creation uses `dotnet new`).
+- For device selection and launching only: the `xeno` tool (`XenoUI.Tooling`)
+  on `PATH`, or its path in `xenoui.cliPath`. Preview and templates work without it.
+
+All published versions are pre-releases: use **Install Pre-Release**, or
+`code --install-extension EliezerBwana.xenoui --pre-release`.
 
 During framework development the extension uses the workspace checkout: the
 preview server is built from `tools/visualstudio/XenoUI.PreviewServer`, templates
@@ -30,4 +38,4 @@ version or a version in `global.json`, as well as legacy local imports.
 - `npm test` — discovery, preview server protocol (against a fake server) and template helpers.
 - `npm run package [-- --target darwin-arm64 …]` — one `.vsix` per platform in `artifacts/vscode`.
 
-Documentation: `docs/vscode.md` in the XenoUI repository.
+Documentation: [docs/vscode.md](https://github.com/Eel2000/XenoUI/blob/master/docs/vscode.md) in the XenoUI repository.

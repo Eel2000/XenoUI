@@ -40,7 +40,7 @@ Cet index est le point d’entrée officiel de la documentation du dépôt. Il d
 | [Guide développeur](developer-guide.md) | **Canonique** | Contrat d’usage public constaté dans le code actuel |
 | [Xeno.SDK](xeno-sdk.md) | **Canonique, preview locale** | Configuration et distribution du SDK MSBuild |
 | [Visual Studio](visual-studio.md) | **Canonique, preview locale** | Templates, `[Preview]` et extension XenoUI Preview |
-| [Visual Studio Code](vscode.md) | **Canonique, preview locale** | Extension XenoUI multiplateforme : aperçus, projets, pages, composants |
+| [Visual Studio Code](vscode.md) | **Canonique, préversion Marketplace** | Extension XenoUI multiplateforme : aperçus, projets, pages, composants |
 | [Navigation et NavigationScaffold](navigation-scaffold.md) | **Canonique** | API de navigation, transitions, Scaffold et lifecycle |
 | [Dépannage](troubleshooting.md) | **Canonique** | Diagnostic opérationnel |
 | [Module d’architecture](architecture/README.md) | **Canonique** | Référence interne et guide de contribution |

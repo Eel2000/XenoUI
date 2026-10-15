@@ -513,7 +513,7 @@ npm install
 npm run package
 ```
 
-`npm test` vérifie la découverte des projets `Xeno.SDK` et la compatibilité avec les anciens imports. La validation de l'Extension Host, des appareils et du debugger reste distincte et nécessaire avant publication Marketplace.
+`npm test` vérifie la découverte des projets `Xeno.SDK` et la compatibilité avec les anciens imports. La validation de l'Extension Host, des appareils et du debugger reste distincte. L’extension est publiée en préversion sur le Marketplace (`EliezerBwana.xenoui`) : version et publication dans [Visual Studio Code › Publier une version](vscode.md#publier-une-version).
 
 ## 15. Debugging
 

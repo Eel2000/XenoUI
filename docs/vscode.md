@@ -8,11 +8,23 @@ L’extension **XenoUI** pour Visual Studio Code apporte sur macOS, Linux et Win
 - **la création de projets, pages et composants** à partir des templates `XenoUI.Templates` ;
 - la sélection d’un appareil Android et le lancement de l’application (outil `xeno`).
 
-> **Statut : preview locale `0.1.0-preview.5`.** L’extension n’est pas publiée sur le Marketplace. Prérequis : VS Code 1.95+ et le SDK .NET 10 (l’aperçu compile avec ses assemblies de référence ; la création de projets utilise `dotnet new`). Le serveur, le client du protocole, les templates et la création d’éléments sont testés sur macOS ; l’interface du panneau dans VS Code et Linux restent à valider avant publication.
+> **Statut : préversion `0.1.5` sur le [Visual Studio Marketplace](https://marketplace.visualstudio.com/items?itemName=EliezerBwana.xenoui)** (`EliezerBwana.xenoui`, construite depuis `0.1.0-preview.5`), pas encore sur Open VSX (Cursor, VSCodium). Prérequis : VS Code 1.95+ et le SDK .NET 10 (l’aperçu compile avec ses assemblies de référence ; la création de projets utilise `dotnet new`). Le serveur, le client du protocole, les templates et la création d’éléments sont testés sur macOS ; l’interface du panneau dans VS Code et Linux restent à valider avant publication.
 
 ## Installer
 
-Depuis la racine d’un clone (Node.js 18+ requis pour l’empaquetage) :
+Depuis le Marketplace : *Extensions*, recherchez **XenoUI**, puis **Install Pre-Release** (toutes les versions publiées sont des préversions). En ligne de commande :
+
+```bash
+code --install-extension EliezerBwana.xenoui --pre-release
+```
+
+VS Code installe le `.vsix` de sa plateforme ; les mises à jour arrivent par le Marketplace. Désinstallation : `code --uninstall-extension EliezerBwana.xenoui`. Si `code` lance un autre éditeur (Cursor), utilisez celui de VS Code : `"/Applications/Visual Studio Code.app/Contents/Resources/app/bin/code"` sur macOS.
+
+La sélection d’appareil et le lancement (**XenoUI: Run on Selected Device**) appellent l’outil `xeno` du `PATH` ([Installation › Outil xeno](installation.md#6-installer-loutil-xeno)) ; l’aperçu et les templates n’en ont pas besoin.
+
+### Depuis un clone
+
+Pour tester une version non publiée, depuis la racine d’un clone (Node.js 18+ requis pour l’empaquetage) :
 
 ```bash
 cd tools/vscode-xenoui && npm run package -- --target darwin-arm64
@@ -24,7 +36,21 @@ Cibles : `darwin-arm64`, `darwin-x64`, `linux-x64`, `linux-arm64`, `alpine-x64`,
 code --install-extension artifacts/vscode/xenoui-darwin-arm64-0.1.5.vsix
 ```
 
-Ou *Extensions › … › Installer depuis un VSIX*. Mise à jour : installez le nouveau `.vsix`. Désinstallation : `code --uninstall-extension EliezerBwana.xenoui`.
+Ou *Extensions › … › Installer depuis un VSIX*. Il remplace la version du Marketplace (même identifiant) ; mise à jour : installez le nouveau `.vsix`.
+
+### Publier une version
+
+La version du `.vsix` vient de `XenoPackageVersion` (`Directory.Build.props`). Le Marketplace n’accepte que `x.y.z` : `x.y.0-<tag>.N` est publiée en `x.y.N` marquée pré-version (`0.1.0-preview.5` → `0.1.5`), une version stable telle quelle. Après des préversions `0.1.N`, la première version stable doit donc être `0.2.0`.
+
+Il faut un Personal Access Token Azure DevOps de l’éditeur `EliezerBwana` : organisation **All accessible organizations**, scope **Marketplace › Manage**.
+
+```bash
+npx @vscode/vsce login EliezerBwana
+node tools/vscode-xenoui/scripts/package.js
+for f in artifacts/vscode/xenoui-*-0.1.5.vsix; do npx @vscode/vsce publish --packagePath "$f" --pre-release || break; done
+```
+
+Publiez les `.vsix` **un par un** : avec plusieurs `--packagePath`, `vsce` n’envoie que le dernier. Une plateforme déjà publiée répond *already exists* ; relancez la boucle sans elle. La validation par le Marketplace prend quelques minutes avant que l’extension s’installe.
 
 ## Créer un projet, une page, un composant
 
