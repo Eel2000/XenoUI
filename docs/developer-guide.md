@@ -15,7 +15,7 @@ XenoUI fournit aujourd’hui :
 - un éditeur de texte dessiné par XenoUI, connecté à l’IME natif ;
 - un CLI de découverte/lancement Android et une extension VS Code expérimentale.
 
-Android est le parcours de référence validé dans le dépôt. iOS nécessite macOS/Xcode et n’est pas validé par la CI ou la machine Windows actuelle. `LazyColumn<T>` et `LazyRow<T>` ne construisent que le viewport et son overscan.
+Android est le parcours de référence validé dans le dépôt. iOS nécessite macOS/Xcode. Il est vérifié dans le Simulateur (rendu Metal, tactile, défilement, lecture vidéo) et la CI compile l’hôte iOS sur macOS, mais aucun appareil réel n’est validé. `LazyColumn<T>` et `LazyRow<T>` ne construisent que le viewport et son overscan.
 
 ## 2. Prérequis
 
@@ -168,7 +168,7 @@ dotnet restore samples/SampleApp/SampleApp.csproj -p:TargetFramework=net10.0-ios
 dotnet build samples/SampleApp/SampleApp.csproj -f net10.0-ios
 ```
 
-Le CLI `xeno` n’a pas encore de provider iOS. Utilisez les outils .NET/iOS et Xcode pour sélectionner, signer et lancer la cible. Ne considérez pas une compilation iOS depuis Windows comme une validation runtime.
+Le CLI `xeno devices` liste les simulateurs iOS et `xeno run --framework net10.0-ios --device <udid>` compile, installe et lance l’application dans le Simulateur (macOS et Xcode requis). Les appareils iOS physiques ne sont pas pris en charge : utilisez les outils .NET/iOS et Xcode pour les signer et les lancer. Ne considérez pas une compilation iOS depuis Windows comme une validation runtime.
 
 ## 6. Modèle de composition
 
@@ -313,7 +313,7 @@ Button("Retour", GoBack);
 
 Sur Android 7–12, l’hôte intercepte `OnBackPressed`. À partir d’Android 13, il enregistre un callback `OnBackInvokedDispatcher` seulement lorsque `CanGoBack` est vrai. `TryGoBack()` dépile une page ; à la racine, l’OS reprend son comportement normal.
 
-Sur iOS, utilisez pour l’instant une action visible `GoBack()`. L’intégration du geste interactif natif n’est pas encore équivalente.
+Sur iOS, un balayage depuis le bord (côté lecture, inversé en droite-à-gauche) appelle `TryGoBack()` à la fin du geste, sauf si le tiroir possède ce bord. Il n’anime pas la page sous le doigt : gardez aussi une action visible `GoBack()`.
 
 `Navigate<TPage>(transition, popTransition)` définit séparément l’aller et le retour, par exemple `Navigate<DetailsPage>(NavTransitions.SlideVertical(320), NavTransitions.Fade(220))` ; `NavigationOptions` reste accepté. Pour une navigation principale adaptative avec une pile par destination, BottomBar, Rail, Drawer permanent et FAB, consultez [Navigation et NavigationScaffold](navigation-scaffold.md).
 

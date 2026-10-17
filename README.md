@@ -2,7 +2,7 @@
 
 XenoUI est un framework UI multiplateforme expérimental pour .NET 10. Il compose une interface déclarative en C#, exécute son propre moteur de layout, puis dessine avec SkiaSharp sur Android et iOS. Les services qui doivent rester natifs — clavier, IME, presse-papiers et, à terme, autres capacités système — passent par un pont typé appelé `NativeTunnel`.
 
-> **Statut : pré-V1.** Android est aujourd’hui le parcours le mieux validé. Le runtime iOS et son pont IME existent, mais leur validation complète exige macOS et Xcode. L’API, le SDK et l’outillage peuvent encore changer avant V1.
+> **Statut : pré-V1.** Android est aujourd’hui le parcours le mieux validé. Le runtime iOS (rendu Metal, lecteur AVPlayer, pont IME) existe et tourne dans le Simulateur ; il n’a pas encore été validé sur appareil réel. L’API, le SDK et l’outillage peuvent encore changer avant V1.
 
 ## Démarrage rapide
 
@@ -115,7 +115,7 @@ Le projet d’exemple complet se trouve dans [`samples/SampleApp`](samples/Sampl
 - `Xeno.SDK` et ses runtimes sont packagés en previews locales ; ils ne sont pas encore publiés comme distribution NuGet stable ;
 - l’outillage `xeno` ne découvre et ne lance actuellement que les cibles Android ;
 - l’accessibilité ne dispose pas encore d’un arbre sémantique complet ;
-- le geste Retour iOS n’est pas intégré comme le bouton Retour Android ;
+- le geste Retour iOS (balayage depuis le bord) déclenche le retour une fois terminé ; il n’y a pas encore de pop interactif qui suit le doigt ;
 - les frames stabilisées des scénarios mesurés n’allouent aucun octet managé sur le thread testé ; cela ne garantit pas zéro allocation pendant tout scroll ou toute composition, ni les FPS sur mobile.
 
 ## Mesures de performance

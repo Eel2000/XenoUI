@@ -133,7 +133,7 @@ Cette voie doit exposer ses limites de clipping, transformations et effets. Un f
 ### B. Sortie GPU composable — cible pour Shorts
 
 - Android : Surface/SurfaceTexture vers texture externe, puis import ou blit GPU vers texture 2D compatible Skia.
-- iOS : AVPlayerItemVideoOutput vers CVPixelBuffer, puis interop avec le backend réel ; OpenGL pour le host existant si viable, Metal seulement avec un backend compatible, pas par hypothèse.
+- iOS : AVPlayerItemVideoOutput vers CVPixelBuffer, puis interop avec le backend réel ; le host iOS rend désormais avec Metal (`SKMetalView`) ; la vidéo native passe sous la surface transparente, la sortie GPU Skia reste à faire.
 - Prototype natif minimal si les bindings .NET créent des wrappers par image ; transport de handles opaques, pas de nouvelles instances managées à 30/60 Hz.
 - UV, rotation, conversion YUV/RGB, gamme/couleur SDR, timestamps et synchronisation A/V validés.
 - Pas de conversion en `byte[]`, SKBitmap ni copie CPU des pixels à chaque frame.

@@ -268,7 +268,7 @@ flowchart TD
     Back -->|racine| OS
 ```
 
-Android raccorde ce contrat au mécanisme natif correspondant à la version OS. iOS n’a pas encore de navigation controller/interactive pop intégré : la pile logique fonctionne, mais le geste natif complet reste une dette.
+Android raccorde ce contrat au mécanisme natif correspondant à la version OS. iOS déclenche le retour par un balayage de bord (`UIScreenEdgePanGestureRecognizer`) à la fin du geste ; il n’a pas de pop interactif qui scrube la transition avec le doigt, ce qui reste une dette.
 
 `NavigationScaffold` conserve une pile par destination. Le changement BottomBar/Rail/Drawer ne recrée pas ces piles. Les détails techniques multi-scènes et la frontière cold/hot path sont dans [Navigation, scènes ECS et chemin de frame](navigation-and-scenes.md).
 
