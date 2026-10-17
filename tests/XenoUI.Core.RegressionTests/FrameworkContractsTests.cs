@@ -152,6 +152,130 @@ internal static class FrameworkContractsTests
         Check(app.Details.Activated == 0, "Disposed application received a queued activation");
     }
 
+    internal static void InteractiveBackCancelKeepsStackAndState()
+    {
+        using var engine = new XenoEngine();
+        var app = new ScrubApp { Engine = engine }; app.InitialBuild();
+        app.OpenDetails();
+        using var bitmap = new SKBitmap(300, 480);
+        using var canvas = new SKCanvas(bitmap);
+        SettleFrames(engine, canvas);
+        var root = app.Root; var details = app.Details;
+        int detailsActivated = details.Activated, rootDeactivated = root.Deactivated;
+        details.Counter = 7;
+
+        Check(app.BeginInteractiveBack() && app.IsInteractiveBackActive, "Scrub did not begin");
+        Check(ReferenceEquals(app.ActivePage, root), "Target page is not active during the scrub");
+        app.UpdateInteractiveBack(0.4f);
+        Thread.Sleep(400); // A scrubbed transition must not follow the clock.
+        engine.Refresh(canvas, 300, 480);
+        Check(engine.ActiveNavigationTransition != null, "Scrub completed on its own");
+        app.UpdateInteractiveBack(0.6f);
+        app.EndInteractiveBack(commit: false);
+        Check(!app.IsInteractiveBackActive && ReferenceEquals(app.ActivePage, details) && app.CanGoBack,
+            "Cancel lost the stack");
+        SettleFrames(engine, canvas);
+        Check(engine.ActiveNavigationTransition == null, "Cancel never settled");
+        Check(details.Counter == 7 && details.Activated == detailsActivated &&
+            root.Deactivated == rootDeactivated, "Cancel disturbed page state or lifecycle");
+        Check(bitmap.Pixels.Any(p => p.Alpha != 0), "Cancelled scene did not paint");
+        Check(app.TryGoBack(), "Back failed after a cancelled scrub");
+        SettleFrames(engine, canvas);
+        Check(ReferenceEquals(app.ActivePage, root) && !app.CanGoBack, "Pop after cancel failed");
+        app.Detach();
+    }
+
+    internal static void InteractiveBackCommitPops()
+    {
+        using var engine = new XenoEngine();
+        var app = new ScrubApp { Engine = engine }; app.InitialBuild();
+        app.OpenDetails();
+        using var bitmap = new SKBitmap(300, 480);
+        using var canvas = new SKCanvas(bitmap);
+        SettleFrames(engine, canvas);
+        int rootActivated = app.Root.Activated;
+        Check(app.BeginInteractiveBack(), "Scrub did not begin");
+        app.UpdateInteractiveBack(0.7f);
+        app.EndInteractiveBack(commit: true);
+        Check(!app.CanGoBack, "Commit kept the popped entry");
+        SettleFrames(engine, canvas);
+        Check(engine.ActiveNavigationTransition == null && app.Root.Activated == rootActivated + 1,
+            "Commit did not complete and activate the previous page");
+        Check(bitmap.Pixels.Any(p => p.Alpha != 0), "Committed scene did not paint");
+        app.Detach();
+    }
+
+    internal static void InteractiveBackRefusesWhenNotScrubbable()
+    {
+        using var engine = new XenoEngine();
+        var app = new ScrubApp { Engine = engine }; app.InitialBuild();
+        Check(!app.BeginInteractiveBack(), "Scrub began at the root");
+        app.OpenDetails(NavTransitions.None);
+        Check(!app.BeginInteractiveBack() && !app.IsInteractiveBackActive,
+            "Scrub began for an instant pop transition");
+        Check(app.TryGoBack(), "Fallback back failed");
+        app.Detach();
+    }
+
+    internal static void NavigationEndsInteractiveBack()
+    {
+        using var engine = new XenoEngine();
+        var app = new ScrubApp { Engine = engine }; app.InitialBuild();
+        app.OpenDetails();
+        using var bitmap = new SKBitmap(300, 480);
+        using var canvas = new SKCanvas(bitmap);
+        SettleFrames(engine, canvas);
+        Check(app.BeginInteractiveBack(), "Scrub did not begin");
+        app.UpdateInteractiveBack(0.3f);
+        app.Navigate<ScrubOther>(NavTransitions.None);
+        Check(!app.IsInteractiveBackActive && app.ActivePage is ScrubOther, "Navigate did not end the scrub");
+        SettleFrames(engine, canvas);
+        Check(engine.ActiveNavigationTransition == null && app.CanGoBack, "Navigation left a stuck transition");
+        Check(app.TryGoBack(), "Back failed");
+        SettleFrames(engine, canvas);
+        Check(app.ActivePage is ScrubDetails, "Stack below the interrupted scrub was lost");
+        app.Detach();
+    }
+
+    private static void SettleFrames(XenoEngine engine, SKCanvas canvas)
+    {
+        for (int i = 0; i < 4; i++)
+        {
+            Thread.Sleep(80);
+            canvas.Clear(SKColors.Transparent);
+            engine.Refresh(canvas, 300, 480);
+        }
+    }
+
+    private sealed class ScrubApp : XenoApp
+    {
+        internal ScrubRoot Root = null!;
+        internal ScrubDetails Details = null!;
+        public override void OnStart()
+        {
+            Page<ScrubRoot>(); Page<ScrubDetails>(); Page<ScrubOther>();
+            Navigate<ScrubRoot>(NavTransitions.None);
+            Root = (ScrubRoot)ActivePage!;
+        }
+        internal void OpenDetails(NavTransition? pop = null)
+        {
+            Navigate<ScrubDetails>(new NavigationOptions
+            {
+                Transition = NavTransitions.None, PopTransition = pop ?? NavTransitions.Fade(200)
+            });
+            Details = (ScrubDetails)ActivePage!;
+        }
+    }
+    public class ScrubRoot : XenoPage
+    {
+        internal int Activated, Deactivated, Counter;
+        public override void OnActivated() => Activated++;
+        public override void OnDeactivated() => Deactivated++;
+        public override XenoComponent Body() => Compose.Text("Scrub page");
+    }
+    public sealed class ScrubDetails : ScrubRoot;
+    public sealed class ScrubOther : ScrubRoot;
+
     private static void RenderOnWorker(XenoEngine engine)
     {
         Exception? failure = null;

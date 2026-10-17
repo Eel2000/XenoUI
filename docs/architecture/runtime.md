@@ -268,7 +268,7 @@ flowchart TD
     Back -->|racine| OS
 ```
 
-Android raccorde ce contrat au mécanisme natif correspondant à la version OS. iOS déclenche le retour par un balayage de bord (`UIScreenEdgePanGestureRecognizer`) à la fin du geste ; il n’a pas de pop interactif qui scrube la transition avec le doigt, ce qui reste une dette.
+Android raccorde ce contrat au mécanisme natif correspondant à la version OS. iOS déclenche le retour par un balayage de bord (`UIScreenEdgePanGestureRecognizer`) et le fait suivre le doigt : `XenoApp.BeginInteractiveBack()` retire l’entrée de pile et présente la `PopTransition` en mode scrub, `UpdateInteractiveBack(progress)` fournit le progrès au moteur (qui remplace alors le temps dans `NavigationTransitionRuntime`), puis `EndInteractiveBack(commit)` termine la transition vers 1 ou, en cas d’annulation, la ramène vers 0, réinsère l’entrée, réapplique ses arguments et réactive la scène sortante, sans perdre la pile, l’état des pages ni les scènes retenues. Une transition instantanée, la racine ou un tiroir ouvert ne se scrubent pas ; l’hôte retombe alors sur `TryGoBack()`. Une navigation programmatique pendant le geste l’annule d’abord, et un `Rebuild()` est différé jusqu’au relâchement. Le geste Android n’est pas modifié. Le recognizer UIKit lui-même n’a pas pu être piloté par l’injection tactile du Simulateur ; le scrub, la validation et l’annulation y ont été vérifiés en appelant ces trois méthodes.
 
 `NavigationScaffold` conserve une pile par destination. Le changement BottomBar/Rail/Drawer ne recrée pas ces piles. Les détails techniques multi-scènes et la frontière cold/hot path sont dans [Navigation, scènes ECS et chemin de frame](navigation-and-scenes.md).
 

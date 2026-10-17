@@ -326,6 +326,18 @@ public partial class XenoEngine : IDisposable
         public SceneVisualState IncomingVisual;
         public Action? Completed;
         public bool DestroyOutgoing;
+        // Interactive (scrubbed) transitions: progress follows an external input
+        // until it is released, then settles toward 1 (commit) or 0 (cancel).
+        public bool Scrubbing;
+        public float ScrubProgress;
+        public bool Settling;
+        public float SettleFrom;
+        public float SettleTo;
+        public long SettleStartedAt;
+        public long SettleTicks;
+        public bool Reversed;
+        public bool DestroyIncomingOnCancel;
+        public Action? Cancelled;
     }
 
     private struct ChromeTransitionRuntime
@@ -691,7 +703,7 @@ public partial class XenoEngine : IDisposable
     /// </summary>
     internal int ActivateRetainedScene(RetainedSceneHandle outgoing,
         RetainedSceneHandle incoming, NavTransition transition, Action completed,
-        bool destroyOutgoing = false)
+        bool destroyOutgoing = false, bool scrub = false)
     {
         if (!incoming.IsValid || !IsAlive(incoming.Root))
             throw new InvalidOperationException("The incoming retained scene is no longer alive.");
@@ -734,7 +746,9 @@ public partial class XenoEngine : IDisposable
                     OutgoingVisual = SceneVisualState.Identity,
                     IncomingVisual = SceneVisualState.Identity,
                     Completed = completed,
-                    DestroyOutgoing = destroyOutgoing
+                    DestroyOutgoing = destroyOutgoing,
+                    Scrubbing = scrub,
+                    DestroyIncomingOnCancel = false
                 };
                 NeedsAnimationFrame = true;
             }
@@ -751,10 +765,60 @@ public partial class XenoEngine : IDisposable
     internal EntityHandle ScaffoldChromeRoot => _scaffoldChrome.Root;
     internal bool IsNavigationSelectionTransitionActive => _selectionTransition.IsActive;
     internal NavTransition? ActiveNavigationTransition => _navigationTransition.Spec;
+    internal bool IsNavigationScrubbing => _navigationTransition is { IsActive: true, Scrubbing: true };
+
+    /// <summary>Moves a scrubbed navigation transition to an externally driven progress.</summary>
+    internal void SetNavigationScrubProgress(float progress)
+    {
+        lock (_syncRoot)
+        {
+            if (_disposed || _navigationTransition is not { IsActive: true, Scrubbing: true }) return;
+            _navigationTransition.ScrubProgress = Math.Clamp(progress, 0f, 1f);
+            NeedsAnimationFrame = true;
+        }
+    }
+
+    /// <summary>
+    /// Releases a scrubbed transition. Commit settles to the end and runs the
+    /// normal completion; cancel settles back, restores the outgoing scene as the
+    /// active one at once and discards a non-retained incoming scene.
+    /// </summary>
+    internal bool EndNavigationScrub(bool commit, Action? cancelled = null)
+    {
+        lock (_syncRoot)
+        {
+            if (_disposed || _navigationTransition is not { IsActive: true, Scrubbing: true })
+                return false;
+            ref var t = ref _navigationTransition;
+            float from = t.ScrubProgress;
+            float distance = commit ? 1f - from : from;
+            t.Scrubbing = false;
+            t.Settling = true;
+            t.SettleFrom = from;
+            t.SettleTo = commit ? 1f : 0f;
+            t.SettleStartedAt = Stopwatch.GetTimestamp();
+            t.SettleTicks = Math.Max(1, (long)(t.DurationTicks * distance));
+            if (!commit)
+            {
+                t.Reversed = true;
+                t.Completed = null;
+                t.Cancelled = cancelled;
+                // The outgoing page is the active one again; the incoming scene is
+                // still drawn until the settle finishes.
+                InputSystem.OnPointerCancel(XenoUICacheMemory, this);
+                _rootEntityId = t.OutgoingRoot;
+                _activeSceneId = t.OutgoingSceneId;
+                SetSceneInteractive(t.OutgoingSceneId, true);
+                SetSceneInteractive(t.IncomingSceneId, false);
+            }
+            NeedsAnimationFrame = true;
+            return true;
+        }
+    }
 
     /// <summary>Publishes an incoming scene while retaining the outgoing scene for animation.</summary>
     internal int TransitionTo(Func<int> build, NavTransition transition, Action completed,
-        object? owner = null)
+        object? owner = null, bool scrub = false)
     {
         ArgumentNullException.ThrowIfNull(build);
         ArgumentNullException.ThrowIfNull(transition);
@@ -800,7 +864,9 @@ public partial class XenoEngine : IDisposable
                     OutgoingVisual = SceneVisualState.Identity,
                     IncomingVisual = SceneVisualState.Identity,
                     Completed = completed,
-                    DestroyOutgoing = true
+                    DestroyOutgoing = true,
+                    Scrubbing = scrub,
+                    DestroyIncomingOnCancel = true
                 };
                 NeedsAnimationFrame = true;
             }
@@ -1389,6 +1455,15 @@ public partial class XenoEngine : IDisposable
     private Action? CompleteNavigationTransitionCore()
     {
         if (!_navigationTransition.IsActive) return null;
+        if (_navigationTransition.Reversed)
+        {
+            int abandoned = _navigationTransition.IncomingSceneId;
+            bool destroyIncoming = _navigationTransition.DestroyIncomingOnCancel;
+            Action? cancelled = _navigationTransition.Cancelled;
+            _navigationTransition = default;
+            if (destroyIncoming) DestroySceneCore(abandoned);
+            return cancelled;
+        }
         int outgoingScene = _navigationTransition.OutgoingSceneId;
         bool destroyOutgoing = _navigationTransition.DestroyOutgoing;
         Action? completed = _navigationTransition.Completed;
@@ -1400,6 +1475,14 @@ public partial class XenoEngine : IDisposable
     private void CancelNavigationTransitionCore()
     {
         if (!_navigationTransition.IsActive) return;
+        if (_navigationTransition.Reversed)
+        {
+            int abandoned = _navigationTransition.IncomingSceneId;
+            bool destroyIncoming = _navigationTransition.DestroyIncomingOnCancel;
+            _navigationTransition = default;
+            if (destroyIncoming) DestroySceneCore(abandoned);
+            return;
+        }
         int outgoingScene = _navigationTransition.OutgoingSceneId;
         bool destroyOutgoing = _navigationTransition.DestroyOutgoing;
         _navigationTransition = default;
@@ -2057,9 +2140,28 @@ public partial class XenoEngine : IDisposable
             RenderSystem.BeginNativeVideoFrame(nativeVideoAllowed);
             if (_navigationTransition.IsActive)
             {
-                long elapsed = Stopwatch.GetTimestamp() - _navigationTransition.StartedAt;
-                float progress = Math.Clamp(
-                    elapsed / (float)_navigationTransition.DurationTicks, 0, 1);
+                bool navDone;
+                float progress;
+                if (_navigationTransition.Scrubbing)
+                {
+                    progress = _navigationTransition.ScrubProgress;
+                    navDone = false;
+                }
+                else if (_navigationTransition.Settling)
+                {
+                    long settled = Stopwatch.GetTimestamp() - _navigationTransition.SettleStartedAt;
+                    float t = Math.Clamp(settled / (float)_navigationTransition.SettleTicks, 0, 1);
+                    progress = _navigationTransition.SettleFrom +
+                        (_navigationTransition.SettleTo - _navigationTransition.SettleFrom) * t;
+                    navDone = t >= 1;
+                }
+                else
+                {
+                    long elapsed = Stopwatch.GetTimestamp() - _navigationTransition.StartedAt;
+                    progress = Math.Clamp(
+                        elapsed / (float)_navigationTransition.DurationTicks, 0, 1);
+                    navDone = progress >= 1;
+                }
                 _navigationTransition.Spec!.Evaluate(progress,
                     ref _navigationTransition.OutgoingVisual,
                     ref _navigationTransition.IncomingVisual);
@@ -2078,10 +2180,12 @@ public partial class XenoEngine : IDisposable
                     _navigationTransition.OutgoingRoot, ScreenDensity,
                     logicalWidth, logicalHeight, _navigationTransition.OutgoingVisual,
                     ShowDebugBounds, showTextCaret: false, showTextSelectionToolbar: false);
-                RefreshCore(canvas, width, height, _rootEntityId,
+                RefreshCore(canvas, width, height, _navigationTransition.IncomingRoot,
                     _navigationTransition.IncomingVisual);
-                NeedsAnimationFrame = progress < 1 || NeedsAnimationFrame;
-                if (progress >= 1)
+                // A cancelled settle ends on the start frame of the transition, so
+                // one more frame must publish the plain outgoing scene.
+                NeedsAnimationFrame = !navDone || _navigationTransition.Reversed || NeedsAnimationFrame;
+                if (navDone)
                     completed = CompleteNavigationTransitionCore();
             }
             else

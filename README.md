@@ -115,7 +115,7 @@ Le projet d’exemple complet se trouve dans [`samples/SampleApp`](samples/Sampl
 - `Xeno.SDK` et ses runtimes sont packagés en previews locales ; ils ne sont pas encore publiés comme distribution NuGet stable ;
 - l’outillage `xeno` ne découvre et ne lance actuellement que les cibles Android ;
 - l’accessibilité ne dispose pas encore d’un arbre sémantique complet ;
-- le geste Retour iOS (balayage depuis le bord) déclenche le retour une fois terminé ; il n’y a pas encore de pop interactif qui suit le doigt ;
+- le geste Retour iOS (balayage depuis le bord) suit le doigt puis valide ou annule au relâchement ; il n’est vérifié que dans le Simulateur, pas sur appareil réel ;
 - les frames stabilisées des scénarios mesurés n’allouent aucun octet managé sur le thread testé ; cela ne garantit pas zéro allocation pendant tout scroll ou toute composition, ni les FPS sur mobile.
 
 ## Mesures de performance

@@ -40,6 +40,8 @@ public abstract class XenoApp
     private XenoUI.Core.NativeTunnel.IWindowMetricsCapability? _windowMetrics;
 
     private NavigationStack ActiveStack => _scaffold?.ActiveStack as NavigationStack ?? _defaultStack;
+    /// <summary>True when the active stack holds a pushed page that Back would pop.</summary>
+    internal bool CanPopPage => ActiveStack.Entries.Count > 1;
     private NavigationEntry? ActiveEntry => ActiveStack.Entries.Count == 0
         ? null : ActiveStack.Entries[^1];
     public XenoPage? ActivePage => ActiveStack.Entries.Count == 0 ? null : ActiveStack.Entries[^1].Page;
@@ -179,6 +181,7 @@ public abstract class XenoApp
     private void NavigateCore(XenoPage target, NavigationOptions options, NavigationArguments? arguments)
     {
         if (MarshalToControlThread(() => NavigateCore(target, options, arguments))) return;
+        ResolveInteractiveBack();
         arguments?.Apply(target);
         var stack = ActiveStack;
         XenoPage? source = stack.Entries.Count == 0 ? null : stack.Entries[^1].Page;
@@ -204,12 +207,109 @@ public abstract class XenoApp
         if (!IsPreview) _scaffold?.OpenDrawer();
     }
 
+
+    // ─── Interactive back ──────────────────────────────────────────
+
+    private sealed class InteractiveBack
+    {
+        internal required NavigationStack Stack;
+        internal required NavigationEntry Outgoing;
+        internal required NavigationEntry Target;
+        internal bool RebuildDeferred;
+    }
+
+    private InteractiveBack? _interactiveBack;
+
+    /// <summary>True between <see cref="BeginInteractiveBack"/> and <see cref="EndInteractiveBack"/>.</summary>
+    public bool IsInteractiveBackActive => _interactiveBack != null;
+
+    /// <summary>
+    /// Starts a pop whose transition follows <see cref="UpdateInteractiveBack"/>
+    /// instead of the clock. False (nothing started) when the pop cannot be
+    /// scrubbed: no previous page, an open drawer or an instant transition; the
+    /// caller should fall back to <see cref="TryGoBack"/>.
+    /// </summary>
+    public bool BeginInteractiveBack()
+    {
+        if (IsPreview || Engine == null || _isStarting) return false;
+        if (IsOffControlThread)
+            throw new InvalidOperationException("BeginInteractiveBack must run on the UI thread.");
+        ResolveInteractiveBack();
+        if (_scaffold?.IsDrawerOpen == true || _scaffold?.HasPendingDrawerNavigation == true) return false;
+        var stack = ActiveStack;
+        if (stack.Entries.Count <= 1) return false;
+        var outgoing = stack.Entries[^1];
+        if (outgoing.PopTransition.Duration <= TimeSpan.Zero) return false;
+        stack.Entries.RemoveAt(stack.Entries.Count - 1);
+        var targetEntry = stack.Entries[^1];
+        var target = targetEntry.Page;
+        targetEntry.Arguments?.Apply(target);
+        _interactiveBack = new InteractiveBack { Stack = stack, Outgoing = outgoing, Target = targetEntry };
+        if (_scaffold == null) PresentNavigation(target, outgoing.PopTransition, scrub: true);
+        else PresentRetainedNavigation(targetEntry, target, outgoing.PopTransition,
+            destroyOutgoing: true, outgoing.Scene, scrub: true);
+        return true;
+    }
+
+    /// <summary>Sets the pop progress, 0 (outgoing page fully shown) to 1 (previous page shown).</summary>
+    public void UpdateInteractiveBack(float progress)
+    {
+        if (_interactiveBack == null) return;
+        Engine?.SetNavigationScrubProgress(progress);
+    }
+
+    /// <summary>
+    /// Releases the gesture. Commit completes the pop (the entry is gone for good);
+    /// cancel restores the stack, the page arguments and the retained scenes as
+    /// they were before <see cref="BeginInteractiveBack"/>.
+    /// </summary>
+    public void EndInteractiveBack(bool commit)
+    {
+        var pending = _interactiveBack;
+        if (pending == null) return;
+        _interactiveBack = null;
+        var engine = Engine;
+        if (engine == null || _disposed) return;
+        if (commit)
+        {
+            // Implicit lazy states composed for the popped entry die with it.
+            engine.ReleaseCompositionOwner(pending.Outgoing);
+            if (!engine.EndNavigationScrub(commit: true))
+                CommitNavigation(pending.Target.Page);
+        }
+        else
+        {
+            pending.Stack.Entries.Add(pending.Outgoing);
+            pending.Outgoing.Arguments?.Apply(pending.Outgoing.Page);
+            if (!engine.EndNavigationScrub(commit: false))
+            {
+                // The transition was already torn down; the outgoing scene is gone
+                // only when the engine replaced it, so rebuild what is active.
+                Rebuild();
+            }
+            else
+            {
+                if (_scaffold != null) _scaffold.ActiveScene.Scene = pending.Outgoing.Scene;
+                RootEntityId = engine.ActiveSceneHandle.Root.Id;
+            }
+            OnRebuildRequested?.Invoke();
+        }
+        if (pending.RebuildDeferred) Rebuild();
+    }
+
+    // Programmatic navigation while a finger is down ends the gesture first.
+    private void ResolveInteractiveBack()
+    {
+        if (_interactiveBack != null) EndInteractiveBack(commit: false);
+    }
+
     public bool TryGoBack()
     {
         if (IsPreview) return false;
         if (IsOffControlThread)
             throw new InvalidOperationException(
                 "TryGoBack must run on the UI thread; use GoBack() from other threads.");
+        ResolveInteractiveBack();
         if (_scaffold?.TryCloseDrawer() == true) return true;
         var stack = ActiveStack;
         if (stack.Entries.Count <= 1) return _scaffold?.TryGoBackAtRoot() == true;
@@ -255,6 +355,12 @@ public abstract class XenoApp
         if (Engine == null) return;
         // Typically called after an await without a synchronization context.
         if (MarshalToControlThread(Rebuild)) return;
+        if (_interactiveBack != null)
+        {
+            // Replacing the tree would end the scrubbed transition under the finger.
+            _interactiveBack.RebuildDeferred = true;
+            return;
+        }
         RootEntityId = Engine.ReplaceActiveTree(() => Body(), ActiveEntry);
         if (_scaffold != null)
         {
@@ -315,6 +421,7 @@ public abstract class XenoApp
     {
         if (IsPreview) return;
         if (_scaffold == null) return;
+        ResolveInteractiveBack();
         if (!_scaffold.Select(index, behavior, out int previousIndex, out bool popToRoot)) return;
         XenoPage target = ActivePage!;
         if (popToRoot)
@@ -418,11 +525,11 @@ public abstract class XenoApp
         RootEntityId = -1;
     }
 
-    private void PresentNavigation(XenoPage target, NavTransition transition)
+    private void PresentNavigation(XenoPage target, NavTransition transition, bool scrub = false)
     {
         if (Engine == null) return;
         RootEntityId = Engine.TransitionTo(() => Body(), transition, NavigationCommit(target),
-            ActiveEntry);
+            ActiveEntry, scrub);
         if (_scaffold != null)
         {
             ActiveEntry!.Scene = Engine.ActiveSceneHandle;
@@ -433,7 +540,7 @@ public abstract class XenoApp
 
     private void PresentRetainedNavigation(NavigationEntry incomingEntry, XenoPage target,
         NavTransition transition, bool destroyOutgoing,
-        RetainedSceneHandle explicitOutgoing = default)
+        RetainedSceneHandle explicitOutgoing = default, bool scrub = false)
     {
         if (Engine == null || _scaffold == null) return;
         RetainedSceneHandle outgoing = explicitOutgoing.IsValid
@@ -443,7 +550,7 @@ public abstract class XenoApp
                 owner: incomingEntry);
         _scaffold.ActiveScene.Scene = incomingEntry.Scene;
         RootEntityId = Engine.ActivateRetainedScene(outgoing, incomingEntry.Scene,
-            transition, NavigationCommit(target), destroyOutgoing);
+            transition, NavigationCommit(target), destroyOutgoing, scrub);
         OnRebuildRequested?.Invoke();
     }
 

@@ -135,7 +135,9 @@ public class XenoView : UIViewController
         _surface.PaintSurface += OnPaintSurface;
 
         _backGestureDelegate = new BackGestureDelegate(this);
-        _backGesture = new UIScreenEdgePanGestureRecognizer(OnBackGesture)
+        // An Objective-C target selector rather than a managed Action: the
+        // linker cannot strip it and it survives the Xamarin callback proxy.
+        _backGesture = new UIScreenEdgePanGestureRecognizer(this, new ObjCRuntime.Selector("xenoBackGesture:"))
         {
             Delegate = _backGestureDelegate
         };
@@ -169,15 +171,61 @@ public class XenoView : UIViewController
     private bool ShouldBeginBackGesture()
     {
         if (_runtimeReleased || !_app.CanGoBack) return false;
-        // The drawer owns this edge while it can be dragged open.
+        // On a pushed page the back swipe wins the edge, as in any iOS stack;
+        // at a root the drawer owns it while it can be dragged open.
+        if (_app.CanPopPage) return true;
         var drawer = _engine.DrawerGesturePolicy;
         return !(drawer.Enabled && drawer.FromRight == _backGestureFromRight);
     }
 
+    // A flick past this speed (points per second) commits regardless of distance.
+    private const float BackFlickVelocity = 600f;
+
+    private bool _backScrubbing;
+
+    // Progress of the swipe, 0 at the edge to 1 across the whole width.
+    private float BackGestureProgress(UIScreenEdgePanGestureRecognizer gesture)
+    {
+        float width = (float)_surface.Bounds.Width;
+        if (width <= 0) return 0;
+        float dx = (float)gesture.TranslationInView(_surface).X;
+        return Math.Clamp((_backGestureFromRight ? -dx : dx) / width, 0f, 1f);
+    }
+
+    [Export("xenoBackGesture:")]
     private void OnBackGesture(UIScreenEdgePanGestureRecognizer gesture)
     {
-        if (gesture.State != UIGestureRecognizerState.Ended || _runtimeReleased) return;
-        _app.TryGoBack();
+        if (_runtimeReleased)
+        {
+            _backScrubbing = false;
+            return;
+        }
+        switch (gesture.State)
+        {
+            case UIGestureRecognizerState.Began:
+                _backScrubbing = _app.BeginInteractiveBack();
+                break;
+            case UIGestureRecognizerState.Changed when _backScrubbing:
+                _app.UpdateInteractiveBack(BackGestureProgress(gesture));
+                break;
+            case UIGestureRecognizerState.Ended:
+                if (_backScrubbing)
+                {
+                    float velocity = (float)gesture.VelocityInView(_surface).X;
+                    if (_backGestureFromRight) velocity = -velocity;
+                    float progress = BackGestureProgress(gesture);
+                    _app.UpdateInteractiveBack(progress);
+                    _app.EndInteractiveBack(progress > 0.5f || velocity > BackFlickVelocity);
+                }
+                else _app.TryGoBack();
+                _backScrubbing = false;
+                break;
+            case UIGestureRecognizerState.Cancelled:
+            case UIGestureRecognizerState.Failed:
+                if (_backScrubbing) _app.EndInteractiveBack(commit: false);
+                _backScrubbing = false;
+                break;
+        }
         _surface.SetNeedsDisplay();
     }
 
