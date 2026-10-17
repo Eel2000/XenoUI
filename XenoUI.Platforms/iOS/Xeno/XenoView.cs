@@ -12,6 +12,10 @@ namespace XenoUI.Ios.Xeno;
 public class XenoView : UIViewController
 {
     private SKMetalView _surface = null!;
+    // Native video sits under the transparent Skia view, in its own host view.
+    private UIView _videoHost = null!;
+    private IosMediaPlaybackCapability? _media;
+    private readonly NativeVideoPlacementMailbox _videoPlacement = new();
     private XenoEngine _engine = null!;
     private XenoApp _app = null!;
     private TextInputCoordinator _textInput = null!;
@@ -41,16 +45,33 @@ public class XenoView : UIViewController
     {
         base.LoadView();
         
+        var frame = View!.Frame;
+        var root = new UIView(frame)
+        {
+            // What a page leaves unpainted (formerly the Skia clear colour).
+            BackgroundColor = UIColor.White,
+            AutoresizingMask = UIViewAutoresizing.FlexibleWidth | UIViewAutoresizing.FlexibleHeight
+        };
+        _videoHost = new UIView(root.Bounds)
+        {
+            BackgroundColor = UIColor.Clear,
+            UserInteractionEnabled = false,
+            AutoresizingMask = UIViewAutoresizing.FlexibleWidth | UIViewAutoresizing.FlexibleHeight
+        };
         // Metal replaces the deprecated OpenGL ES surface. Frames are drawn on
         // demand (SetNeedsDisplay), never at a continuous display rate.
-        _surface = new(View!.Frame)
+        _surface = new(root.Bounds)
         {
+            // Transparent: the renderer clears a hole where native video shows through.
+            Opaque = false,
+            BackgroundColor = UIColor.Clear,
             AutoresizingMask = UIViewAutoresizing.FlexibleWidth | UIViewAutoresizing.FlexibleHeight,
             Paused = true,
             EnableSetNeedsDisplay = true
         };
-        
-        View = _surface;
+        root.AddSubview(_videoHost);
+        root.AddSubview(_surface);
+        View = root;
     }
 
     public override void ViewDidLoad()
@@ -94,6 +115,12 @@ public class XenoView : UIViewController
             _surface.SetNeedsDisplay();
             UpdateBackGesture();
         });
+
+        // AVFoundation ships with iOS: media is always available, video under the UI.
+        _media = new IosMediaPlaybackCapability(_app.GetType().Assembly, _videoHost);
+        _app.Native.Register<IMediaPlaybackCapability>(_media);
+        _app.Native.Register<INativeVideoOutputCapability>(_media);
+        _engine.RenderSystem.NativeVideoUnderlay = true;
 
         // Initialize asset pipeline — loads images + fonts from embedded resources
         _engine.AssetLoader = new AssetLoader(_app.GetType().Assembly);
@@ -219,6 +246,7 @@ public class XenoView : UIViewController
     public void HandleForeground()
     {
         if (_runtimeReleased || _app is null) return;
+        _media?.Foreground();
         _app.HandleForeground();
         _surface.SetNeedsDisplay();
     }
@@ -227,6 +255,7 @@ public class XenoView : UIViewController
     {
         if (_runtimeReleased || _app is null) return;
         _app.HandleBackground();
+        _media?.Background();
     }
 
     public override void DidReceiveMemoryWarning()
@@ -329,10 +358,15 @@ public class XenoView : UIViewController
         float physicalHeight = e.Info.Height;
         
         var canvas = e.Surface.Canvas;
-        canvas.Clear(SKColors.White);
+        canvas.Clear(SKColors.Transparent);
 
         if (_runtimeReleased) return;
         _engine.Refresh(canvas, physicalWidth, physicalHeight);
+
+        // The surface draws on the main thread, which is also the media control
+        // thread: move the video with this very frame, no posting.
+        if (_media != null && _videoPlacement.Publish(_engine.RenderSystem.NativeVideoPlacement))
+            _media.Present(_videoPlacement.Read());
 
         UpdateTextGeometry();
 
@@ -367,6 +401,8 @@ public class XenoView : UIViewController
             if (_surface is not null)
                 _surface.PaintSurface -= OnPaintSurface;
             _app?.Detach();
+            _media?.Dispose();
+            _media = null;
             _engine?.Dispose();
         }
         base.Dispose(disposing);
