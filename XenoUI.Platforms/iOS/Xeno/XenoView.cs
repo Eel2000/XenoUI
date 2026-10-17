@@ -1,5 +1,6 @@
 using SkiaSharp;
 using SkiaSharp.Views.iOS;
+using CoreAnimation;
 using CoreGraphics;
 using Foundation;
 using XenoUI.Core.Compositor;
@@ -29,6 +30,7 @@ public class XenoView : UIViewController
     private BackGestureDelegate? _backGestureDelegate;
     private MotionPreferencesCapability _motion = null!;
     private NSObject? _reduceMotionObserver;
+    private CADisplayLink? _displayLink;
     private bool _runtimeReleased;
     private bool _backGestureFromRight;
 
@@ -212,6 +214,36 @@ public class XenoView : UIViewController
         }
     }
 
+    // Momentum scroll and bounce animations are paced by a display link that
+    // runs only while the engine needs frames, so an idle screen draws nothing.
+    // It also lets ProMotion screens run above 60 Hz.
+    private void SetAnimating(bool animating)
+    {
+        if (_runtimeReleased) return;
+        if (animating)
+        {
+            if (_displayLink is null)
+            {
+                _displayLink = CADisplayLink.Create(OnDisplayLinkTick);
+                if (OperatingSystem.IsIOSVersionAtLeast(15))
+                    _displayLink.PreferredFrameRateRange = new CAFrameRateRange
+                    {
+                        Minimum = 60, Maximum = 120, Preferred = 120
+                    };
+                _displayLink.AddToRunLoop(NSRunLoop.Main, NSRunLoopMode.Common);
+            }
+            _displayLink.Paused = false;
+        }
+        else if (_displayLink is not null)
+            _displayLink.Paused = true;
+    }
+
+    private void OnDisplayLinkTick()
+    {
+        if (_runtimeReleased) return;
+        _surface.SetNeedsDisplay();
+    }
+
     private void OnRedrawRequested() => BeginInvokeOnMainThread(_surface.SetNeedsDisplay);
 
     public override void ViewDidLayoutSubviews()
@@ -371,8 +403,7 @@ public class XenoView : UIViewController
         UpdateTextGeometry();
 
         // Keep rendering if momentum scroll or bounce animation is active
-        if (_engine.NeedsAnimationFrame)
-            _surface.SetNeedsDisplay();
+        SetAnimating(_engine.NeedsAnimationFrame);
     }
     
     protected override void Dispose(bool disposing)
@@ -380,6 +411,9 @@ public class XenoView : UIViewController
         if (disposing)
         {
             _runtimeReleased = true;
+            _displayLink?.Invalidate();
+            _displayLink?.Dispose();
+            _displayLink = null;
             if (_backGesture is not null)
             {
                 _surface?.RemoveGestureRecognizer(_backGesture);
