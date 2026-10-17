@@ -20,6 +20,8 @@
     <XenoEnableDefaultAssets Condition="'$(XenoEnableDefaultAssets)' == ''">true</XenoEnableDefaultAssets>
     <XenoEnableImplicitUsings Condition="'$(XenoEnableImplicitUsings)' == ''">true</XenoEnableImplicitUsings>
     <XenoEnableMedia Condition="'$(XenoEnableMedia)' == ''">false</XenoEnableMedia>
+    <!-- Opt-in: keep audio playing when the iOS app is in the background. -->
+    <XenoMediaBackgroundAudio Condition="'$(XenoMediaBackgroundAudio)' == ''">false</XenoMediaBackgroundAudio>
   </PropertyGroup>
   <ItemGroup>
     <ProjectCapability Include="XenoUI" />

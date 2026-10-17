@@ -16,6 +16,8 @@ namespace XenoUI.BuildTasks
         public string AppId { get; set; }
         public string AppName { get; set; }
         public ITaskItem[] Permissions { get; set; }
+        /// <summary>Semicolon-separated UIBackgroundModes values (iOS only), for example <c>audio</c>.</summary>
+        public string BackgroundModes { get; set; }
         [Output] public string ManifestPath { get; set; }
 
         public override bool Execute()
@@ -51,6 +53,7 @@ namespace XenoUI.BuildTasks
                         if (string.IsNullOrWhiteSpace(reason)) throw new InvalidDataException("An iOS permission requires a non-empty Reason.");
                         SetPlistString(dictionary, key, reason);
                     }
+                    AddBackgroundModes(dictionary);
                 }
                 else throw new InvalidOperationException("Unsupported manifest platform: " + Platform);
                 Directory.CreateDirectory(Path.GetDirectoryName(ManifestPath));
@@ -59,6 +62,26 @@ namespace XenoUI.BuildTasks
                 return true;
             }
             catch (Exception error) { Log.LogErrorFromException(error, true); return false; }
+        }
+
+        private void AddBackgroundModes(XElement dictionary)
+        {
+            var modes = (BackgroundModes ?? string.Empty)
+                .Split(new[] { ';' }, StringSplitOptions.RemoveEmptyEntries)
+                .Select(mode => mode.Trim()).Where(mode => mode.Length > 0).Distinct().ToList();
+            if (modes.Count == 0) return;
+            var key = dictionary.Elements("key").FirstOrDefault(x => x.Value == "UIBackgroundModes");
+            XElement array;
+            if (key == null)
+            {
+                array = new XElement("array");
+                dictionary.Add(new XElement("key", "UIBackgroundModes"), array);
+            }
+            else array = key.ElementsAfterSelf().FirstOrDefault(x => x.Name.LocalName == "array")
+                ?? throw new InvalidDataException("UIBackgroundModes must be an array.");
+            foreach (var mode in modes)
+                if (!array.Elements("string").Any(x => x.Value == mode))
+                    array.Add(new XElement("string", mode));
         }
 
         private static void SetPlistString(XElement dictionary, string key, string value)

@@ -66,6 +66,9 @@
     <Error Code="XENO001" Condition="'$(_XenoPlatform)' != 'android' and '$(_XenoPlatform)' != 'ios'" Text="Xeno.SDK supports Android and iOS application TFMs. Set TargetFramework or TargetFrameworks explicitly." />
     <Error Code="XENO002" Condition="'$(XenoUseProjectReferences)' == 'true' and !Exists('$(XenoSourceRoot)/XenoUI.Core/XenoUI.Core.csproj')" Text="Source development mode requires XenoSourceRoot pointing to a XenoUI checkout." />
   </Target>
+  <PropertyGroup Condition="'$(_XenoPlatform)' == 'ios' and '$(XenoEnableMedia)' == 'true' and '$(XenoMediaBackgroundAudio)' == 'true'">
+    <_XenoIosBackgroundModes>audio</_XenoIosBackgroundModes>
+  </PropertyGroup>
   <Target Name="_XenoGeneratePlatformManifest" BeforeTargets="PrepareForBuild;_DetectAppManifest;_GetAndroidPackageName" Condition="'$(DesignTimeBuild)' != 'true' and '$(IsCrossTargetingBuild)' != 'true'">
     <GeneratePlatformManifest Condition="'$(_XenoPlatform)' == 'android' and '@(XenoPermission)' != ''"
       Platform="android" SourceManifest="$(_XenoAndroidManifestSource)" OutputManifest="$([MSBuild]::NormalizePath('$(MSBuildProjectDirectory)', '$(IntermediateOutputPath)', 'xeno', 'AndroidManifest.xml'))" Permissions="@(XenoPermission)">
@@ -75,9 +78,9 @@
       <AndroidManifest>$([MSBuild]::MakeRelative('$(MSBuildProjectDirectory)', '$(_XenoGeneratedAndroidManifest)'))</AndroidManifest>
     </PropertyGroup>
     <GeneratePlatformManifest Condition="'$(_XenoPlatform)' == 'ios' and '$(_XenoGenerateDefaultPlist)' == 'true'"
-      Platform="ios" SourceManifest="$(XenoSdkRoot)platforms/ios/Info.plist" OutputManifest="$(AppBundleManifest)" AppId="$(ApplicationId)" AppName="$(XenoAppName)" Permissions="@(XenoPermission)" />
-    <GeneratePlatformManifest Condition="'$(_XenoPlatform)' == 'ios' and '$(_XenoGenerateDefaultPlist)' != 'true' and '@(XenoPermission)' != ''"
-      Platform="ios" SourceManifest="$([MSBuild]::NormalizePath('$(MSBuildProjectDirectory)', '$(AppBundleManifest)'))" OutputManifest="$([MSBuild]::NormalizePath('$(MSBuildProjectDirectory)', '$(IntermediateOutputPath)', 'xeno', 'Info.plist'))" Permissions="@(XenoPermission)">
+      Platform="ios" SourceManifest="$(XenoSdkRoot)platforms/ios/Info.plist" OutputManifest="$(AppBundleManifest)" AppId="$(ApplicationId)" AppName="$(XenoAppName)" Permissions="@(XenoPermission)" BackgroundModes="$(_XenoIosBackgroundModes)" />
+    <GeneratePlatformManifest Condition="'$(_XenoPlatform)' == 'ios' and '$(_XenoGenerateDefaultPlist)' != 'true' and ('@(XenoPermission)' != '' or '$(_XenoIosBackgroundModes)' != '')"
+      Platform="ios" SourceManifest="$([MSBuild]::NormalizePath('$(MSBuildProjectDirectory)', '$(AppBundleManifest)'))" OutputManifest="$([MSBuild]::NormalizePath('$(MSBuildProjectDirectory)', '$(IntermediateOutputPath)', 'xeno', 'Info.plist'))" Permissions="@(XenoPermission)" BackgroundModes="$(_XenoIosBackgroundModes)">
       <Output TaskParameter="ManifestPath" PropertyName="AppBundleManifest" />
     </GeneratePlatformManifest>
   </Target>
