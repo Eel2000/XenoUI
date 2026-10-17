@@ -13,7 +13,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-dotnet@v4
         with:
-          global-json-file: global.json
+          dotnet-version: 10.0.x
       - run: dotnet run --project tests/XenoUI.Core.RegressionTests
       - run: dotnet run --project tests/XenoUI.Tooling.RegressionTests
 
@@ -24,7 +24,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-dotnet@v4
         with:
-          global-json-file: global.json
+          dotnet-version: 10.0.x
       # The .NET iOS workload pins an exact Xcode: install the workload first,
       # then select the Xcode version its error message asks for if this fails.
       - run: dotnet workload install ios
