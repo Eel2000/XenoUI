@@ -376,6 +376,9 @@ public partial class XenoEngine : IDisposable
         public bool DestroyOutgoing;
     }
 
+    /// <summary>Which scene of a chrome transition is held opaque as a backdrop.</summary>
+    internal enum ChromeBackdrop : byte { None, Outgoing, Incoming }
+
     private struct ChromeTransitionRuntime
     {
         public bool IsActive;
@@ -388,6 +391,7 @@ public partial class XenoEngine : IDisposable
         public NavTransition? Spec;
         public SceneVisualState OutgoingVisual;
         public SceneVisualState IncomingVisual;
+        public ChromeBackdrop Backdrop;
     }
 
     private ChromeTransitionRuntime _chromeTransition;
@@ -685,7 +689,7 @@ public partial class XenoEngine : IDisposable
 
     /// <summary>Replaces only the scaffold chrome; destination scenes stay mounted.</summary>
     internal RetainedSceneHandle ReplaceScaffoldChrome(Func<int> build, float contentInset,
-        NavTransition? transition = null)
+        NavTransition? transition = null, ChromeBackdrop backdrop = ChromeBackdrop.None)
     {
         ArgumentNullException.ThrowIfNull(build);
         try
@@ -719,7 +723,8 @@ public partial class XenoEngine : IDisposable
                     DurationTicks = Math.Max(1, (long)(duration.TotalSeconds * Stopwatch.Frequency)),
                     Spec = transition,
                     OutgoingVisual = SceneVisualState.Identity,
-                    IncomingVisual = SceneVisualState.Identity
+                    IncomingVisual = SceneVisualState.Identity,
+                    Backdrop = backdrop
                 };
                 NeedsAnimationFrame = true;
             }
@@ -2551,6 +2556,18 @@ public partial class XenoEngine : IDisposable
             float progress = Math.Clamp(elapsed / (float)_chromeTransition.DurationTicks, 0, 1);
             _chromeTransition.Spec!.Evaluate(progress,
                 ref _chromeTransition.OutgoingVisual, ref _chromeTransition.IncomingVisual);
+            // Drawer open/close: the bar is drawn by both scenes. Two translucent
+            // copies (or a bar sliding away) let the host background show through it
+            // halfway, a grey bar. Opening keeps the static outgoing bar opaque under
+            // the sliding one; closing shows the static incoming bar at once under
+            // the drawer sliding out.
+            if (_chromeTransition.Backdrop == ChromeBackdrop.Outgoing &&
+                _chromeTransition.IncomingVisual.Opacity is > 0f and < 1f &&
+                _chromeTransition.OutgoingVisual.Opacity is > 0f and < 1f)
+                _chromeTransition.OutgoingVisual.Opacity = 1f;
+            else if (_chromeTransition.Backdrop == ChromeBackdrop.Incoming &&
+                _chromeTransition.IncomingVisual.Opacity < 1f)
+                _chromeTransition.IncomingVisual.Opacity = 1f;
             EnsureRootLayout(_chromeTransition.OutgoingRoot, 0, logicalWidth, logicalHeight, force: false);
             EnsureRootLayout(_chromeTransition.IncomingRoot, 0, logicalWidth, logicalHeight, force: false);
             RenderSystem.RenderScene(canvas, XenoUICacheMemory, _chromeTransition.OutgoingRoot,

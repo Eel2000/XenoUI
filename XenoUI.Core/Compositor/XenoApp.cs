@@ -399,11 +399,13 @@ public abstract class XenoApp
         }
     }
 
-    internal void RebuildScaffoldChrome(NavTransition? transition = null)
+    internal void RebuildScaffoldChrome(NavTransition? transition = null,
+        XenoEngine.ChromeBackdrop backdrop = XenoEngine.ChromeBackdrop.None)
     {
         if (_scaffold == null || !_started || Engine == null) return;
         var chrome = Engine.ReplaceScaffoldChrome(() => _scaffold.BuildChrome(),
-            _scaffold.ContentInset, transition ?? _scaffold.ChromeTransition);
+            _scaffold.ContentInset, transition ?? _scaffold.ChromeTransition,
+            backdrop);
         _scaffold.SetChromeScene(chrome);
         _scaffold.InitializeChromeSelection();
         OnRebuildRequested?.Invoke();
