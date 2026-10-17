@@ -135,11 +135,20 @@ public sealed class LayoutDirectionCapability(bool isRightToLeft) : ILayoutDirec
 public interface IMotionPreferencesCapability : INativeCapability
 {
     bool ReducedMotion { get; }
+    event Action<bool>? Changed;
 }
 
 public sealed class MotionPreferencesCapability(bool reducedMotion) : IMotionPreferencesCapability
 {
-    public bool ReducedMotion { get; } = reducedMotion;
+    public bool ReducedMotion { get; private set; } = reducedMotion;
+    public event Action<bool>? Changed;
+
+    public void Update(bool reducedMotion)
+    {
+        if (reducedMotion == ReducedMotion) return;
+        ReducedMotion = reducedMotion;
+        Changed?.Invoke(reducedMotion);
+    }
 }
 
 /// <summary>Host-owned mutable endpoint; applications consume its read-only interface.</summary>

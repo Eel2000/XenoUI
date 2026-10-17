@@ -133,8 +133,11 @@ public abstract class XenoApp
             throw new InvalidOperationException("Only one NavigationScaffold can be attached to an app.");
         _scaffold = scaffold;
         scaffold.Attach(this, CreateScaffoldStack, ResolvePage);
-        scaffold.ReducedMotion |= Native.Get<
-            XenoUI.Core.NativeTunnel.IMotionPreferencesCapability>()?.ReducedMotion == true;
+        bool scaffoldReducedMotion = scaffold.ReducedMotion;
+        var motion = Native.Get<XenoUI.Core.NativeTunnel.IMotionPreferencesCapability>();
+        scaffold.ReducedMotion = scaffoldReducedMotion || motion?.ReducedMotion == true;
+        if (motion != null)
+            motion.Changed += reduced => scaffold.ReducedMotion = scaffoldReducedMotion || reduced;
         _windowMetrics = Native.Get<XenoUI.Core.NativeTunnel.IWindowMetricsCapability>();
         if (_windowMetrics != null)
         {

@@ -56,7 +56,8 @@ namespace XenoUI.Ios
         [Export("sceneWillResignActive:")]
         public void WillResignActive(UIScene scene)
         {
-            _xenoView?.HandleBackground();
+            // Also fires for Control Center, calls and the app switcher while the
+            // app is still visible: backgrounding waits for DidEnterBackground.
         }
 
         [Export("sceneWillEnterForeground:")]
@@ -72,6 +73,7 @@ namespace XenoUI.Ios
             // Called as the scene transitions from the foreground to the background.
             // Use this method to save data, release shared resources, and store enough scene-specific state information
             // to restore the scene back to its current state.
+            _xenoView?.HandleBackground();
         }
     }
 }
