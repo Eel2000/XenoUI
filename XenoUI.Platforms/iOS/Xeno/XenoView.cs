@@ -11,7 +11,7 @@ namespace XenoUI.Ios.Xeno;
 
 public class XenoView : UIViewController
 {
-    private SKGLView _skglView = null!;
+    private SKMetalView _surface = null!;
     private XenoEngine _engine = null!;
     private XenoApp _app = null!;
     private TextInputCoordinator _textInput = null!;
@@ -41,18 +41,16 @@ public class XenoView : UIViewController
     {
         base.LoadView();
         
-        // instantiate skia native IOS view
-        // _canvasView = new(View!.Frame)
-        // {
-        //     AutoresizingMask = UIViewAutoresizing.FlexibleWidth | UIViewAutoresizing.FlexibleHeight
-        // };
-        
-        _skglView = new(View!.Frame)
+        // Metal replaces the deprecated OpenGL ES surface. Frames are drawn on
+        // demand (SetNeedsDisplay), never at a continuous display rate.
+        _surface = new(View!.Frame)
         {
-            AutoresizingMask = UIViewAutoresizing.FlexibleWidth | UIViewAutoresizing.FlexibleHeight
+            AutoresizingMask = UIViewAutoresizing.FlexibleWidth | UIViewAutoresizing.FlexibleHeight,
+            Paused = true,
+            EnableSetNeedsDisplay = true
         };
         
-        View = _skglView;
+        View = _surface;
     }
 
     public override void ViewDidLoad()
@@ -69,7 +67,7 @@ public class XenoView : UIViewController
         _app.Native.Register<IUiDispatcherCapability>(new UiDispatcherCapability(BeginInvokeOnMainThread));
         _engine.ControlDispatcher = _app.Native.Require<IUiDispatcherCapability>();
         _app.Native.Register<INavigationPlatformCapability>(new NavigationPlatformCapability(false));
-        _app.Native.Register<ITextInputCapability>(new IosTextInputCapability(_skglView));
+        _app.Native.Register<ITextInputCapability>(new IosTextInputCapability(_surface));
         _app.Native.Register<IClipboardCapability>(new IosClipboardCapability());
         _motion = new MotionPreferencesCapability(UIAccessibility.IsReduceMotionEnabled);
         _app.Native.Register<IMotionPreferencesCapability>(_motion);
@@ -93,7 +91,7 @@ public class XenoView : UIViewController
         _app.OnRebuildRequested = () => BeginInvokeOnMainThread(() =>
         {
             if (_runtimeReleased) return;
-            _skglView.SetNeedsDisplay();
+            _surface.SetNeedsDisplay();
             UpdateBackGesture();
         });
 
@@ -105,7 +103,7 @@ public class XenoView : UIViewController
         _app.InitialBuild();
 
         // _canvasView.PaintSurface += OnPaintSurface;
-        _skglView.PaintSurface += OnPaintSkglSurface;
+        _surface.PaintSurface += OnPaintSurface;
 
         _backGestureDelegate = new BackGestureDelegate(this);
         _backGesture = new UIScreenEdgePanGestureRecognizer(OnBackGesture)
@@ -128,14 +126,14 @@ public class XenoView : UIViewController
     // like Android's system back. Re-armed whenever direction or drawer change.
     private void UpdateBackGesture()
     {
-        if (_backGesture is null || _skglView is null) return;
+        if (_backGesture is null || _surface is null) return;
         bool fromRight = IsRightToLeft();
         if (fromRight != _backGestureFromRight || _backGesture.View is null)
         {
-            _skglView.RemoveGestureRecognizer(_backGesture);
+            _surface.RemoveGestureRecognizer(_backGesture);
             _backGestureFromRight = fromRight;
             _backGesture.Edges = fromRight ? UIRectEdge.Right : UIRectEdge.Left;
-            _skglView.AddGestureRecognizer(_backGesture);
+            _surface.AddGestureRecognizer(_backGesture);
         }
     }
 
@@ -151,7 +149,7 @@ public class XenoView : UIViewController
     {
         if (gesture.State != UIGestureRecognizerState.Ended || _runtimeReleased) return;
         _app.TryGoBack();
-        _skglView.SetNeedsDisplay();
+        _surface.SetNeedsDisplay();
     }
 
     private sealed class BackGestureDelegate(XenoView owner) : UIGestureRecognizerDelegate
@@ -187,7 +185,7 @@ public class XenoView : UIViewController
         }
     }
 
-    private void OnRedrawRequested() => BeginInvokeOnMainThread(_skglView.SetNeedsDisplay);
+    private void OnRedrawRequested() => BeginInvokeOnMainThread(_surface.SetNeedsDisplay);
 
     public override void ViewDidLayoutSubviews()
     {
@@ -204,9 +202,11 @@ public class XenoView : UIViewController
         }
         _layoutDirection.Update(IsRightToLeft());
         UpdateBackGesture();
-        _windowMetrics.Update((float)_skglView.Bounds.Width,
-            (float)_skglView.Bounds.Height, _engine.ScreenDensity,
-            (float)_skglView.SafeAreaInsets.Bottom);
+        _windowMetrics.Update((float)_surface.Bounds.Width,
+            (float)_surface.Bounds.Height, _engine.ScreenDensity,
+            (float)_surface.SafeAreaInsets.Bottom);
+        // The Metal view is paused and draws on demand: a new size needs a frame.
+        _surface.SetNeedsDisplay();
         UpdateKeyboardInset();
     }
 
@@ -220,7 +220,7 @@ public class XenoView : UIViewController
     {
         if (_runtimeReleased || _app is null) return;
         _app.HandleForeground();
-        _skglView.SetNeedsDisplay();
+        _surface.SetNeedsDisplay();
     }
 
     public void HandleBackground()
@@ -237,17 +237,17 @@ public class XenoView : UIViewController
 
     private void UpdateKeyboardInset()
     {
-        if (_engine == null || _skglView == null || _skglView.Window == null) return;
-        var keyboard = _skglView.ConvertRectFromCoordinateSpace(
+        if (_engine == null || _surface == null || _surface.Window == null) return;
+        var keyboard = _surface.ConvertRectFromCoordinateSpace(
             _keyboardFrameOnScreen, UIScreen.MainScreen.CoordinateSpace);
-        var bounds = _skglView.Bounds;
+        var bounds = _surface.Bounds;
         // Only a docked keyboard reduces the whole canvas viewport. Floating
         // keyboards need caret-specific avoidance rather than a bottom inset.
         double overlap = keyboard.Left < bounds.Right && keyboard.Right > bounds.Left &&
             keyboard.Bottom >= bounds.Bottom - 1
             ? Math.Max(0, bounds.Bottom - Math.Max(bounds.Top, keyboard.Top)) : 0;
         _engine.SetViewportBottomInset((float)overlap);
-        _skglView.SetNeedsDisplay();
+        _surface.SetNeedsDisplay();
     }
 
     // ─── Touch handling ────────────────────────────────────────────
@@ -263,9 +263,9 @@ public class XenoView : UIViewController
         if (_activeTouch == null && touches.AnyObject is UITouch touch)
         {
             _activeTouch = touch;
-            var point = touch.LocationInView(_skglView);
+            var point = touch.LocationInView(_surface);
             _engine.HandlePointerDown((float)point.X, (float)point.Y, Millis(touch));
-            _skglView.SetNeedsDisplay();
+            _surface.SetNeedsDisplay();
         }
     }
 
@@ -276,9 +276,9 @@ public class XenoView : UIViewController
         if (_activeTouch is { } touch && touches.Contains(touch))
         {
             _activeTouch = null;
-            var point = touch.LocationInView(_skglView);
+            var point = touch.LocationInView(_surface);
             _engine.HandlePointerUp((float)point.X, (float)point.Y, Millis(touch));
-            _skglView.SetNeedsDisplay();
+            _surface.SetNeedsDisplay();
         }
     }
 
@@ -294,13 +294,13 @@ public class XenoView : UIViewController
             {
                 for (int i = 0; i < samples.Length - 1; i++)
                 {
-                    var p = samples[i].LocationInView(_skglView);
+                    var p = samples[i].LocationInView(_surface);
                     _engine.HandlePointerMove((float)p.X, (float)p.Y, Millis(samples[i]));
                 }
             }
-            var point = touch.LocationInView(_skglView);
+            var point = touch.LocationInView(_surface);
             _engine.HandlePointerMove((float)point.X, (float)point.Y, Millis(touch));
-            _skglView.SetNeedsDisplay();
+            _surface.SetNeedsDisplay();
         }
     }
 
@@ -311,7 +311,7 @@ public class XenoView : UIViewController
         if (_activeTouch == null || !touches.Contains(_activeTouch)) return;
         _activeTouch = null;
         _engine.HandlePointerCancel();
-        _skglView.SetNeedsDisplay();
+        _surface.SetNeedsDisplay();
     }
 
     private void UpdateTextGeometry()
@@ -323,7 +323,7 @@ public class XenoView : UIViewController
             BeginInvokeOnMainThread(() => _textInput.UpdateGeometry(geometry));
     }
 
-    private void OnPaintSkglSurface(object? sender, SKPaintGLSurfaceEventArgs e)
+    private void OnPaintSurface(object? sender, SKPaintMetalSurfaceEventArgs e)
     {
         float physicalWidth = e.Info.Width;
         float physicalHeight = e.Info.Height;
@@ -338,7 +338,7 @@ public class XenoView : UIViewController
 
         // Keep rendering if momentum scroll or bounce animation is active
         if (_engine.NeedsAnimationFrame)
-            _skglView.SetNeedsDisplay();
+            _surface.SetNeedsDisplay();
     }
     
     protected override void Dispose(bool disposing)
@@ -348,7 +348,7 @@ public class XenoView : UIViewController
             _runtimeReleased = true;
             if (_backGesture is not null)
             {
-                _skglView?.RemoveGestureRecognizer(_backGesture);
+                _surface?.RemoveGestureRecognizer(_backGesture);
                 _backGesture.Dispose();
                 _backGesture = null;
             }
@@ -364,8 +364,8 @@ public class XenoView : UIViewController
             _keyboardFrameObserver?.Dispose();
             _keyboardFrameObserver = null;
             _textInput?.Dispose();
-            if (_skglView is not null)
-                _skglView.PaintSurface -= OnPaintSkglSurface;
+            if (_surface is not null)
+                _surface.PaintSurface -= OnPaintSurface;
             _app?.Detach();
             _engine?.Dispose();
         }
