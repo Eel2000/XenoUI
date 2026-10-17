@@ -609,6 +609,53 @@ internal static class FrameworkContractsTests
             });
         }
     }
+    /// <summary>
+    /// A modal drawer opened over a bottom bar dims the bar under its scrim. The bar
+    /// used to vanish, leaving the host background (a flat grey block) in its place.
+    /// </summary>
+    internal static void OpenDrawerKeepsTheBottomBarUnderTheScrim()
+    {
+        using var bitmap = new SKBitmap(360, 800);
+        using var canvas = new SKCanvas(bitmap);
+        using var engine = new XenoEngine();
+        var app = new VisibleBarDrawerApp { Engine = engine };
+        app.InitialBuild();
+        canvas.Clear(SKColors.Transparent);
+        engine.Refresh(canvas, 360, 800);
+        var closed = bitmap.GetPixel(300, 770);
+        Check(closed.Red > 200 && closed.Green < 30, $"The closed bar is not painted ({closed})");
+
+        app.Navigation.OpenDrawer();
+        canvas.Clear(SKColors.Transparent);
+        engine.Refresh(canvas, 360, 800);
+        var open = bitmap.GetPixel(300, 770);
+        Check(open.Red > 60 && open.Green < 10 && open.Alpha > 200,
+            $"The bar did not stay under the scrim ({open})");
+
+        app.Navigation.CloseDrawer();
+        canvas.Clear(SKColors.Transparent);
+        engine.Refresh(canvas, 360, 800);
+        var reopened = bitmap.GetPixel(300, 770);
+        Check(reopened.Red > 200 && reopened.Green < 30, $"The bar did not return when the drawer closed ({reopened})");
+    }
+
+    private sealed class VisibleBarDrawerApp : XenoApp
+    {
+        public NavigationScaffoldState Navigation { get; private set; } = null!;
+        public override void OnStart()
+        {
+            Page<EmptyPage>();
+            Navigation = new NavigationScaffoldState(NavigationDestination.For<EmptyPage>("Home", new IconDef("H", "test")))
+            {
+                Mode = NavigationMode.BottomBar, EnableModalDrawer = true,
+                DestinationTransition = NavTransitions.None, ChromeTransition = NavTransitions.None,
+                DrawerOpenTransition = NavTransitions.None, DrawerCloseTransition = NavTransitions.None,
+                BottomBar = _ => Compose.Box(360, 64).Background(0xFFFF0000)
+            };
+            UseNavigationScaffold(Navigation);
+        }
+    }
+
     private sealed class InsetsApp : XenoApp
     {
         public override void OnStart()

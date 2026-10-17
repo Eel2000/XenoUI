@@ -178,6 +178,13 @@ public sealed class NavigationScaffoldState
     private NavigationSelectionTransition? _chromeSelectionTransition;
     private float _safeAreaBottom;
     private bool[]? _fabVisible;
+    // Registrations of the bottom bar kept visible under an open modal drawer.
+    // They are applied separately so they never replace the drawer's own.
+    private NavigationChromeItemHandles[]? _underlayItems;
+    private bool[]? _underlayFabVisible;
+    private EntityHandle _underlayFab = EntityHandle.None;
+    private EntityHandle _underlayIndicator = EntityHandle.None;
+    private NavigationSelectionTransition? _underlayTransition;
     private Func<Type, object>? _createStack;
     private XenoApp? _app;
     private int _selectedIndex;
@@ -562,7 +569,7 @@ public sealed class NavigationScaffoldState
         app.Engine.ConfigureScaffoldContent(EffectiveMode, ContentOverlaysNavigationBar);
         var context = new NavigationPresentationContext(app, this, _destinations,
             _selectedIndex, _isDrawerOpen ? NavigationMode.Drawer : EffectiveMode, _windowSizeClass, app.ActivePage!);
-        if (_isDrawerOpen) return BuildDrawerOverlay(context);
+        if (_isDrawerOpen) return BuildDrawerOpenChrome(context);
         if (EffectiveMode == NavigationMode.BottomBar)
         {
             var bar = BuildContentBottomBar(context);
@@ -585,6 +592,47 @@ public sealed class NavigationScaffoldState
                 fabRow.CrossAxis(CrossAxisAlignment.End))
             .Padding(Spacing.Only(right: 20, bottom: 20))
             .CrossAxis(CrossAxisAlignment.Stretch))
+            .CrossAxis(CrossAxisAlignment.Stretch);
+    }
+
+    /// <summary>
+    /// With a bottom bar, a modal drawer opens over the bar: the scrim dims it
+    /// instead of exposing the host background where the bar was (a flat grey
+    /// block). The bar is rebuilt beneath the scrim with its own registrations.
+    /// </summary>
+    private XenoComponent BuildDrawerOpenChrome(in NavigationPresentationContext drawerContext)
+    {
+        if (EffectiveMode != NavigationMode.BottomBar) return BuildDrawerOverlay(drawerContext);
+        var app = _app!;
+        var barContext = new NavigationPresentationContext(app, this, _destinations,
+            _selectedIndex, EffectiveMode, _windowSizeClass, app.ActivePage!);
+        var drawerItems = _chromeItems;
+        var drawerFabVisible = _fabVisible;
+        _chromeItems = new NavigationChromeItemHandles[_destinations.Length];
+        _fabVisible = new bool[_destinations.Length];
+        XenoComponent bar, row;
+        try
+        {
+            bar = BuildContentBottomBar(barContext);
+            row = FloatingActionButton == null ? XenoComponent.None :
+                BuildFabRow(barContext).Margin(Spacing.Only(right: 20, bottom: FabBottomBarGap));
+        }
+        finally
+        {
+            _underlayItems = _chromeItems;
+            _underlayFabVisible = _fabVisible;
+            _underlayFab = _fabHandle;
+            _underlayIndicator = _sharedIndicatorHandle;
+            _underlayTransition = _chromeSelectionTransition;
+            _chromeItems = drawerItems;
+            _fabVisible = drawerFabVisible;
+            _fabHandle = EntityHandle.None;
+            _sharedIndicatorHandle = EntityHandle.None;
+            _chromeSelectionTransition = null;
+        }
+        var underlay = Compose.Column(Compose.Spacer(), row, bar)
+            .CrossAxis(CrossAxisAlignment.Stretch);
+        return Compose.ZStack(underlay, BuildDrawerOverlay(drawerContext))
             .CrossAxis(CrossAxisAlignment.Stretch);
     }
 
@@ -628,6 +676,21 @@ public sealed class NavigationScaffoldState
             engine.ApplyNavigationSelectionState(_chromeItems[i], _sharedIndicatorHandle,
                 _fabHandle,
                 i == _selectedIndex, fabVisible, transition);
+        InitializeUnderlaySelection();
+    }
+
+    private void InitializeUnderlaySelection()
+    {
+        var engine = _app?.Engine;
+        if (engine == null || _underlayItems == null) return;
+        Type page = _destinations[_selectedIndex].PageType;
+        var transition = _selectionTransitions.TryGetValue((page, page), out var pair) ? pair
+            : _destinations[_selectedIndex].SelectionTransition is { } destination ? destination
+            : _underlayTransition ?? BottomBarSelectionTransition ?? _selectionTransition;
+        bool fabVisible = _underlayFabVisible != null && _underlayFabVisible[_selectedIndex];
+        for (int i = 0; i < _underlayItems.Length; i++)
+            engine.ApplyNavigationSelectionState(_underlayItems[i], _underlayIndicator,
+                _underlayFab, i == _selectedIndex, fabVisible, transition);
     }
 
     internal NavigationSelectionTransition ResolveSelectionTransition(int from, int to)
@@ -709,6 +772,11 @@ public sealed class NavigationScaffoldState
         _sharedIndicatorHandle = EntityHandle.None;
         _reservedBottomBar = -1;
         _chromeSelectionTransition = null;
+        _underlayItems = null;
+        _underlayFabVisible = null;
+        _underlayFab = EntityHandle.None;
+        _underlayIndicator = EntityHandle.None;
+        _underlayTransition = null;
     }
 
     private XenoComponent BuildBottomBar(in NavigationPresentationContext context)
@@ -781,7 +849,9 @@ public sealed class NavigationScaffoldState
     {
         if ((EffectiveMode != NavigationMode.Drawer && !EnableModalDrawer) || _isDrawerOpen == open) return;
         _isDrawerOpen = open;
-        _app?.RebuildScaffoldChrome(open ? _drawerOpenTransition : _drawerCloseTransition);
+        _app?.RebuildScaffoldChrome(open ? _drawerOpenTransition : _drawerCloseTransition,
+            EffectiveMode != NavigationMode.BottomBar ? XenoUI.Core.Pillars.XenoEngine.ChromeBackdrop.None
+                : open ? XenoUI.Core.Pillars.XenoEngine.ChromeBackdrop.Outgoing : XenoUI.Core.Pillars.XenoEngine.ChromeBackdrop.Incoming);
     }
 
     private XenoComponent BuildItem(int index, bool vertical, bool drawer, bool expand)
