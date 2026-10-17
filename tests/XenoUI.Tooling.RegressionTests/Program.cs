@@ -19,6 +19,26 @@ Equal(XenoDeviceState.Unauthorized, devices[2].State);
 
 Console.WriteLine("PASS Android device parsing");
 
+const string simctl = """
+    {"devices":{
+      "com.apple.CoreSimulator.SimRuntime.iOS-18-2":[
+        {"udid":"AAA","name":"iPhone 16 Pro","state":"Booted","isAvailable":true},
+        {"udid":"BBB","name":"iPad Air","state":"Shutdown","isAvailable":true},
+        {"udid":"CCC","name":"Broken","state":"Shutdown","isAvailable":false}],
+      "com.apple.CoreSimulator.SimRuntime.watchOS-11-0":[
+        {"udid":"DDD","name":"Watch","state":"Shutdown","isAvailable":true}]}}
+    """;
+var simulators = IosDeviceProvider.ParseDevices(simctl, "x86_64");
+Equal(2, simulators.Count);
+Equal("AAA", simulators[0].Id);
+Equal("ios", simulators[0].Platform);
+Equal(XenoDeviceState.Online, simulators[0].State);
+Equal(XenoDeviceState.Offline, simulators[1].State);
+Equal(18, simulators[0].ApiLevel);
+Equal("x86_64", simulators[0].Architectures[0]);
+
+Console.WriteLine("PASS iOS simulator parsing");
+
 static void Equal<T>(T expected, T actual)
 {
     if (!EqualityComparer<T>.Default.Equals(expected, actual))

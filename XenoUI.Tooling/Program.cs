@@ -53,11 +53,10 @@ internal static class XenoCli
             cancellation.Cancel();
         };
 
-        var provider = new AndroidDeviceProvider();
         string? previous = null;
         do
         {
-            var devices = await provider.GetDevicesAsync(cancellation.Token);
+            var devices = await GetAllDevicesAsync(cancellation.Token);
             var serialized = JsonSerializer.Serialize(devices, JsonOptions);
             if (!watch || serialized != previous)
             {
@@ -75,20 +74,49 @@ internal static class XenoCli
         return 0;
     }
 
+    // Android (adb) and, on macOS, the iOS Simulator. A missing toolchain only
+    // hides its own platform: Xcode-less Macs still list Android devices.
+    private static async Task<IReadOnlyList<XenoDevice>> GetAllDevicesAsync(
+        CancellationToken cancellationToken)
+    {
+        var devices = new List<XenoDevice>();
+        Exception? androidError = null, iosError = null;
+        try
+        {
+            devices.AddRange(await new AndroidDeviceProvider().GetDevicesAsync(cancellationToken));
+        }
+        catch (InvalidOperationException exception) { androidError = exception; }
+        if (IosDeviceProvider.IsSupported)
+        {
+            try
+            {
+                devices.AddRange(await new IosDeviceProvider().GetDevicesAsync(cancellationToken));
+            }
+            catch (InvalidOperationException exception) { iosError = exception; }
+        }
+        if (devices.Count == 0 && (androidError ?? iosError) is { } error)
+            throw error;
+        return devices;
+    }
+
     private static async Task<int> RunProjectAsync(string[] args)
     {
         var project = GetOption(args, "--project")
             ?? throw new ArgumentException("--project <path> is required.");
         var device = GetOption(args, "--device")
             ?? throw new ArgumentException("--device <id> is required.");
-        var framework = GetOption(args, "--framework") ?? "net10.0-android";
+        var frameworkOption = GetOption(args, "--framework");
         var configuration = GetOption(args, "--configuration") ?? "Debug";
         var noBuild = args.Contains("--no-build", StringComparer.OrdinalIgnoreCase);
 
-        var provider = new AndroidDeviceProvider();
-        var available = await provider.GetDevicesAsync();
+        var available = await GetAllDevicesAsync(CancellationToken.None);
         var target = available.FirstOrDefault(candidate => candidate.Id == device)
             ?? throw new InvalidOperationException($"Device '{device}' is not connected.");
+        if (target.Platform == "ios")
+            return await RunIosProjectAsync(project, target,
+                frameworkOption ?? "net10.0-ios", configuration, noBuild);
+        var framework = frameworkOption ?? "net10.0-android";
+        var provider = new AndroidDeviceProvider();
         if (target.State != XenoDeviceState.Online)
             throw new InvalidOperationException($"Device '{device}' is {target.State.ToString().ToLowerInvariant()}.");
 
@@ -115,6 +143,44 @@ internal static class XenoCli
         await provider.StartApplicationAsync(device, applicationId);
         Console.WriteLine($"Started {applicationId} on {target.Name} ({device}).");
         return 0;
+    }
+
+    private static async Task<int> RunIosProjectAsync(string project, XenoDevice target,
+        string framework, string configuration, bool noBuild)
+    {
+        var projectPath = Path.GetFullPath(project);
+        var runtimeIdentifier = IosDeviceProvider.RuntimeIdentifier();
+        if (!noBuild)
+        {
+            var buildExitCode = await RunProcessAsync("dotnet",
+                ["build", projectPath, "-f", framework, "-c", configuration, "-r", runtimeIdentifier]);
+            if (buildExitCode != 0)
+                return buildExitCode;
+        }
+
+        var bundleId = await GetApplicationIdAsync(projectPath, framework);
+        var app = FindIosApp(projectPath, configuration, framework, runtimeIdentifier);
+        var provider = new IosDeviceProvider();
+        if (target.State != XenoDeviceState.Online)
+            await provider.BootAsync(target.Id);
+        await provider.InstallApplicationAsync(target.Id, app);
+        await provider.StartApplicationAsync(target.Id, bundleId);
+        Console.WriteLine($"Started {bundleId} on {target.Name} ({target.Id}).");
+        return 0;
+    }
+
+    private static string FindIosApp(string project, string configuration, string framework,
+        string runtimeIdentifier)
+    {
+        var projectDirectory = Path.GetDirectoryName(project)
+            ?? throw new InvalidOperationException("The project directory could not be resolved.");
+        var output = Path.Combine(projectDirectory, "bin", configuration, framework, runtimeIdentifier);
+        var app = Directory.Exists(output)
+            ? Directory.EnumerateDirectories(output, "*.app", SearchOption.TopDirectoryOnly)
+                .OrderByDescending(Directory.GetLastWriteTimeUtc)
+                .FirstOrDefault()
+            : null;
+        return app ?? throw new FileNotFoundException($"No .app bundle was produced in '{output}'.");
     }
 
     private static string FindSignedApk(
@@ -217,13 +283,13 @@ internal static class XenoCli
     {
         if (devices.Count == 0)
         {
-            Console.WriteLine("No Android devices found.");
+            Console.WriteLine("No devices found.");
             return;
         }
 
-        Console.WriteLine("ID\tNAME\tTYPE\tSTATE\tAPI\tARCHITECTURES");
+        Console.WriteLine("ID\tNAME\tPLATFORM\tTYPE\tSTATE\tAPI\tARCHITECTURES");
         foreach (var device in devices)
-            Console.WriteLine($"{device.Id}\t{device.Name}\t{(device.IsEmulator ? "emulator" : "physical")}\t{device.State.ToString().ToLowerInvariant()}\t{device.ApiLevel}\t{string.Join(',', device.Architectures)}");
+            Console.WriteLine($"{device.Id}\t{device.Name}\t{device.Platform}\t{(device.IsEmulator ? "emulator" : "physical")}\t{device.State.ToString().ToLowerInvariant()}\t{device.ApiLevel}\t{string.Join(',', device.Architectures)}");
     }
 
     private static int Fail(string message)
@@ -237,6 +303,8 @@ internal static class XenoCli
         XenoUI developer tooling
 
           xeno devices [--json] [--watch]
-          xeno run --project <path> --device <id> [--framework net10.0-android] [--configuration Debug] [--no-build]
+          xeno run --project <path> --device <id> [--framework net10.0-android|net10.0-ios] [--configuration Debug] [--no-build]
+
+        iOS support covers the Simulator (macOS with Xcode); physical devices are not supported yet.
         """);
 }
