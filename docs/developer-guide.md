@@ -168,7 +168,7 @@ dotnet restore samples/SampleApp/SampleApp.csproj -p:TargetFramework=net10.0-ios
 dotnet build samples/SampleApp/SampleApp.csproj -f net10.0-ios
 ```
 
-Le CLI `xeno devices` liste les simulateurs iOS et `xeno run --framework net10.0-ios --device <udid>` compile, installe et lance l’application dans le Simulateur (macOS et Xcode requis). Les appareils iOS physiques ne sont pas pris en charge : utilisez les outils .NET/iOS et Xcode pour les signer et les lancer. Ne considérez pas une compilation iOS depuis Windows comme une validation runtime.
+Le CLI `xeno devices` liste les simulateurs iOS et `xeno run --framework net10.0-ios --device <udid>` compile, installe et lance l’application dans le Simulateur (macOS et Xcode requis). Les appareils iOS appairés (`devicectl`) sont listés et pris en charge par `run`, à condition que le projet soit déjà signé et provisionné (profil, équipe) ; `xeno` ne gère pas la signature. Ne considérez pas une compilation iOS depuis Windows comme une validation runtime.
 
 ## 6. Modèle de composition
 

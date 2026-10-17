@@ -5,8 +5,9 @@ using System.Text.Json;
 namespace XenoUI.Tooling.Devices;
 
 /// <summary>
-/// iOS Simulator provider backed by <c>xcrun simctl</c>. Physical iOS devices
-/// are not supported yet: they need <c>devicectl</c> signing and provisioning.
+/// iOS provider: simulators through <c>xcrun simctl</c> and paired physical
+/// devices through <c>xcrun devicectl</c> (Xcode 15+). Running on a physical
+/// device needs a project that is already signed and provisioned.
 /// </summary>
 public sealed class IosDeviceProvider
 {
@@ -19,7 +20,86 @@ public sealed class IosDeviceProvider
         if (result.ExitCode != 0)
             throw new InvalidOperationException(
                 $"xcrun simctl failed (is Xcode installed?): {result.Error.Trim()}");
-        return ParseDevices(result.Output, HostArchitecture());
+        var devices = new List<XenoDevice>(ParseDevices(result.Output, HostArchitecture()));
+        try { devices.AddRange(await GetPhysicalDevicesAsync(cancellationToken)); }
+        catch (InvalidOperationException) { /* no devicectl: simulators still work */ }
+        return devices;
+    }
+
+    private async Task<IReadOnlyList<XenoDevice>> GetPhysicalDevicesAsync(
+        CancellationToken cancellationToken)
+    {
+        var output = Path.Combine(Path.GetTempPath(), $"xeno-devicectl-{Guid.NewGuid():N}.json");
+        try
+        {
+            var result = await RunXcrunAsync(
+                ["devicectl", "list", "devices", "--json-output", output], cancellationToken);
+            if (result.ExitCode != 0 || !File.Exists(output))
+                throw new InvalidOperationException(result.Error.Trim());
+            return ParsePhysicalDevices(await File.ReadAllTextAsync(output, cancellationToken));
+        }
+        finally { if (File.Exists(output)) File.Delete(output); }
+    }
+
+    /// <summary>Parses <c>xcrun devicectl list devices --json-output</c> files.</summary>
+    public static IReadOnlyList<XenoDevice> ParsePhysicalDevices(string json)
+    {
+        var devices = new List<XenoDevice>();
+        using var document = JsonDocument.Parse(json);
+        if (!document.RootElement.TryGetProperty("result", out var result) ||
+            !result.TryGetProperty("devices", out var list))
+            return devices;
+
+        foreach (var entry in list.EnumerateArray())
+        {
+            var hardware = entry.TryGetProperty("hardwareProperties", out var h) ? h : default;
+            if (hardware.ValueKind == JsonValueKind.Object &&
+                hardware.TryGetProperty("platform", out var platform) &&
+                platform.GetString() != "iOS")
+                continue; // watchOS, tvOS, visionOS...
+            var id = entry.TryGetProperty("identifier", out var identifier) ? identifier.GetString() : null;
+            if (id is null) continue;
+            var properties = entry.TryGetProperty("deviceProperties", out var p) ? p : default;
+            var name = properties.ValueKind == JsonValueKind.Object &&
+                properties.TryGetProperty("name", out var n) ? n.GetString() : null;
+            int? version = null;
+            if (properties.ValueKind == JsonValueKind.Object &&
+                properties.TryGetProperty("osVersionNumber", out var os) &&
+                int.TryParse(os.GetString()?.Split('.')[0], out var major))
+                version = major;
+            string? model = hardware.ValueKind == JsonValueKind.Object &&
+                hardware.TryGetProperty("productType", out var type) ? type.GetString() : null;
+            string? cpu = hardware.ValueKind == JsonValueKind.Object &&
+                hardware.TryGetProperty("cpuType", out var cpuType) &&
+                cpuType.TryGetProperty("name", out var cpuName) ? cpuName.GetString() : null;
+            var tunnel = entry.TryGetProperty("connectionProperties", out var c) &&
+                c.TryGetProperty("tunnelState", out var t) ? t.GetString() : null;
+            devices.Add(new XenoDevice(id, "ios", name ?? model ?? id, model, false,
+                tunnel == "connected" ? XenoDeviceState.Online : XenoDeviceState.Offline,
+                version, cpu is null ? [] : [cpu]));
+        }
+
+        return devices;
+    }
+
+    public async Task InstallPhysicalApplicationAsync(string deviceId, string appPath,
+        CancellationToken cancellationToken = default)
+    {
+        var result = await RunXcrunAsync(["devicectl", "device", "install", "app",
+            "--device", deviceId, Path.GetFullPath(appPath)], cancellationToken);
+        if (result.ExitCode != 0)
+            throw new InvalidOperationException(
+                $"Unable to install '{appPath}' on '{deviceId}': {(result.Error + result.Output).Trim()}");
+    }
+
+    public async Task StartPhysicalApplicationAsync(string deviceId, string bundleId,
+        CancellationToken cancellationToken = default)
+    {
+        var result = await RunXcrunAsync(["devicectl", "device", "process", "launch",
+            "--device", deviceId, bundleId], cancellationToken);
+        if (result.ExitCode != 0)
+            throw new InvalidOperationException(
+                $"Unable to launch '{bundleId}' on '{deviceId}': {(result.Error + result.Output).Trim()}");
     }
 
     public async Task BootAsync(string udid, CancellationToken cancellationToken = default)
@@ -96,7 +176,11 @@ public sealed class IosDeviceProvider
         return devices;
     }
 
-    private static async Task<ProcessResult> RunSimctlAsync(
+    private static Task<ProcessResult> RunSimctlAsync(
+        IReadOnlyList<string> arguments, CancellationToken cancellationToken) =>
+        RunXcrunAsync(["simctl", .. arguments], cancellationToken);
+
+    private static async Task<ProcessResult> RunXcrunAsync(
         IReadOnlyList<string> arguments, CancellationToken cancellationToken)
     {
         var startInfo = new ProcessStartInfo("xcrun")
@@ -106,7 +190,6 @@ public sealed class IosDeviceProvider
             UseShellExecute = false,
             CreateNoWindow = true
         };
-        startInfo.ArgumentList.Add("simctl");
         foreach (var argument in arguments)
             startInfo.ArgumentList.Add(argument);
 

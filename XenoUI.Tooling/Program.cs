@@ -149,7 +149,8 @@ internal static class XenoCli
         string framework, string configuration, bool noBuild)
     {
         var projectPath = Path.GetFullPath(project);
-        var runtimeIdentifier = IosDeviceProvider.RuntimeIdentifier();
+        // Physical devices are arm64 and need a signed, provisioned project.
+        var runtimeIdentifier = target.IsEmulator ? IosDeviceProvider.RuntimeIdentifier() : "ios-arm64";
         if (!noBuild)
         {
             var buildExitCode = await RunProcessAsync("dotnet",
@@ -161,10 +162,21 @@ internal static class XenoCli
         var bundleId = await GetApplicationIdAsync(projectPath, framework);
         var app = FindIosApp(projectPath, configuration, framework, runtimeIdentifier);
         var provider = new IosDeviceProvider();
-        if (target.State != XenoDeviceState.Online)
-            await provider.BootAsync(target.Id);
-        await provider.InstallApplicationAsync(target.Id, app);
-        await provider.StartApplicationAsync(target.Id, bundleId);
+        if (!target.IsEmulator)
+        {
+            if (target.State != XenoDeviceState.Online)
+                throw new InvalidOperationException(
+                    $"Device '{target.Name}' is not connected. Unlock it and connect it by cable or Wi-Fi.");
+            await provider.InstallPhysicalApplicationAsync(target.Id, app);
+            await provider.StartPhysicalApplicationAsync(target.Id, bundleId);
+        }
+        else
+        {
+            if (target.State != XenoDeviceState.Online)
+                await provider.BootAsync(target.Id);
+            await provider.InstallApplicationAsync(target.Id, app);
+            await provider.StartApplicationAsync(target.Id, bundleId);
+        }
         Console.WriteLine($"Started {bundleId} on {target.Name} ({target.Id}).");
         return 0;
     }
@@ -305,6 +317,7 @@ internal static class XenoCli
           xeno devices [--json] [--watch]
           xeno run --project <path> --device <id> [--framework net10.0-android|net10.0-ios] [--configuration Debug] [--no-build]
 
-        iOS support covers the Simulator (macOS with Xcode); physical devices are not supported yet.
+        iOS needs macOS with Xcode. It covers the Simulator and paired physical devices (devicectl);
+        a physical device needs a project that is already signed and provisioned.
         """);
 }

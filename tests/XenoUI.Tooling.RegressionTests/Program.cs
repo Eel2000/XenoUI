@@ -39,6 +39,28 @@ Equal("x86_64", simulators[0].Architectures[0]);
 
 Console.WriteLine("PASS iOS simulator parsing");
 
+const string devicectl = """
+    {"result":{"devices":[
+      {"identifier":"AAAA","connectionProperties":{"tunnelState":"connected"},
+       "deviceProperties":{"name":"Eli iPhone","osVersionNumber":"18.4.1"},
+       "hardwareProperties":{"platform":"iOS","productType":"iPhone13,2","cpuType":{"name":"arm64e"}}},
+      {"identifier":"BBBB","connectionProperties":{"tunnelState":"unavailable"},
+       "deviceProperties":{"name":"Old iPad","osVersionNumber":"17.0"},
+       "hardwareProperties":{"platform":"iOS","productType":"iPad8,1","cpuType":{"name":"arm64"}}},
+      {"identifier":"CCCC","connectionProperties":{"tunnelState":"connected"},
+       "deviceProperties":{"name":"Watch"},"hardwareProperties":{"platform":"watchOS"}}]}}
+    """;
+var physical = IosDeviceProvider.ParsePhysicalDevices(devicectl);
+Equal(2, physical.Count);
+Equal("Eli iPhone", physical[0].Name);
+Equal(false, physical[0].IsEmulator);
+Equal(XenoDeviceState.Online, physical[0].State);
+Equal(XenoDeviceState.Offline, physical[1].State);
+Equal(18, physical[0].ApiLevel);
+Equal("arm64e", physical[0].Architectures[0]);
+
+Console.WriteLine("PASS iOS physical device parsing");
+
 static void Equal<T>(T expected, T actual)
 {
     if (!EqualityComparer<T>.Default.Equals(expected, actual))

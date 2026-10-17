@@ -88,7 +88,7 @@ Ce document transforme l’audit du dépôt en décisions explicites. Il ne remp
 | P1 | composition statique globale | multi-engine non sûr | contexte explicite ou contrainte enforceable |
 | P1 | reconstruction totale | coût et churn grands écrans | métriques + stratégie keyed/subtree sûre |
 | P1 | style TextInput limité | API peu flexible | objet de style/thème documenté |
-| P1 | CLI Android et Simulateur iOS | iOS physique non intégré | provider `devicectl` et signature |
+| P1 | CLI Android, Simulateur iOS et appareils iOS appairés | signature iOS non gérée, `run` physique non éprouvé | validation sur appareil connecté |
 | P1 | incrémentalité fine des manifests SDK | tâche XML réévaluée à chaque build | inputs/outputs et diagnostics enrichis ; génération sous `obj` et absence de modification source déjà couvertes |
 | P2 | moteur layout maison non conforme documenté | cas flex complexes | suite conformité + décision Yoga |
 | P2 | extension VS Code prototype | DX fragile | tests Extension Host, publication/versioning |

@@ -93,7 +93,7 @@ Contraintes :
 - compilation/runtime sur macOS avec Xcode ;
 - signature/provisioning Apple pour appareils ;
 - `Info.plist` généré sous `obj` par le SDK si absent ; un plist personnalisé demeure prioritaire ;
-- `xeno devices/run` couvre le Simulateur iOS (`simctl`) mais pas les appareils iOS physiques (`devicectl`, signature) ;
+- `xeno devices/run` couvre le Simulateur iOS (`simctl`) et les appareils appairés (`devicectl`) ; la signature et le provisioning restent à la charge du projet, et le `run` physique n’a pas encore été éprouvé sur un appareil connecté ;
 - pas encore d’intégration navigation controller/interactive back équivalente à Android.
 
 L’architecture doit rester prête pour SceneDelegate/multi-window, mais `Compose.Engine` statique constitue aujourd’hui un obstacle au multi-engine simultané.
