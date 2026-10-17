@@ -168,7 +168,7 @@ dotnet restore samples/SampleApp/SampleApp.csproj -p:TargetFramework=net10.0-ios
 dotnet build samples/SampleApp/SampleApp.csproj -f net10.0-ios
 ```
 
-Le CLI `xeno devices` liste les simulateurs iOS et `xeno run --framework net10.0-ios --device <udid>` compile, installe et lance l’application dans le Simulateur (macOS et Xcode requis). Les appareils iOS appairés (`devicectl`) sont listés et pris en charge par `run`, à condition que le projet soit déjà signé et provisionné (profil, équipe) ; `xeno` ne gère pas la signature. Ne considérez pas une compilation iOS depuis Windows comme une validation runtime.
+Le CLI `xeno devices` liste les simulateurs iOS et `xeno run --framework net10.0-ios --device <udid>` compile, installe et lance l’application dans le Simulateur (macOS et Xcode requis). `--property Nom=Valeur` (répétable) transmet des propriétés MSBuild au build, par exemple quand le SDK .NET iOS exige un Xcode plus récent que celui installé. Les appareils iOS appairés (`devicectl`) sont listés et pris en charge par `run`, à condition que le projet soit déjà signé et provisionné (profil, équipe) ; `xeno` ne gère pas la signature. Ne considérez pas une compilation iOS depuis Windows comme une validation runtime.
 
 ## 6. Modèle de composition
 
@@ -313,7 +313,7 @@ Button("Retour", GoBack);
 
 Sur Android 7–12, l’hôte intercepte `OnBackPressed`. À partir d’Android 13, il enregistre un callback `OnBackInvokedDispatcher` seulement lorsque `CanGoBack` est vrai. `TryGoBack()` dépile une page ; à la racine, l’OS reprend son comportement normal.
 
-Sur iOS, un balayage depuis le bord (côté lecture, inversé en droite-à-gauche) appelle `TryGoBack()` à la fin du geste, sauf si le tiroir possède ce bord. Il n’anime pas la page sous le doigt : gardez aussi une action visible `GoBack()`.
+Sur iOS, un balayage depuis le bord (côté lecture, inversé en droite-à-gauche) fait suivre la `PopTransition` au doigt (`BeginInteractiveBack`, `UpdateInteractiveBack`, `EndInteractiveBack`), puis la valide au-delà de la moitié de la largeur ou sur un geste rapide, sinon l’annule en restaurant la pile et l’état des pages. Un pop instantané (`NavTransitions.None`) retombe sur `TryGoBack()`, et le geste est ignoré si le tiroir possède ce bord. Gardez aussi une action visible `GoBack()`.
 
 `Navigate<TPage>(transition, popTransition)` définit séparément l’aller et le retour, par exemple `Navigate<DetailsPage>(NavTransitions.SlideVertical(320), NavTransitions.Fade(220))` ; `NavigationOptions` reste accepté. Pour une navigation principale adaptative avec une pile par destination, BottomBar, Rail, Drawer permanent et FAB, consultez [Navigation et NavigationScaffold](navigation-scaffold.md).
 
