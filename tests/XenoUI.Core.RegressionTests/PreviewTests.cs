@@ -14,7 +14,10 @@ internal static class PreviewTests
         var image = PreviewRenderer.Render(entry, scale: 2);
         True(image.Succeeded, "Component preview failed: " + image.Error);
         Equal(720, image.PixelWidth, "Component preview is not device-wide");
-        True(image.Height is >= 100 and < 200, $"Component preview did not wrap its content ({image.Height}dp)");
+        // Content is 48dp of padding, 8dp of gap and two text lines: the line
+        // heights come from the platform's fallback font, so only the order of
+        // magnitude is stable (90dp on macOS, 100dp+ elsewhere). Full screen would be 800dp.
+        True(image.Height is >= 80 and < 200, $"Component preview did not wrap its content ({image.Height}dp)");
         using var bitmap = SKBitmap.Decode(image.Png);
         Equal(new SKColor(0xFF6D28D9), bitmap.GetPixel(20, 20), "Content was not painted");
     }
