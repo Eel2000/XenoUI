@@ -50,8 +50,10 @@ public class XenoView : UIViewController
         var frame = View!.Frame;
         var root = new UIView(frame)
         {
-            // What a page leaves unpainted (formerly the Skia clear colour).
-            BackgroundColor = UIColor.White,
+            // Transparent: a white host showed through translucent frames
+            // (cross-fades, scrims) as flashes. The page paints its own background.
+            BackgroundColor = UIColor.Clear,
+            Opaque = false,
             AutoresizingMask = UIViewAutoresizing.FlexibleWidth | UIViewAutoresizing.FlexibleHeight
         };
         _videoHost = new UIView(root.Bounds)
@@ -67,6 +69,7 @@ public class XenoView : UIViewController
             // Transparent: the renderer clears a hole where native video shows through.
             Opaque = false,
             BackgroundColor = UIColor.Clear,
+            ClearColor = new Metal.MTLClearColor(0, 0, 0, 0),
             AutoresizingMask = UIViewAutoresizing.FlexibleWidth | UIViewAutoresizing.FlexibleHeight,
             Paused = true,
             EnableSetNeedsDisplay = true
