@@ -35,6 +35,7 @@ var tests = new (string Name, Action Run)[]
     ("Interactive back commit pops and activates the previous page", FrameworkContractsTests.InteractiveBackCommitPops),
     ("Interactive back refuses roots and instant pop transitions", FrameworkContractsTests.InteractiveBackRefusesWhenNotScrubbable),
     ("Programmatic navigation ends an interactive back", FrameworkContractsTests.NavigationEndsInteractiveBack),
+    ("A scale/fade cross-fade keeps the outgoing page as an opaque backdrop", FrameworkContractsTests.CrossFadeKeepsTheOutgoingPageAsBackdrop),
     ("Android IME overlap accounts for native resize and safe area", FrameworkContractsTests.AndroidViewportOverlap),
     ("Editors preserve their background on press while buttons retain feedback", FrameworkContractsTests.EditorPressFeedback),
     ("Empty single and multiline placeholders survive long press and double tap", FrameworkContractsTests.EmptyEditorLongPress),

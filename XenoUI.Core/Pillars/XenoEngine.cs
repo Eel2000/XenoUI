@@ -2165,6 +2165,14 @@ public partial class XenoEngine : IDisposable
                 _navigationTransition.Spec!.Evaluate(progress,
                     ref _navigationTransition.OutgoingVisual,
                     ref _navigationTransition.IncomingVisual);
+                // A cross-fade draws two full-screen pages translucent at once: halfway
+                // through, the host background shows through both (a white flash on a
+                // dark page). The outgoing page stays opaque as a backdrop while the
+                // incoming one fades in over it. Fade-through transitions, where the
+                // two never overlap, are unchanged.
+                if (_navigationTransition.IncomingVisual.Opacity is > 0f and < 1f &&
+                    _navigationTransition.OutgoingVisual.Opacity is > 0f and < 1f)
+                    _navigationTransition.OutgoingVisual.Opacity = 1f;
 
                 float safeDensity = ScreenDensity <= 0f ? 1f : ScreenDensity;
                 float logicalWidth = width / safeDensity;
