@@ -1,0 +1,34 @@
+name: CI
+
+on:
+  push:
+    branches: [master]
+  pull_request:
+
+jobs:
+  core:
+    name: Core and tooling tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          global-json-file: global.json
+      - run: dotnet run --project tests/XenoUI.Core.RegressionTests
+      - run: dotnet run --project tests/XenoUI.Tooling.RegressionTests
+
+  ios:
+    name: iOS host build
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          global-json-file: global.json
+      # The .NET iOS workload pins an exact Xcode: install the workload first,
+      # then select the Xcode version its error message asks for if this fails.
+      - run: dotnet workload install ios
+      - name: Build the iOS host
+        run: dotnet build XenoUI.Platforms -f net10.0-ios -c Release
+      - name: Build the sample for the simulator
+        run: dotnet build samples/SampleApp -f net10.0-ios -c Release -r iossimulator-arm64
