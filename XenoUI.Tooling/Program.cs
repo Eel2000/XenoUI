@@ -114,7 +114,7 @@ internal static class XenoCli
             ?? throw new InvalidOperationException($"Device '{device}' is not connected.");
         if (target.Platform == "ios")
             return await RunIosProjectAsync(project, target,
-                frameworkOption ?? "net10.0-ios", configuration, noBuild);
+                frameworkOption ?? "net10.0-ios", configuration, noBuild, GetBuildProperties(args));
         var framework = frameworkOption ?? "net10.0-android";
         var provider = new AndroidDeviceProvider();
         if (target.State != XenoDeviceState.Online)
@@ -146,7 +146,7 @@ internal static class XenoCli
     }
 
     private static async Task<int> RunIosProjectAsync(string project, XenoDevice target,
-        string framework, string configuration, bool noBuild)
+        string framework, string configuration, bool noBuild, IReadOnlyList<string> properties)
     {
         var projectPath = Path.GetFullPath(project);
         // Physical devices are arm64 and need a signed, provisioned project.
@@ -154,7 +154,8 @@ internal static class XenoCli
         if (!noBuild)
         {
             var buildExitCode = await RunProcessAsync("dotnet",
-                ["build", projectPath, "-f", framework, "-c", configuration, "-r", runtimeIdentifier]);
+                ["build", projectPath, "-f", framework, "-c", configuration, "-r", runtimeIdentifier,
+                    .. properties]);
             if (buildExitCode != 0)
                 return buildExitCode;
         }
@@ -285,6 +286,16 @@ internal static class XenoCli
         return startInfo;
     }
 
+    // Extra MSBuild properties for the build: `--property Name=Value`, repeatable.
+    private static IReadOnlyList<string> GetBuildProperties(string[] args)
+    {
+        var properties = new List<string>();
+        for (int i = 0; i < args.Length - 1; i++)
+            if (args[i].Equals("--property", StringComparison.OrdinalIgnoreCase))
+                properties.Add($"-p:{args[i + 1]}");
+        return properties;
+    }
+
     private static string? GetOption(string[] args, string name)
     {
         var index = Array.FindIndex(args, value => value.Equals(name, StringComparison.OrdinalIgnoreCase));
@@ -315,7 +326,7 @@ internal static class XenoCli
         XenoUI developer tooling
 
           xeno devices [--json] [--watch]
-          xeno run --project <path> --device <id> [--framework net10.0-android|net10.0-ios] [--configuration Debug] [--no-build]
+          xeno run --project <path> --device <id> [--framework net10.0-android|net10.0-ios] [--configuration Debug] [--no-build] [--property Name=Value]
 
         iOS needs macOS with Xcode. It covers the Simulator and paired physical devices (devicectl);
         a physical device needs a project that is already signed and provisioned.
