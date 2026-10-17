@@ -194,6 +194,36 @@ internal static class FrameworkContractsTests
     public sealed class DispatchDetails : DispatchRoot;
 
     private const string LongText = "A long article title and its body must wrap automatically inside a narrow card, keeping every word visible.";
+    /// <summary>
+    /// Halfway through a scale/fade cross-fade the host background must not show
+    /// through the two translucent pages: a red page fading into a blue one over a
+    /// white host stays purple, never washed out.
+    /// </summary>
+    internal static void CrossFadeKeepsTheOutgoingPageAsBackdrop()
+    {
+        const int width = 120, height = 200;
+        using var bitmap = new SKBitmap(width, height);
+        using var canvas = new SKCanvas(bitmap);
+        using var engine = new XenoEngine();
+        engine.ReplaceTree(() => Compose.Box(width, height).Background(0xFFFF0000));
+        engine.TransitionTo(() => Compose.Box(width, height).Background(0xFF0000FF),
+            NavTransitions.ScaleFade(600_000), () => { });
+        // Sample halfway: back-date the start instead of waiting.
+        var field = typeof(XenoEngine).GetField("_navigationTransition",
+            System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!;
+        object runtime = field.GetValue(engine)!;
+        runtime.GetType().GetField("StartedAt")!.SetValue(runtime,
+            System.Diagnostics.Stopwatch.GetTimestamp() - 300L * System.Diagnostics.Stopwatch.Frequency);
+        field.SetValue(engine, runtime);
+
+        canvas.Clear(SKColors.White);
+        engine.Refresh(canvas, width, height);
+
+        var centre = bitmap.GetPixel(width / 2, height / 2);
+        Check(centre.Green < 12, $"Host background showed through the cross-fade (green {centre.Green})");
+        Check(centre.Red > 30 && centre.Blue > 30, $"Cross-fade did not blend both pages ({centre})");
+    }
+
     private static void Check(bool condition, string message)
     { if (!condition) throw new InvalidOperationException(message); }
 
