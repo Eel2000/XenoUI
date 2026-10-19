@@ -35,6 +35,8 @@ public sealed class SnackbarOptions
     public bool AvoidNavigationBar { get; set; } = true;
     /// <summary>Enter/exit motion. Default: slide in from the placed edge while fading.</summary>
     public OverlayAnimation? Animation { get; set; }
+    /// <summary>Swiping the snackbar sideways dismisses it. Default: true.</summary>
+    public bool SwipeToDismiss { get; set; } = true;
     /// <summary>Raised once the snackbar is gone.</summary>
     public Action? Closed { get; set; }
 }
@@ -74,6 +76,7 @@ public static class Snackbar
             Placement = top ? OverlayPlacement.Top : OverlayPlacement.Bottom,
             Modal = false,
             DismissOnBack = false,
+            SwipeToDismiss = options.SwipeToDismiss ? OverlaySwipe.Horizontal : OverlaySwipe.None,
             FillWidth = true,
             MaxWidth = options.MaxWidth,
             Margin = options.Margin,

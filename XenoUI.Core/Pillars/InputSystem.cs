@@ -43,6 +43,12 @@ public class InputSystem
 
     /// <summary>Painted bounds (dp) of the element tapped last; anchors popups and menus.</summary>
     internal OverlayAnchor LastTapBounds { get; private set; }
+
+    /// <summary>The element tapped last; popups follow it while it lives.</summary>
+    internal EntityHandle LastTapEntity { get; private set; }
+
+    /// <summary>A scrollable container owns the current touch.</summary>
+    internal bool HasScrollTarget => _scrollingEntityId >= 0;
     private int _pressedEntityId = -1;
     // Generations of the gesture targets. Entity ids are recycled by rebuilds,
     // lazy rewindows and navigation: an id alone may name another element at
@@ -596,6 +602,7 @@ public class InputSystem
                     LastTapY = logicalY;
                     GetPaintedBounds(tappedId, cache, out float tapLeft, out float tapTop,
                         out float tapRight, out float tapBottom);
+                    LastTapEntity = engine.GetEntityHandle(tappedId);
                     LastTapBounds = new OverlayAnchor(tapLeft, tapTop, tapRight - tapLeft, tapBottom - tapTop);
                     var callback = cache.Callbacks.Get(interaction.TapCallbackId);
                     _pendingTap = new TapDispatch(callback, EntityHandle.None, logicalX, logicalY);

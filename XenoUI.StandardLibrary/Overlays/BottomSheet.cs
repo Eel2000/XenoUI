@@ -23,6 +23,8 @@ public sealed class BottomSheetOptions
     public uint ScrimColor { get; set; } = 0x66000000;
     /// <summary>Tapping the scrim or pressing back closes it. Default: true.</summary>
     public bool Dismissible { get; set; } = true;
+    /// <summary>Dragging the sheet down closes it (needs <see cref="Dismissible"/>). Default: true.</summary>
+    public bool SwipeToDismiss { get; set; } = true;
     public OverlayAnimation Animation { get; set; } =
         OverlayAnimation.SlideUp(320).WithEasing(NavEasing.Emphasized, NavEasing.EaseIn);
     public Action? Closed { get; set; }
@@ -51,6 +53,7 @@ public static class BottomSheet
             DismissOnScrimTap = options.Dismissible,
             DismissOnBack = options.Dismissible,
             ScrimColor = options.ScrimColor,
+            SwipeToDismiss = options.Dismissible && options.SwipeToDismiss ? OverlaySwipe.Down : OverlaySwipe.None,
             FillWidth = true,
             MaxWidth = options.MaxWidth,
             Animation = options.Animation,

@@ -1852,6 +1852,7 @@ public partial class XenoEngine : IDisposable
         {
             if (_disposed) return;
             InputSystem.OnPointerDown(logicalX, logicalY, XenoUICacheMemory, this);
+            OverlayPointerDown(logicalX, logicalY);
         }
         FlushEvents();
     }
@@ -1864,6 +1865,7 @@ public partial class XenoEngine : IDisposable
     public void HandlePointerUp(float logicalX, float logicalY)
     {
         if (_disposed) return;
+        if (OverlayPointerUp(cancelled: false)) { FlushEvents(); return; }
         if (DrawerPointerUp(logicalX, logicalY, cancelled: false)) return;
         InputSystem.TapDispatch dispatch;
         lock (_syncRoot)
@@ -1891,6 +1893,7 @@ public partial class XenoEngine : IDisposable
     public void HandlePointerMove(float logicalX, float logicalY)
     {
         if (_disposed) return;
+        if (OverlayPointerMove(logicalX, logicalY)) { FlushEvents(); return; }
         if (DrawerPointerMove(logicalX, logicalY)) return;
         lock (_syncRoot)
         {
@@ -1907,6 +1910,7 @@ public partial class XenoEngine : IDisposable
     public void HandlePointerCancel()
     {
         if (_disposed) return;
+        if (OverlayPointerUp(cancelled: true)) { FlushEvents(); return; }
         if (DrawerPointerUp(0, 0, cancelled: true)) return;
         lock (_syncRoot)
         {

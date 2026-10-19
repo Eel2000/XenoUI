@@ -26,6 +26,20 @@ public readonly record struct OverlayAnchor(float X, float Y, float Width, float
     public bool IsEmpty => Width <= 0 && Height <= 0;
 }
 
+/// <summary>Direction in which dragging the panel dismisses an overlay.</summary>
+public enum OverlaySwipe : byte
+{
+    None,
+    Down,
+    Up,
+    /// <summary>Toward the leading edge (left in left-to-right).</summary>
+    Start,
+    /// <summary>Toward the trailing edge.</summary>
+    End,
+    /// <summary>Either side.</summary>
+    Horizontal
+}
+
 /// <summary>Configures an overlay shown through <see cref="OverlayHost.Show"/>.</summary>
 public sealed class OverlayOptions
 {
@@ -50,6 +64,12 @@ public sealed class OverlayOptions
         get => _dismissOnBack ?? Modal;
         set => _dismissOnBack = value;
     }
+
+    /// <summary>
+    /// Dragging the panel this way dismisses the overlay: past a third of its size or flicked, it
+    /// leaves; released earlier, it springs back. Ignored when the touch starts on scrolling content.
+    /// </summary>
+    public OverlaySwipe SwipeToDismiss { get; set; }
 
     /// <summary>ARGB scrim behind a modal overlay. 0 keeps the page undimmed but still blocks it.</summary>
     public uint ScrimColor { get; set; } = 0x66000000;

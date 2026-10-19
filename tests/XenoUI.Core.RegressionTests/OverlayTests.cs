@@ -262,4 +262,106 @@ internal static class OverlayTests
         long allocated = GC.GetAllocatedBytesForCurrentThread() - before;
         True(allocated == 0, $"A shown overlay allocated {allocated} bytes on stable frames");
     }
+
+    private static void Drag(XenoEngine engine, float x, float y, params (float X, float Y)[] path)
+    {
+        engine.HandlePointerDown(x, y);
+        foreach (var (px, py) in path) engine.HandlePointerMove(px, py);
+        Refresh(engine);
+    }
+
+    /// <summary>A sheet follows the finger, springs back when released early and leaves when pulled far.</summary>
+    internal static void SwipeDismissesOrSpringsBack()
+    {
+        var (engine, app) = Start();
+        using var _ = engine;
+        bool closed = false;
+        var handle = app.Overlays.Show(() => Content(app), new OverlayOptions
+        {
+            Placement = OverlayPlacement.Bottom,
+            Animation = OverlayAnimation.None,
+            SwipeToDismiss = OverlaySwipe.Down,
+            Closed = () => closed = true
+        });
+        Settle(engine);
+        var cache = engine.XenoUICacheMemory;
+        int content = FindByColor(engine, Blue);
+        int panel = cache.EntityStates.Get(content).ParentId;
+        int scrim = FindByColor(engine, 0x66000000);
+
+        // A tap without movement still reaches the content.
+        Tap(engine, 180, 750);
+        True(app.ContentTaps == 1 && handle.IsOpen, "A swipe-enabled panel lost its taps");
+
+        // A short drag follows the finger, dims less, and springs back on release.
+        Drag(engine, 180, 750, (180, 760), (180, 775));
+        Near(25, cache.Visuals.Get(panel).TranslationY, "The panel does not follow the finger");
+        True(cache.Visuals.Get(scrim).Opacity < 1, "The scrim did not fade with the drag");
+        Thread.Sleep(150);                       // a stale velocity is not a fling
+        engine.HandlePointerUp(180, 775);
+        True(app.ContentTaps == 1, "Releasing a drag counted as a tap");
+        Settle(engine);
+        Near(0, cache.Visuals.Get(panel).TranslationY, "The panel did not spring back");
+        Near(1, cache.Visuals.Get(scrim).Opacity, "The scrim did not return");
+        True(handle.IsOpen, "A short drag dismissed the overlay");
+
+        // Past a third of its height it leaves.
+        Drag(engine, 180, 750, (180, 760), (180, 800));
+        Thread.Sleep(150);
+        engine.HandlePointerUp(180, 800);
+        True(!handle.IsOpen, "A long drag did not dismiss the overlay");
+        Settle(engine);
+        True(closed && !engine.HasOverlays, "The dismissed overlay was not removed");
+    }
+
+    /// <summary>A non-modal overlay swipes away sideways without touching the page; upward drags are ignored.</summary>
+    internal static void HorizontalSwipeAndIgnoredDirections()
+    {
+        var (engine, app) = Start();
+        using var _ = engine;
+        var handle = app.Overlays.Show(() => Content(app), new OverlayOptions
+        {
+            Modal = false,
+            Placement = OverlayPlacement.Bottom,
+            Animation = OverlayAnimation.None,
+            SwipeToDismiss = OverlaySwipe.Horizontal
+        });
+        Settle(engine);
+        Drag(engine, 180, 750, (180, 700));      // vertical: not this overlay's gesture
+        engine.HandlePointerUp(180, 700);
+        True(handle.IsOpen, "A vertical drag moved a horizontal-only overlay");
+
+        Drag(engine, 150, 750, (170, 750), (300, 750));
+        engine.HandlePointerUp(300, 750);
+        True(!handle.IsOpen, "A sideways swipe did not dismiss the overlay");
+        True(app.PageTaps == 0, "The swipe reached the page");
+        Settle(engine);
+        True(!engine.HasOverlays, "Swiped overlay survived");
+    }
+
+    /// <summary>An anchored popup follows its anchor when the anchor moves.</summary>
+    internal static void AnchoredPopupFollowsItsAnchor()
+    {
+        var (engine, app) = Start(anchorY: 300);
+        using var _ = engine;
+        app.OnAnchorTap = a => a.Overlays.Show(() => Compose.Box(150, 80).Background(Blue),
+            new OverlayOptions
+            {
+                Placement = OverlayPlacement.Anchored, ScrimColor = 0,
+                Animation = OverlayAnimation.None
+            });
+        Tap(engine, 60, 320);
+        Settle(engine);
+        int content = FindByColor(engine, Blue);
+        var cache = engine.XenoUICacheMemory;
+        Near(20, cache.Transforms.Get(content).X, "Initial popup x");
+
+        int anchor = FindByColor(engine, 0xFF00FF00);
+        engine.GetStyle(anchor).MarginLeft = 120;
+        engine.MarkDirty(anchor, XenoUI.Core.Components.Enums.LayoutDirtyFlags.Measure |
+            XenoUI.Core.Components.Enums.LayoutDirtyFlags.Arrange);
+        Refresh(engine);
+        Refresh(engine);
+        Near(120, cache.Transforms.Get(content).X, "The popup did not follow its moved anchor");
+    }
 }

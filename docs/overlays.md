@@ -83,7 +83,17 @@ Application.Overlays.Show(h => MyCard(h.Dismiss), new OverlayOptions
 - **Reconstruction** : `Rebuild()` de la page ne touche pas aux overlays ouverts.
 - **Android** : `Dialog` est aliasé par le SDK (`Android.App.Dialog` existe déjà).
 
-## Limites actuelles
+## Glisser pour fermer
 
-- Pas de glisser-pour-fermer sur `BottomSheet` / `Snackbar` (fermeture par voile, Retour, bouton).
-- Le placement ancré n'est calculé qu'à l'ouverture.
+`OverlayOptions.SwipeToDismiss` (`Down`, `Up`, `Start`, `End`, `Horizontal`) ferme l'overlay quand on
+tire son panneau : le panneau suit le doigt, le voile s'estompe, puis l'overlay part (au-delà d'un tiers
+de sa taille ou après un jet) ou revient en place. Un toucher sans mouvement atteint toujours le contenu ;
+le geste est ignoré s'il commence sur un contenu défilant. `BottomSheet` (vers le bas, `SwipeToDismiss`)
+et `Snackbar` (de côté, `SwipeToDismiss`) l'activent par défaut.
+
+## Placement ancré
+
+Un popup suit son ancre : l'élément tapé en dernier tant qu'il existe (ou le rectangle explicite
+d'`OverlayOptions.Anchor`). Il est replacé quand l'ancre bouge, que le panneau change de taille ou que la
+fenêtre change (rotation, clavier). Si l'élément a été détruit par une reconstruction de la page, le popup
+garde la dernière position connue.
