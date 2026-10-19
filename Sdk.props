@@ -44,6 +44,8 @@
     <Using Include="XenoUI.Core.Compositor.Compose" Static="true" />
     <Using Include="XenoUI.Core.Hooks.Hooks" Static="true" />
     <Using Include="XenoUI.StandardLibrary.Controls" />
+    <Using Include="XenoUI.StandardLibrary.Overlays" />
+    <Using Include="XenoUI.StandardLibrary.Shell" />
     <Using Include="XenoUI.StandardLibrary.Controls.Widgets" Static="true" />
 
     <!-- Resolve ScrollState ambiguity on Android (Android.Widget.ScrollState exists) -->

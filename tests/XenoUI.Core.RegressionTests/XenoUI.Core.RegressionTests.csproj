@@ -8,6 +8,7 @@
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="../../XenoUI.Core/XenoUI.Core.csproj" />
+    <ProjectReference Include="../../XenoUI.StandardLibrary/XenoUI.StandardLibrary.csproj" />
     <Compile Include="../../XenoUI.Platforms/Android/Xeno/AndroidViewportInsets.cs" Link="AndroidViewportInsets.cs" />
   </ItemGroup>
 </Project>

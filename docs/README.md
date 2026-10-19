@@ -18,6 +18,7 @@ Cet index est le point d’entrée officiel de la documentation du dépôt. Il d
 8. [Texte contraint et paramètres typés](text-layout-navigation.md) : wrap, ellipsis, AutoSize, payloads de navigation et espace réservé à la BottomBar.
 9. [Visual Studio](visual-studio.md) : templates de projet et d’éléments, `[Preview]` et fenêtre XenoUI Preview.
 10. [Visual Studio Code](vscode.md) : XenoUI Preview, création de projets, pages et composants sur macOS, Linux et Windows.
+11. [Overlays et TopBar](overlays.md) : `Snackbar`, `Alert`, `Dialog`, `Popup`, `BottomSheet`, animations personnalisables et barre d’application.
 
 ### Contributeur framework
 
@@ -42,6 +43,7 @@ Cet index est le point d’entrée officiel de la documentation du dépôt. Il d
 | [Visual Studio](visual-studio.md) | **Canonique, preview locale** | Templates, `[Preview]` et extension XenoUI Preview |
 | [Visual Studio Code](vscode.md) | **Canonique, preview locale** | Extension XenoUI multiplateforme : aperçus, projets, pages, composants |
 | [Navigation et NavigationScaffold](navigation-scaffold.md) | **Canonique** | API de navigation, transitions, Scaffold et lifecycle |
+| [Overlays et TopBar](overlays.md) | **Canonique** | Couche overlay, widgets modaux et non modaux, animations |
 | [Dépannage](troubleshooting.md) | **Canonique** | Diagnostic opérationnel |
 | [Module d’architecture](architecture/README.md) | **Canonique** | Référence interne et guide de contribution |
 | [Benchmark runtime](runtime-benchmark.md) | Mesures locales datées | Baseline CPU/allocation du checkpoint testé ; pas une garantie mobile |

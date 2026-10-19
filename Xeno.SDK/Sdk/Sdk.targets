@@ -42,8 +42,12 @@
     <Using Include="XenoUI.Core.Compositor.Compose" Static="true" />
     <Using Include="XenoUI.Core.Hooks.Hooks" Static="true" />
     <Using Include="XenoUI.StandardLibrary.Controls" />
+    <Using Include="XenoUI.StandardLibrary.Overlays" />
+    <Using Include="XenoUI.StandardLibrary.Shell" />
     <Using Include="XenoUI.StandardLibrary.Controls.Widgets" Static="true" />
     <Using Include="XenoUI.Core.Compositor.ScrollState" Alias="ScrollState" Condition="'$(_XenoPlatform)' == 'android'" />
+    <!-- Android.App.Dialog is imported by the implicit usings on Android. -->
+    <Using Include="XenoUI.StandardLibrary.Overlays.Dialog" Alias="Dialog" Condition="'$(_XenoPlatform)' == 'android'" />
   </ItemGroup>
   <PropertyGroup Condition="'$(XenoEnableMedia)' == 'true' and '$(_XenoPlatform)' == 'android'">
     <DefineConstants>$(DefineConstants);XENO_MEDIA_ANDROID</DefineConstants>

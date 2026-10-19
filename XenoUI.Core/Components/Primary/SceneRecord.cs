@@ -9,6 +9,8 @@ public struct SceneRecord
     public int EntityCount;
     public bool IsAlive;
     public bool IsInteractive;
+    /// <summary>1-based stacking position of an overlay scene; 0 for pages and chrome.</summary>
+    public int OverlayLevel;
     public float LastViewportX;
     public float LastViewportWidth;
     public float LastViewportHeight;

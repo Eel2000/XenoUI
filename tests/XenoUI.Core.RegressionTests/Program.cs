@@ -51,6 +51,13 @@ var tests = new (string Name, Action Run)[]
     ("Previews honour devices and pages and report developer failures", PreviewTests.PagesDevicesAndFailures),
     ("Page previews attach to their app object without starting it", PreviewTests.PagesAttachToTheirAppWithoutStartingIt),
     ("Page preview failures explain the fix", PreviewTests.PagePreviewFailuresExplainTheFix),
+    ("Modal overlays own the input, scrim dismisses and the panel swallows taps", OverlayTests.ModalBlocksThePageAndScrimDismisses),
+    ("Non-modal overlays let touches through and dismiss themselves", OverlayTests.NonModalAutoDismissLetsTouchesThrough),
+    ("Back dismisses the top overlay and non-dismissible modals swallow it", OverlayTests.BackDismissesTopOverlay),
+    ("Overlay slide and custom animations start off-edge and settle in place", OverlayTests.SlideAnimationRunsFromTheEdge),
+    ("Anchored popups follow the tapped element and flip above at the bottom", OverlayTests.AnchoredPopupFollowsTheTappedElement),
+    ("Standard overlay widgets render and run their actions", OverlayWidgetTests.WidgetsRenderAndBehave),
+    ("Overlay groups replace and shown overlays allocate zero on stable frames", OverlayTests.GroupReplacesAndFramesStayFree),
     ("Configurable FAB gap follows custom bar heights and rejects invalid values", FrameworkContractsTests.FabSpacing),
     ("Typed navigation restores per-entry payloads on persistent pages", FrameworkContractsTests.TypedNavigation),
     ("Right drawer drag allocates zero bytes after acquisition and disabled gestures leave it closed", () =>

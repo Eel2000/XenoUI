@@ -1092,6 +1092,8 @@ public partial class XenoEngine : IDisposable
         if (state.SceneId == 0) return true;
         if ((uint)state.SceneRecordIndex >= (uint)_sceneRecords.Count) return false;
         ref var record = ref _sceneRecords.Get(state.SceneRecordIndex);
+        // A modal overlay owns the input: pages, chrome and lower overlays are inert.
+        if (_topModalLevel > record.OverlayLevel) return false;
         return record.IsAlive && record.SceneId == state.SceneId && record.IsInteractive;
     }
 
@@ -1100,6 +1102,9 @@ public partial class XenoEngine : IDisposable
         if (!IsEntityInteractive(id)) return 0;
         int sceneId = XenoUICacheMemory.EntityStates.Get(id).SceneId;
         if (_scaffoldChrome.IsValid && sceneId == _scaffoldChrome.SceneId) return 2;
+        int recordIndex = XenoUICacheMemory.EntityStates.Get(id).SceneRecordIndex;
+        if ((uint)recordIndex < (uint)_sceneRecords.Count &&
+            _sceneRecords.Get(recordIndex).OverlayLevel is > 0 and var level) return 2 + level;
         return 1;
     }
 
@@ -2090,6 +2095,7 @@ public partial class XenoEngine : IDisposable
                 RefreshCore(canvas, width, height, _rootEntityId, identity);
             }
             RenderScaffoldChrome(canvas, width, height);
+            RenderOverlays(canvas, width, height);
             // Exactly one settled frame publishes geometry after an animation.
             if (!nativeVideoAllowed && RenderSystem.NativeVideoRequested &&
                 !_navigationTransition.IsActive && !_chromeTransition.IsActive &&
@@ -2100,6 +2106,7 @@ public partial class XenoEngine : IDisposable
         // Keyboard/clipboard notifications produced by this frame (for example an
         // editor recycled by a lazy rewindow) go to the control thread.
         FlushEventsFromRenderPath();
+        DrainOverlayCallbacks(renderPath: true);
         // A frame may finish on a GL thread. It must never run page lifecycles,
         // native commands or drawer composition directly on that thread.
         if (completed != null)
@@ -2775,6 +2782,7 @@ public partial class XenoEngine : IDisposable
     private void ResetCore()
     {
         ResetDrawerRuntime();
+        ClearOverlays();
         InputSystem.OnPointerCancel(XenoUICacheMemory, this);
         _navigationTransition = default;
         ReleaseSubscriptions();
@@ -2866,6 +2874,7 @@ public partial class XenoEngine : IDisposable
             _implicitLazyStates.Clear();
             _implicitLazyOccurrences.Clear();
             _drawerState = null;
+            ClearOverlays();
             lock (_eventSync)
             {
                 _events.Clear();

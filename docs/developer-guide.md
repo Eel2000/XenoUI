@@ -317,6 +317,19 @@ Sur iOS, utilisez pour l’instant une action visible `GoBack()`. L’intégrati
 
 `Navigate<TPage>(transition, popTransition)` définit séparément l’aller et le retour, par exemple `Navigate<DetailsPage>(NavTransitions.SlideVertical(320), NavTransitions.Fade(220))` ; `NavigationOptions` reste accepté. Pour une navigation principale adaptative avec une pile par destination, BottomBar, Rail, Drawer permanent et FAB, consultez [Navigation et NavigationScaffold](navigation-scaffold.md).
 
+### Overlays
+
+`Snackbar`, `Alert`, `Dialog`, `Popup` et `BottomSheet` s’affichent au-dessus de la page et de la barre de
+navigation ; `TopBar` est la barre d’application. Depuis une page :
+
+```csharp
+Snackbar.Show(Application, "Enregistré", new SnackbarOptions { ActionLabel = "Annuler", OnAction = Undo });
+Alert.Show(Application, "Supprimer ?", "Action irréversible.", "Supprimer", Delete, "Annuler");
+```
+
+Un overlay modal bloque la page et capture Retour. Détails, animations et overlays sur mesure :
+[Overlays et TopBar](overlays.md).
+
 ## 9. Scrolling et listes
 
 ### Conteneur scrollable

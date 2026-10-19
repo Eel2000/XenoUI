@@ -43,8 +43,46 @@ public abstract class XenoApp
     private NavigationEntry? ActiveEntry => ActiveStack.Entries.Count == 0
         ? null : ActiveStack.Entries[^1];
     public XenoPage? ActivePage => ActiveStack.Entries.Count == 0 ? null : ActiveStack.Entries[^1].Page;
-    public bool CanGoBack => _scaffold?.IsDrawerOpen == true || _scaffold?.HasPendingDrawerNavigation == true || ActiveStack.Entries.Count > 1
+    public bool CanGoBack => Engine?.HasBackHandlingOverlay == true || _scaffold?.IsDrawerOpen == true || _scaffold?.HasPendingDrawerNavigation == true || ActiveStack.Entries.Count > 1
         || _scaffold?.CanGoBackAtRoot == true;
+
+    private OverlayHost? _overlays;
+    private Action? _overlaysChanged;
+
+    /// <summary>
+    /// Dialogs, sheets, snackbars and popups drawn above the page and the navigation chrome.
+    /// Prefer the ready-made widgets (<c>Snackbar</c>, <c>Alert</c>, <c>BottomSheet</c>…);
+    /// use this to show any component as an overlay.
+    /// </summary>
+    public OverlayHost Overlays => _overlays ??= new OverlayHost(this);
+
+    internal OverlayHandle ShowOverlay(Func<OverlayHandle, XenoComponent> content, OverlayOptions options)
+    {
+        ArgumentNullException.ThrowIfNull(content);
+        ArgumentNullException.ThrowIfNull(options);
+        var handle = new OverlayHandle();
+        if (IsPreview || _disposed)
+        {
+            handle.MarkClosed(); // previews are static: nothing is ever shown
+            return handle;
+        }
+        if (Engine == null)
+            throw new InvalidOperationException("Overlays can be shown once the application has started.");
+        bool reduced = Native.Get<XenoUI.Core.NativeTunnel.IMotionPreferencesCapability>()?.ReducedMotion == true;
+        void Show()
+        {
+            if (!_disposed && Engine != null) Engine.ShowOverlay(() => content(handle), options, handle, reduced);
+            else handle.MarkClosed();
+        }
+        if (!MarshalToControlThread(Show)) Show();
+        return handle;
+    }
+
+    internal void DismissAllOverlays()
+    {
+        if (MarshalToControlThread(DismissAllOverlays)) return;
+        Engine?.DismissAllOverlays();
+    }
 
     private XenoUI.Core.Components.Enums.FlowDirection _flowDirection;
 
@@ -207,6 +245,7 @@ public abstract class XenoApp
         if (IsOffControlThread)
             throw new InvalidOperationException(
                 "TryGoBack must run on the UI thread; use GoBack() from other threads.");
+        if (Engine?.TryDismissTopOverlayForBack() == true) return true;
         if (_scaffold?.TryCloseDrawer() == true) return true;
         var stack = ActiveStack;
         if (stack.Entries.Count <= 1) return _scaffold?.TryGoBackAtRoot() == true;
@@ -271,6 +310,11 @@ public abstract class XenoApp
             locale.Changed += OnLocaleDirectionChanged;
         }
         ApplyFlowDirection();
+        if (_overlaysChanged == null && Engine != null)
+        {
+            _overlaysChanged = () => OnRebuildRequested?.Invoke();
+            Engine.OverlaysChanged += _overlaysChanged;
+        }
         _isStarting = true;
         try
         {
@@ -410,6 +454,8 @@ public abstract class XenoApp
         _disposed = true;
         if (_windowMetrics != null) _windowMetrics.Changed -= OnWindowMetricsChanged;
         _windowMetrics = null;
+        if (_overlaysChanged != null && Engine != null) Engine.OverlaysChanged -= _overlaysChanged;
+        _overlaysChanged = null;
         OnRebuildRequested = null;
         Engine = null;
         RootEntityId = -1;
