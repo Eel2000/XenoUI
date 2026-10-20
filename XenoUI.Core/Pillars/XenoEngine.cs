@@ -54,7 +54,9 @@ public partial class XenoEngine : IDisposable
     private List<EntityHandle>? _entityBuildTransaction;
     private List<EntityHandle>? _availableLazyBuildJournal = new(64);
     // Serialized by the engine lock; exact sizes, independent of render rounding.
-    private readonly SKFont _measurementFont = new();
+    // Linear (unhinted) advances scale exactly with the size: the width measured at the
+    // logical size times the density is the width drawn at the physical size.
+    private readonly SKFont _measurementFont = new() { LinearMetrics = true, Subpixel = true };
     private int _nextSceneId = 1;
     private long _lastPhysicsTimestamp;
     private readonly XenoSlab<SceneRecord> _sceneRecords = new(16);

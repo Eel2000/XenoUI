@@ -44,6 +44,9 @@ new NavigationScaffoldState(...) { TopBar = TopBars.ForActivePage }
 Un nouveau snackbar remplace celui à l'écran (`Group`). Un popup s'ouvre sous l'élément tapé en
 dernier, au-dessus s'il n'y a pas de place, toujours dans l'écran.
 
+Sur tablette, `Dialog` (560 dp), `Alert` (400 dp), `Snackbar` (560 dp) et `BottomSheet` (640 dp) ont une
+largeur maximale et restent centrés ; sur téléphone ils occupent la largeur disponible.
+
 ## Animations
 
 `OverlayAnimation` décrit l'entrée et la sortie du panneau (le voile s'estompe avec le même progrès) :

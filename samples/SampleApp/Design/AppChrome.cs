@@ -92,7 +92,9 @@ internal static class AppChrome
         for (int i = 0; i < context.Destinations.Count; i++)
             items[i + 1] = RailItem(context, i);
         items[^1] = Spacer();
-        return Column(items).Width(86).Gap(6).Padding(12, 20)
+        // Edge-to-edge windows (tablets, iOS) draw under the status bar: keep the logo clear of it.
+        return Column(items).Width(86).Gap(6)
+            .Padding(Spacing.Only(12, 20 + context.SafeAreaTop, 12, 20))
             .Background(Theme.Black).CrossAxis(CrossAxisAlignment.Center);
     }
 

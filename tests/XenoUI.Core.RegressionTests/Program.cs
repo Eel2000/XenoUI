@@ -65,6 +65,7 @@ var tests = new (string Name, Action Run)[]
     ("Top bar pads by the top safe area and follows its changes", TopBarTests.TopBarPadsByTheTopSafeArea),
     ("Top bars move with their pages forward and back, then the old one goes", TopBarTests.TopBarMovesWithItsPage),
     ("Back paints the leaving page over the page it reveals", TopBarTests.BackPaintsTheLeavingPageOnTop),
+    ("Measured text width matches the drawn width at fractional densities", TextMetricsTests.MeasuredWidthMatchesDrawnWidth),
     ("Pushed pages swap the top bar, its back works and RebuildTopBar refreshes it", TopBarTests.PushedPageBarAndRebuild),
     ("Standard overlay widgets render and run their actions", OverlayWidgetTests.WidgetsRenderAndBehave),
     ("Overlay groups replace and shown overlays allocate zero on stable frames", OverlayTests.GroupReplacesAndFramesStayFree),

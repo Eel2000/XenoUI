@@ -708,12 +708,14 @@ public class RenderSystem : IDisposable
     /// </summary>
     private SKFont GetOrCreateFontWithTypeface(float size, int typefaceId, XenoUICacheMemory cacheMemory)
     {
-        float roundedSize = MathF.Round(size * 2f) / 2f;
-        long key = ((long)(typefaceId + 1) << 32) | (uint)BitConverter.SingleToInt32Bits(roundedSize);
+        // The exact physical size, with the same linear metrics as the layout measure: a size
+        // rounded up (22.75 -> 23 at density 1.75) drew text wider than its measured box and
+        // clipped its last glyph.
+        long key = ((long)(typefaceId + 1) << 32) | (uint)BitConverter.SingleToInt32Bits(size);
 
         if (!_fontCache.TryGetValue(key, out var font))
         {
-            font = new SKFont { Size = roundedSize };
+            font = new SKFont { Size = size, LinearMetrics = true, Subpixel = true };
 
             if (typefaceId >= 0)
             {
@@ -735,9 +737,8 @@ public class RenderSystem : IDisposable
         int typefaceId, SKFont font)
     {
         if (text.Length == 0) return null;
-        float roundedSize = MathF.Round(size * 2f) / 2f;
-        var key = new TextBlobKey(text, typefaceId,
-            BitConverter.SingleToInt32Bits(roundedSize));
+        // Keyed by the exact size the font was created with (see GetOrCreateFontWithTypeface).
+        var key = new TextBlobKey(text, typefaceId, BitConverter.SingleToInt32Bits(size));
         if (_textBlobCache.TryGetValue(key, out var cached)) return cached;
         SKTextBlob? created = SKTextBlob.Create(text, font);
         if (created == null) return null;

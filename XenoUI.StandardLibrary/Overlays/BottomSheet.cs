@@ -18,8 +18,11 @@ public sealed class BottomSheetOptions
     public uint HandleColor { get; set; } = 0x66000000;
     /// <summary>Fixed height in dp; 0 sizes the sheet to its content.</summary>
     public float Height { get; set; }
-    /// <summary>Widest the sheet gets (tablets); 0 spans the screen.</summary>
-    public float MaxWidth { get; set; }
+    /// <summary>
+    /// Widest the sheet gets, centered (tablets, landscape); 0 spans the screen. Default: 640,
+    /// the Material width: phones are narrower, so the sheet still spans them.
+    /// </summary>
+    public float MaxWidth { get; set; } = 640;
     public uint ScrimColor { get; set; } = 0x66000000;
     /// <summary>Tapping the scrim or pressing back closes it. Default: true.</summary>
     public bool Dismissible { get; set; } = true;

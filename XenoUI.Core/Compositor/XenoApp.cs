@@ -437,11 +437,13 @@ public abstract class XenoApp
         if (_scaffold == null) return;
         // A new safe area changes the bar's padding: one rebuild covers both.
         bool insetChanged = _scaffold.UpdateSafeAreaBottom(metrics.SafeAreaBottom);
+        // The status bar or notch pads the top bar and the slots that read it (a rail or
+        // drawer header). Every inset is updated before the single chrome rebuild.
+        bool topChanged = _scaffold.UpdateSafeAreaTop(metrics.SafeAreaTop);
         bool modeChanged = _scaffold.UpdateWindowWidth(metrics.Width);
         if (modeChanged) RebuildScaffoldChrome();
-        else if (insetChanged) RebuildScaffoldChrome(NavTransitions.None);
-        // The status bar or notch changes the top bar's padding.
-        if (_scaffold.UpdateSafeAreaTop(metrics.SafeAreaTop)) RebuildTopBar();
+        else if (insetChanged || topChanged) RebuildScaffoldChrome(NavTransitions.None);
+        if (topChanged) RebuildTopBar();
     }
 
     internal void HandleForeground()
