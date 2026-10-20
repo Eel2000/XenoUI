@@ -1,4 +1,5 @@
 using SampleApp.Design;
+using XenoUI.StandardLibrary.Shell;
 using SampleApp.Services;
 
 using XenoUI.Core.Preview;
@@ -10,17 +11,20 @@ namespace SampleApp.Pages;
 /// the tapped clip, shortcuts to every lab and a live reactive state card.
 /// </summary>
 [Preview]
-public sealed class HomePage : XenoPage
+public sealed class HomePage : XenoPage, ITopBarPage
 {
     private readonly ScrollState _scroll = UseScroll();
+
+    // The scaffold draws this bar fixed above the page (TopBars.ForActivePage).
+    public string TopBarTitle => "XenoUI";
+    public TopBarOptions? TopBarOptions => Ui.DrawerBar("Native UI · one C# codebase", OpenNavigationDrawer,
+        Ui.BarAction("\uf013", () => Navigate<SettingsPage>(NavTransitions.SlideHorizontal())));
 
     public override XenoComponent Body()
     {
         var taps = UseState(24);
         var app = (App)Application;
         return Column(
-            Ui.DestinationHeader("XenoUI", "Native UI · one C# codebase", OpenNavigationDrawer,
-                Ui.IconButton("\uf013", () => Navigate<SettingsPage>(NavTransitions.SlideHorizontal()))),
             Column(
                 Hero(app),
                 Ui.SectionTitle("Trending now", "Open feed", () => app.SelectTab(AppChrome.FeedIndex)),

@@ -1,4 +1,5 @@
 using SampleApp.Design;
+using XenoUI.StandardLibrary.Shell;
 using XenoUI.Core.Hooks;
 using XenoUI.Core.Text;
 using XenoUI.Core.NativeTunnel;
@@ -7,7 +8,7 @@ using System.Text;
 namespace SampleApp.Pages;
 
 /// <summary>Hands-on test page for shaped, custom-painted text input.</summary>
-public sealed class TextInputPage : XenoPage
+public sealed class TextInputPage : XenoPage, ITopBarPage
 {
     private readonly TextEditController _name = UseTextEdit();
     private readonly TextEditController _email = UseTextEdit();
@@ -39,9 +40,12 @@ public sealed class TextInputPage : XenoPage
             $"{change.Value.Text.EnumerateRunes().Count()} Unicode code points";
     }
 
+    // The scaffold draws this bar fixed above the page (TopBars.ForActivePage).
+    public string TopBarTitle => "Text input";
+    public TopBarOptions? TopBarOptions => Ui.BackBar("Native IME · XenoUI canvas", GoBack);
+
     public override XenoComponent Body() =>
         Column(
-            Ui.PushedHeader("Text input", "Native IME · XenoUI canvas", GoBack),
 
             Column(
                 Column(

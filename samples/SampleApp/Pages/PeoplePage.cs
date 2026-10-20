@@ -1,4 +1,5 @@
 using SampleApp.Design;
+using XenoUI.StandardLibrary.Shell;
 using XenoUI.Core.Hooks;
 
 namespace SampleApp.Pages;
@@ -7,7 +8,7 @@ namespace SampleApp.Pages;
 /// A 10,000-creator directory: virtualized, measured on demand, with a follow
 /// button that updates in place (reactive colors) instead of rebuilding the list.
 /// </summary>
-public sealed class PeoplePage : XenoPage
+public sealed class PeoplePage : XenoPage, ITopBarPage
 {
     private static readonly int[] People = Enumerable.Range(0, 10_000).ToArray();
 
@@ -28,9 +29,12 @@ public sealed class PeoplePage : XenoPage
     private readonly HashSet<int> _following = new();
     private readonly State<string> _followingCount = UseState("0");
 
+    // The scaffold draws this bar fixed above the page (TopBars.ForActivePage).
+    public string TopBarTitle => "People";
+    public TopBarOptions? TopBarOptions => Ui.DrawerBar("Creators to follow", OpenNavigationDrawer);
+
     public override XenoComponent Body() =>
         Column(
-            Ui.DestinationHeader("People", "Creators to follow", OpenNavigationDrawer),
             Column(
                 Row(Icon(Theme.Glyph("\uf002"), 14).TextColor(Theme.Muted),
                     Text("Search 10,000 creators", 13).TextColor(Theme.Muted))
