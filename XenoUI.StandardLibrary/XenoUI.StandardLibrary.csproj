@@ -1,7 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
   <PropertyGroup>
-    <Description>XenoUI standard controls and widgets (buttons, toggles, icons) built on XenoUI.Core.</Description>
+    <Description>XenoUI standard library built on XenoUI.Core: controls, icons, overlays (Snackbar, Alert, Dialog, Popup, BottomSheet) and the scaffold TopBar.</Description>
     <TargetFramework>net10.0</TargetFramework>
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>

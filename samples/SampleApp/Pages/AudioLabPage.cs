@@ -1,5 +1,4 @@
 using SampleApp.Design;
-using XenoUI.StandardLibrary.Shell;
 using XenoUI.Core.Hooks;
 using XenoUI.Core.NativeTunnel;
 using XenoUI.Media;

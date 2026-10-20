@@ -39,23 +39,23 @@ test('installs templates from the checkout, else from the bundled package', () =
   const repo = path.resolve('/repo');
   const fromRepo = templateSources({
     extensionPath: '/ext', workspaceFolders: [repo],
-    exists: file => file.startsWith(repo), read: () => '<XenoPackageVersion Condition="">0.1.0-preview.5</XenoPackageVersion>'
+    exists: file => file.startsWith(repo), read: () => '<XenoPackageVersion Condition="">0.1.0-preview.6</XenoPackageVersion>'
   });
   assert.equal(fromRepo.sources.length, 3);
-  assert.equal(fromRepo.version, '0.1.0-preview.5');
+  assert.equal(fromRepo.version, '0.1.0-preview.6');
 
   const bundled = templateSources({
     extensionPath: '/ext', workspaceFolders: ['/app'], exists: () => false,
-    readdir: () => ['XenoUI.Templates.0.1.0-preview.5.nupkg', 'readme.txt']
+    readdir: () => ['XenoUI.Templates.0.1.0-preview.6.nupkg', 'readme.txt']
   });
-  assert.deepEqual(bundled.sources, [path.join('/ext', 'templates', 'XenoUI.Templates.0.1.0-preview.5.nupkg')]);
-  assert.equal(bundled.version, '0.1.0-preview.5');
+  assert.deepEqual(bundled.sources, [path.join('/ext', 'templates', 'XenoUI.Templates.0.1.0-preview.6.nupkg')]);
+  assert.equal(bundled.version, '0.1.0-preview.6');
 
   assert.deepEqual(templateSources({ extensionPath: '/ext', workspaceFolders: [], exists: () => false, readdir: () => [] }).sources, []);
 });
 
 test('offers the checkout feed only when Xeno.SDK was packed', () => {
-  assert.equal(localFeed('/repo', () => ['Xeno.SDK.0.1.0-preview.5.nupkg']), path.join('/repo', 'artifacts', 'packages'));
+  assert.equal(localFeed('/repo', () => ['Xeno.SDK.0.1.0-preview.6.nupkg']), path.join('/repo', 'artifacts', 'packages'));
   assert.equal(localFeed('/repo', () => []), undefined);
   assert.equal(localFeed(undefined), undefined);
   assert.equal(repositoryVersion('/nowhere', () => { throw new Error('missing'); }), undefined);

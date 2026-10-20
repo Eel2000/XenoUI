@@ -5,7 +5,6 @@ using System.Net.Http;
 using SampleApp.Services;
 using XenoUI.Core.NativeTunnel;
 using XenoUI.Media;
-using XenoUI.StandardLibrary.Shell;
 
 namespace SampleApp;
 

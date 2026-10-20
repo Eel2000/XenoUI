@@ -1,9 +1,6 @@
 using SampleApp.Design;
 using XenoUI.Core.Hooks;
 using XenoUI.Core.Preview;
-using XenoUI.StandardLibrary.Overlays;
-using XenoUI.StandardLibrary.Shell;
-using Dialog = XenoUI.StandardLibrary.Overlays.Dialog;
 
 namespace SampleApp.Pages;
 

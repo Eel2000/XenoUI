@@ -148,8 +148,10 @@ public sealed class DetailsPage : XenoPage, ITopBarPage
 ```
 
 Le slot `TopBar` reçoit un `NavigationPresentationContext` (donc `ActivePage`) : il peut aussi construire la
-barre lui-même et renvoyer `XenoComponent.None` pour masquer la barre d'une page. Le scaffold reconstruit
-la barre à chaque changement de page active, atomiquement (jamais deux barres ni aucune dans une image) ;
+barre lui-même et renvoyer `XenoComponent.None` pour masquer la barre d'une page. Pendant une navigation,
+l'ancienne barre part avec sa page et la nouvelle arrive avec la sienne, avec la même transition ; la page
+sortante garde la hauteur de sa propre barre jusqu'à la fin. Le scaffold reconstruit la barre à chaque
+changement de page active, atomiquement (jamais deux barres ni aucune dans une image) ;
 appelez `RebuildTopBar()` depuis une page quand le titre ou les actions changent. La barre n'ajoute pas de
 marge de barre d'état : sur Android la fenêtre démarre déjà sous elle.
 
@@ -332,7 +334,23 @@ Limites : les conteneurs à défilement horizontal gardent une étendue gauche �
 
 Le Drawer est un overlay modal, y compris avec BottomBar/Rail lorsque `EnableModalDrawer = true`. Ne sont pas encore fournis : predictive back complet, deep links, restauration après terminaison du processus, shared elements, résultats typés, multi-pane, Snackbar, dialogs et bottom sheets. L’animation chorégraphiée des éléments d’une page est une dette séparée ; elle réutilisera l’horloge et les tracks sans entrer dans le moteur de navigation V1.
 
+## Push, pop et ordre d'affichage
+
+Le retour est le miroir exact de l'aller. À l'aller, la page qui arrive glisse au-dessus de la précédente ;
+au retour (Back, `GoBack()`, `PopToRoot`), la page qui part reste au-dessus et glisse en découvrant la page
+précédente. Les barres du haut suivent le même ordre. Sans `popTransition`, le retour joue
+`transition.Reversed()` : mêmes durée et courbes, pistes inversées.
+
+L'horloge d'une transition démarre à sa première image affichée : la composition faite après la demande
+(nouvelle barre, cycle de vie) ne consomme plus le début de l'animation.
+
+Un fondu enchaîné (deux pages translucides en même temps) garde opaque la page du dessous, pour que le fond
+de l'hôte ne transparaisse jamais ; les `FadeThrough`, où les deux pages ne se chevauchent pas, ne changent pas.
+
 ## Drawer : gestes et sélection différée
+
+Avec une BottomBar, le tiroir modal s'ouvre par-dessus la barre d'onglets : elle reste affichée sous le
+voile, assombrie, au lieu de laisser un bloc gris à sa place.
 
 ```csharp
 EnableModalDrawer = true,

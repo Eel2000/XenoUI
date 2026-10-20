@@ -8,7 +8,7 @@ L’extension **XenoUI** pour Visual Studio Code apporte sur macOS, Linux et Win
 - **la création de projets, pages et composants** à partir des templates `XenoUI.Templates` ;
 - la sélection d’un appareil Android et le lancement de l’application (outil `xeno`).
 
-> **Statut : preview locale `0.1.0-preview.5`.** L’extension n’est pas publiée sur le Marketplace. Prérequis : VS Code 1.95+ et le SDK .NET 10 (l’aperçu compile avec ses assemblies de référence ; la création de projets utilise `dotnet new`). Le serveur, le client du protocole, les templates et la création d’éléments sont testés sur macOS ; l’interface du panneau dans VS Code et Linux restent à valider avant publication.
+> **Statut : preview locale `0.1.0-preview.6`.** L’extension n’est pas publiée sur le Marketplace. Prérequis : VS Code 1.95+ et le SDK .NET 10 (l’aperçu compile avec ses assemblies de référence ; la création de projets utilise `dotnet new`). Le serveur, le client du protocole, les templates et la création d’éléments sont testés sur macOS ; l’interface du panneau dans VS Code et Linux restent à valider avant publication.
 
 ## Installer
 
@@ -21,7 +21,7 @@ cd tools/vscode-xenoui && npm run package -- --target darwin-arm64
 Cibles : `darwin-arm64`, `darwin-x64`, `linux-x64`, `linux-arm64`, `alpine-x64`, `win32-x64`, `win32-arm64` ; sans `--target`, toutes sont produites. Chaque `.vsix` contient le serveur de rendu avec les seules bibliothèques natives SkiaSharp de sa plateforme, et le package `XenoUI.Templates`. Avec PowerShell, `./tools/Pack-XenoSdk.ps1 -IncludeVsCode` produit les mêmes fichiers en même temps que les packages.
 
 ```bash
-code --install-extension artifacts/vscode/xenoui-darwin-arm64-0.1.0-preview.5.vsix
+code --install-extension artifacts/vscode/xenoui-darwin-arm64-0.1.0-preview.6.vsix
 ```
 
 Ou *Extensions › … › Installer depuis un VSIX*. Mise à jour : installez le nouveau `.vsix`. Désinstallation : `code --uninstall-extension xenoui.xenoui`.

@@ -28,14 +28,24 @@ Une transition ne recompose pas les pages à chaque frame. Pour la navigation pr
 
 ```text
 ScaffoldSceneHost
-├── ScaffoldChromeScene        identité stable pour les composants standard
+├── ScaffoldChromeScene        identité stable pour les composants standard (BottomBar, Rail, Drawer, FAB)
+├── ScaffoldTopBarScene        barre de la page active (+ celle de la page sortante pendant une transition)
+├── OverlayScene[]             dialogs, sheets, snackbars, popups (XenoEngine.Overlay.cs)
 └── DestinationSceneRecord[]
     ├── pile Home retained
     ├── pile Search retained
     └── pile Profile retained
 ```
 
-Le chrome et les contenus ont des owners ECS distincts. Le renderer dessine le contenu actif puis le chrome. L’InputSystem donne la priorité au chrome et n’accepte que la destination entrante ; les coordonnées de hit-test sont inversées avec la même `SceneVisualState` que le renderer.
+Le chrome, la barre du haut, les overlays et les contenus ont des owners ECS distincts. Ordre de rendu : contenu
+(page sortante et entrante), barre du haut, chrome, overlays. L’InputSystem parcourt les scènes par priorité :
+page 1, barre du haut 2, chrome 3, overlays `3 + niveau` ; un overlay modal rend inertes les scènes de niveau
+inférieur. Seule la destination entrante est interactive ; les coordonnées de hit-test sont inversées avec la
+même `SceneVisualState` que le renderer.
+
+Une transition porte un sens (`OutgoingOnTop`) : un pop dessine la page entrante d’abord et la sortante
+par-dessus, l’inverse d’un push ; les deux barres du haut suivent le même ordre avec les mêmes
+`SceneVisualState`. L’horloge (`StartedAt`) est posée par la première frame qui dessine la transition.
 
 ```text
 NavTransitionBuilder → NavTransition immuable → AnimationTrack[]

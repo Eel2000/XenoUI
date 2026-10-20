@@ -17,7 +17,7 @@ dotnet build MyApp -f net10.0-android
 An application is an SDK-style project. The runtime packages below are referenced for you:
 
 ```xml
-<Project Sdk="Xeno.SDK/0.1.0-preview.5">
+<Project Sdk="Xeno.SDK/0.1.0-preview.6">
   <PropertyGroup>
     <TargetFramework>net10.0-android</TargetFramework>
     <XenoAppId>com.example.myapp</XenoAppId>
@@ -44,7 +44,7 @@ public sealed class HomePage : XenoPage
 |---|---|
 | `Xeno.SDK` | MSBuild SDK: references the runtime, generates entry points, embeds assets |
 | `XenoUI.Core` | Composition, layout, rendering, state, navigation, `[Preview]` |
-| `XenoUI.StandardLibrary` | Standard controls and widgets |
+| `XenoUI.StandardLibrary` | Standard controls, overlays (Snackbar, Alert, Dialog, Popup, BottomSheet) and the scaffold TopBar |
 | `XenoUI.Platforms` | Native Android and iOS hosts, one multi-targeted package (NuGet picks the app's platform) |
 | `XenoUI.Media`, `XenoUI.Media.Android` | Media controller and Android playback (`<XenoEnableMedia>true</XenoEnableMedia>`) |
 | `XenoUI.Templates` | `dotnet new` / Visual Studio templates: app, page, component |

@@ -1,6 +1,5 @@
 using XenoUI.Core.Hooks;
 using XenoUI.Core.Preview;
-using XenoUI.StandardLibrary.Shell;
 
 namespace SampleApp.Design;
 

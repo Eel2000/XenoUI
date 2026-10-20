@@ -4,7 +4,7 @@
 
 Ce guide installe tout ce qu’il faut pour créer, construire et prévisualiser une application XenoUI **hors du dépôt**. Pour contribuer au framework lui-même, voir le [guide développeur](developer-guide.md#3-cloner-restaurer-et-valider-le-dépôt).
 
-> **Statut : `0.1.0-preview.5`, preview locale.** Les packages ne sont pas encore publiés sur nuget.org, ni l’extension sur le Visual Studio Marketplace. Aujourd’hui, on les produit depuis un clone du dépôt (§ 3 B). Les commandes « nuget.org » (§ 3 A) s’appliqueront telles quelles dès la publication.
+> **Statut : `0.1.0-preview.6`, preview locale.** Les packages ne sont pas encore publiés sur nuget.org, ni l’extension sur le Visual Studio Marketplace. Aujourd’hui, on les produit depuis un clone du dépôt (§ 3 B). Les commandes « nuget.org » (§ 3 A) s’appliqueront telles quelles dès la publication.
 
 ## 1. Ce qui s’installe, et comment
 
@@ -58,7 +58,7 @@ cd XenoUI
 Résultat :
 
 - **feed local** `artifacts/packages/` : `Xeno.SDK`, `XenoUI.Core`, `XenoUI.StandardLibrary`, `XenoUI.Platforms`, `XenoUI.Media*`, `XenoUI.Tooling`, `XenoUI.Templates` ;
-- **extension** `artifacts/visualstudio/XenoUI.VisualStudio.0.1.0-preview.5.vsix`.
+- **extension** `artifacts/visualstudio/XenoUI.VisualStudio.0.1.0-preview.6.vsix`.
 
 Dans la suite, `<feed>` désigne le chemin absolu de `artifacts/packages`, par exemple `D:/src/XenoUI/artifacts/packages`.
 
@@ -66,9 +66,9 @@ Dans la suite, `<feed>` désigne le chemin absolu de `artifacts/packages`, par e
 
 ```powershell
 # nuget.org
-dotnet new install XenoUI.Templates::0.1.0-preview.5
+dotnet new install XenoUI.Templates::0.1.0-preview.6
 # feed local
-dotnet new install <feed>/XenoUI.Templates.0.1.0-preview.5.nupkg
+dotnet new install <feed>/XenoUI.Templates.0.1.0-preview.6.nupkg
 ```
 
 Vérification : `dotnet new list xenoui` affiche `xenoui`, `xenoui-page` et `xenoui-component`. Visual Studio les montre dans *Créer un projet* et *Ajouter › Nouvel élément* après redémarrage.
@@ -96,7 +96,7 @@ Dans Visual Studio : *Créer un projet* › « XenoUI App » ; les mêmes option
 ```text
 MyApp/
 ├─ MyApp.csproj        <Project Sdk="Xeno.SDK">, TargetFramework, XenoAppId…
-├─ global.json         { "msbuild-sdks": { "Xeno.SDK": "0.1.0-preview.5" } }
+├─ global.json         { "msbuild-sdks": { "Xeno.SDK": "0.1.0-preview.6" } }
 ├─ NuGet.config        (seulement avec --feed) source « xeno-local »
 ├─ App.cs
 ├─ Pages/HomePage.cs   avec [Preview]
@@ -110,7 +110,7 @@ Le **SDK s’installe tout seul** : au premier `restore`/`build`, MSBuild lit la
 1. Ajoutez `global.json` à la racine de la solution :
 
    ```json
-   { "msbuild-sdks": { "Xeno.SDK": "0.1.0-preview.5" } }
+   { "msbuild-sdks": { "Xeno.SDK": "0.1.0-preview.6" } }
    ```
 
 2. Remplacez l’en-tête du projet par `<Project Sdk="Xeno.SDK">` et fixez `TargetFramework` (`net10.0-android`, `net10.0-ios` ou les deux).
@@ -136,9 +136,9 @@ Modifiez la version dans `global.json`, puis `dotnet restore`. Une version déj�
 
 ```powershell
 # nuget.org
-dotnet tool install --global XenoUI.Tooling --version 0.1.0-preview.5
+dotnet tool install --global XenoUI.Tooling --version 0.1.0-preview.6
 # feed local
-dotnet tool install --global XenoUI.Tooling --version 0.1.0-preview.5 --add-source <feed>
+dotnet tool install --global XenoUI.Tooling --version 0.1.0-preview.6 --add-source <feed>
 ```
 
 ```powershell
@@ -151,10 +151,10 @@ xeno run --project MyApp/MyApp.csproj --device <device-id>
 ## 7. Installer le previewer (extension Visual Studio)
 
 1. Fermez Visual Studio.
-2. Double-cliquez `XenoUI.VisualStudio.0.1.0-preview.5.vsix` et validez l’installation, ou en ligne de commande :
+2. Double-cliquez `XenoUI.VisualStudio.0.1.0-preview.6.vsix` et validez l’installation, ou en ligne de commande :
 
    ```powershell
-   & "C:\Program Files\Microsoft Visual Studio\18\Community\Common7\IDE\VSIXInstaller.exe" artifacts\visualstudio\XenoUI.VisualStudio.0.1.0-preview.5.vsix
+   & "C:\Program Files\Microsoft Visual Studio\18\Community\Common7\IDE\VSIXInstaller.exe" artifacts\visualstudio\XenoUI.VisualStudio.0.1.0-preview.6.vsix
    ```
 
    (Adaptez `18\Community` à votre édition : `18\Professional`, `2022\Enterprise`, etc.)
@@ -169,7 +169,7 @@ Mise à jour : installez le nouveau `.vsix` (il remplace l’ancien). Désinstal
 
 ```bash
 cd tools/vscode-xenoui && npm run package -- --target darwin-arm64   # ou linux-x64, win32-x64… ; sans --target : toutes
-code --install-extension ../../artifacts/vscode/xenoui-darwin-arm64-0.1.0-preview.5.vsix
+code --install-extension ../../artifacts/vscode/xenoui-darwin-arm64-0.1.0-preview.6.vsix
 ```
 
 Puis, dans VS Code, **XenoUI: New Project…** crée une application, et **XenoUI: Open Preview** (**Cmd/Ctrl+Alt+P**) affiche les aperçus du fichier C# actif. Les templates sont installés automatiquement au premier usage. Commandes, réglages et limites : [Visual Studio Code](vscode.md).
@@ -192,7 +192,7 @@ Puis ouvrez `Check/Pages/HomePage.cs` dans Visual Studio avec la fenêtre XenoUI
 | `Could not resolve SDK "Xeno.SDK"` | Version absente du feed : vérifiez `global.json`, le `NuGet.config` (`--feed`) et que `Pack-XenoSdk.ps1` a été lancé avec cette version |
 | `NETSDK1147` : workload manquant | `dotnet workload install android` (ou `ios`) |
 | `NU1101 XenoUI.Platforms` | Feed local produit sans ce package ou ancienne version : relancez `Pack-XenoSdk.ps1`, puis `dotnet restore` |
-| Changement non pris en compte après un nouveau pack | Même numéro de version déjà en cache : incrémentez la version (`-Version 0.1.0-preview.5`) et mettez `global.json` à jour |
+| Changement non pris en compte après un nouveau pack | Même numéro de version déjà en cache : incrémentez la version (`-Version 0.1.0-preview.6`) et mettez `global.json` à jour |
 | `dotnet new xenoui` inconnu | Templates non installés (§ 4) ou autre ruche : `dotnet new list xenoui` |
 | `xeno` introuvable | Ouvrez un nouveau terminal (PATH des outils globaux : `%USERPROFILE%\.dotnet\tools`) |
 | Fenêtre XenoUI Preview : « Ce fichier n’appartient pas à un projet Xeno.SDK » | Le `.csproj` le plus proche n’utilise pas `Sdk="Xeno.SDK"` |
