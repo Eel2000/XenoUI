@@ -259,7 +259,7 @@ public abstract class XenoApp
         targetEntry.Arguments?.Apply(target);
         if (!_isStarting)
         {
-            if (_scaffold == null) PresentNavigation(target, outgoing.PopTransition);
+            if (_scaffold == null) PresentNavigation(target, outgoing.PopTransition, backward: true);
             else PresentRetainedNavigation(targetEntry, target, outgoing.PopTransition,
                 destroyOutgoing: true, outgoing.Scene);
         }
@@ -487,11 +487,11 @@ public abstract class XenoApp
         RootEntityId = -1;
     }
 
-    private void PresentNavigation(XenoPage target, NavTransition transition)
+    private void PresentNavigation(XenoPage target, NavTransition transition, bool backward = false)
     {
         if (Engine == null) return;
         RootEntityId = Engine.TransitionTo(() => Body(), transition, NavigationCommit(target),
-            ActiveEntry);
+            ActiveEntry, backward);
         if (_scaffold != null)
         {
             ActiveEntry!.Scene = Engine.ActiveSceneHandle;
@@ -511,8 +511,9 @@ public abstract class XenoApp
             incomingEntry.Scene = Engine.MountRetainedScene(() => target.Body(), interactive: false,
                 owner: incomingEntry);
         _scaffold.ActiveScene.Scene = incomingEntry.Scene;
+        // Popping destroys the outgoing entry: that is a back navigation, painted mirrored.
         RootEntityId = Engine.ActivateRetainedScene(outgoing, incomingEntry.Scene,
-            transition, NavigationCommit(target), destroyOutgoing);
+            transition, NavigationCommit(target), destroyOutgoing, backward: destroyOutgoing);
         RebuildTopBar(); // the bar follows the active page
         OnRebuildRequested?.Invoke();
     }
@@ -534,7 +535,7 @@ public abstract class XenoApp
         stack.Entries.RemoveRange(1, stack.Entries.Count - 1);
         _scaffold.ActiveScene.Scene = root.Scene;
         RootEntityId = Engine.ActivateRetainedScene(outgoing.Scene, root.Scene,
-            outgoing.PopTransition, NavigationCommit(root.Page), destroyOutgoing: true);
+            outgoing.PopTransition, NavigationCommit(root.Page), destroyOutgoing: true, backward: true);
         RebuildTopBar(); // the bar follows the active page
         OnRebuildRequested?.Invoke();
     }

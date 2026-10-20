@@ -255,4 +255,23 @@ internal static class TopBarTests
             if (Bitmap.GetPixel(x, 20) != Bitmap.GetPixel(0, 20)) changed++;
         return changed;
     }
+
+    /// <summary>Back mirrors forward: the leaving page is painted over the page it reveals.</summary>
+    internal static void BackPaintsTheLeavingPageOnTop()
+    {
+        using var engine = Start(out var app);
+        app.OpenDetailsSliding(400);
+        Refresh(engine); Thread.Sleep(500); Refresh(engine); Refresh(engine);
+        True(TextCenter(engine, "Details") != null, "Details did not open");
+
+        // Pop uses the reversed slide; sample it a quarter of the way through.
+        app.GoBack();
+        Refresh(engine);                          // clock starts
+        Thread.Sleep(120);                        // ~30%: the leaving page still covers x = 330
+        Refresh(engine);
+        // Forward: the details page (green, 300dp tall) slid in over home (blue). Back must keep
+        // it on top while it leaves: a pixel inside it is green, not home blue showing through.
+        var pixel = Bitmap.GetPixel(330, 150);
+        True(pixel.Green > pixel.Blue, $"The revealed page was painted over the leaving one: {pixel}");
+    }
 }

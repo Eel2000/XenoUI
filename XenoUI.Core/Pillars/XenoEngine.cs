@@ -401,6 +401,11 @@ public partial class XenoEngine : IDisposable
         public SceneVisualState IncomingVisual;
         public Action? Completed;
         public bool DestroyOutgoing;
+        /// <summary>
+        /// Back navigation: the page leaving is painted over the page it reveals, the mirror of
+        /// forward where the arriving page slides over the previous one.
+        /// </summary>
+        public bool OutgoingOnTop;
     }
 
     /// <summary>Which scene of a chrome transition is held opaque as a backdrop.</summary>
@@ -771,7 +776,7 @@ public partial class XenoEngine : IDisposable
     /// </summary>
     internal int ActivateRetainedScene(RetainedSceneHandle outgoing,
         RetainedSceneHandle incoming, NavTransition transition, Action completed,
-        bool destroyOutgoing = false)
+        bool destroyOutgoing = false, bool backward = false)
     {
         if (!incoming.IsValid || !IsAlive(incoming.Root))
             throw new InvalidOperationException("The incoming retained scene is no longer alive.");
@@ -814,7 +819,8 @@ public partial class XenoEngine : IDisposable
                     OutgoingVisual = SceneVisualState.Identity,
                     IncomingVisual = SceneVisualState.Identity,
                     Completed = completed,
-                    DestroyOutgoing = destroyOutgoing
+                    DestroyOutgoing = destroyOutgoing,
+                    OutgoingOnTop = backward
                 };
                 NeedsAnimationFrame = true;
             }
@@ -834,7 +840,7 @@ public partial class XenoEngine : IDisposable
 
     /// <summary>Publishes an incoming scene while retaining the outgoing scene for animation.</summary>
     internal int TransitionTo(Func<int> build, NavTransition transition, Action completed,
-        object? owner = null)
+        object? owner = null, bool backward = false)
     {
         ArgumentNullException.ThrowIfNull(build);
         ArgumentNullException.ThrowIfNull(transition);
@@ -880,7 +886,8 @@ public partial class XenoEngine : IDisposable
                     OutgoingVisual = SceneVisualState.Identity,
                     IncomingVisual = SceneVisualState.Identity,
                     Completed = completed,
-                    DestroyOutgoing = true
+                    DestroyOutgoing = true,
+                    OutgoingOnTop = backward
                 };
                 NeedsAnimationFrame = true;
             }
@@ -2161,12 +2168,16 @@ public partial class XenoEngine : IDisposable
                     ref _navigationTransition.IncomingVisual);
                 // A cross-fade draws two full-screen pages translucent at once: halfway
                 // through, the host background shows through both (a white flash on a
-                // dark page). The outgoing page stays opaque as a backdrop while the
-                // incoming one fades in over it. Fade-through transitions, where the
-                // two never overlap, are unchanged.
+                // dark page). The page underneath stays opaque as a backdrop while the
+                // other one fades over it. Fade-through transitions, where the two never
+                // overlap, are unchanged.
+                bool outgoingOnTop = _navigationTransition.OutgoingOnTop;
                 if (_navigationTransition.IncomingVisual.Opacity is > 0f and < 1f &&
                     _navigationTransition.OutgoingVisual.Opacity is > 0f and < 1f)
-                    _navigationTransition.OutgoingVisual.Opacity = 1f;
+                {
+                    if (outgoingOnTop) _navigationTransition.IncomingVisual.Opacity = 1f;
+                    else _navigationTransition.OutgoingVisual.Opacity = 1f;
+                }
 
                 float safeDensity = ScreenDensity <= 0f ? 1f : ScreenDensity;
                 float logicalWidth = width / safeDensity;
@@ -2180,12 +2191,18 @@ public partial class XenoEngine : IDisposable
                 float outgoingTop = _usesScaffoldHost ? _scaffoldOutgoingTopInset : 0;
                 EnsureRootLayout(_navigationTransition.OutgoingRoot, contentX, outgoingTop, contentWidth,
                     Math.Max(1, contentHeight + ScaffoldContentTop - outgoingTop), viewportChanged);
+                // Forward: the arriving page slides over the previous one. Back: the leaving page
+                // slides off over the page it reveals. Same motion, mirrored, in both directions.
+                if (outgoingOnTop)
+                    RefreshCore(canvas, width, height, _rootEntityId,
+                        _navigationTransition.IncomingVisual);
                 RenderSystem.RenderScene(canvas, XenoUICacheMemory,
                     _navigationTransition.OutgoingRoot, ScreenDensity,
                     logicalWidth, logicalHeight, _navigationTransition.OutgoingVisual,
                     ShowDebugBounds, showTextCaret: false, showTextSelectionToolbar: false);
-                RefreshCore(canvas, width, height, _rootEntityId,
-                    _navigationTransition.IncomingVisual);
+                if (!outgoingOnTop)
+                    RefreshCore(canvas, width, height, _rootEntityId,
+                        _navigationTransition.IncomingVisual);
                 NeedsAnimationFrame = progress < 1 || NeedsAnimationFrame;
                 if (progress >= 1)
                     completed = CompleteNavigationTransitionCore();
@@ -2572,11 +2589,15 @@ public partial class XenoEngine : IDisposable
         // During a navigation the bars move exactly like their pages: the previous one leaves with
         // the outgoing page, the new one arrives with the incoming page, forward and back alike.
         bool moving = _navigationTransition.IsActive && _scaffoldTopBarOutgoing.IsValid;
-        if (moving)
+        bool outgoingOnTop = moving && _navigationTransition.OutgoingOnTop;
+        if (moving && !outgoingOnTop)
             RenderTopBarScene(canvas, _scaffoldTopBarOutgoing, _scaffoldTopBarOutgoingBar,
                 logicalWidth, logicalHeight, _navigationTransition.OutgoingVisual);
         RenderTopBarScene(canvas, _scaffoldTopBarScene, _scaffoldTopBar, logicalWidth, logicalHeight,
             moving ? _navigationTransition.IncomingVisual : SceneVisualState.Identity);
+        if (outgoingOnTop)
+            RenderTopBarScene(canvas, _scaffoldTopBarOutgoing, _scaffoldTopBarOutgoingBar,
+                logicalWidth, logicalHeight, _navigationTransition.OutgoingVisual);
     }
 
     private void RenderTopBarScene(SKCanvas canvas, RetainedSceneHandle scene, EntityHandle bar,
