@@ -24,8 +24,12 @@ public static class TopBars
     /// The scaffold rebuilds it when the active page changes; call <c>RebuildTopBar()</c> from a
     /// page when its title or actions change.
     /// </summary>
-    public static XenoComponent ForActivePage(NavigationPresentationContext context) =>
-        context.ActivePage is ITopBarPage page
-            ? Controls.Widgets.TopBar(page.TopBarTitle, page.TopBarOptions)
-            : XenoComponent.None;
+    public static XenoComponent ForActivePage(NavigationPresentationContext context)
+    {
+        if (context.ActivePage is not ITopBarPage page) return XenoComponent.None;
+        // The bar paints under the status bar or notch when the window is edge-to-edge (iOS).
+        var options = (page.TopBarOptions ?? new TopBarOptions()).Clone();
+        options.TopInset += context.SafeAreaTop;
+        return Controls.Widgets.TopBar(page.TopBarTitle, options);
+    }
 }

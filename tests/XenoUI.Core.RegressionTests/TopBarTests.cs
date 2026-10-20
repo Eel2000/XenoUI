@@ -193,4 +193,26 @@ internal static class TopBarTests
         Tap(engine, action.X, action.Y);
         True(app.ActionTaps == 0, "The top bar reacted through a modal overlay");
     }
+
+    /// <summary>On an edge-to-edge window (iOS) the bar grows by the status bar / notch and follows its changes.</summary>
+    internal static void TopBarPadsByTheTopSafeArea()
+    {
+        using var engine = new XenoEngine();
+        var app = new BarApp { Engine = engine };
+        var metrics = new XenoUI.Core.NativeTunnel.WindowMetricsCapability();
+        metrics.Update(360, 800, 1, safeAreaBottom: 0, safeAreaTop: 47);
+        app.Native.Register<XenoUI.Core.NativeTunnel.IWindowMetricsCapability>(metrics);
+        app.InitialBuild();
+        Refresh(engine);
+        var cache = engine.XenoUICacheMemory;
+        int content = FindByColor(engine, 0xFF336699);
+        int pageRoot = cache.EntityStates.Get(content).ParentId;
+        Near(103, cache.Transforms.Get(pageRoot).Y, "The page does not start below the bar and the notch");
+        True(TextCenter(engine, "Inbox")!.Value.Y > 47, "The title sits under the notch");
+
+        metrics.Update(360, 800, 1, safeAreaBottom: 0, safeAreaTop: 0);
+        Refresh(engine);
+        Near(56, cache.Transforms.Get(cache.EntityStates.Get(FindByColor(engine, 0xFF336699)).ParentId).Y,
+            "The bar did not follow the safe area change");
+    }
 }

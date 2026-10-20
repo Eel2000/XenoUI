@@ -46,7 +46,10 @@ public static class BottomSheet
         ArgumentNullException.ThrowIfNull(app);
         ArgumentNullException.ThrowIfNull(content);
         options ??= new BottomSheetOptions();
-        return app.Overlays.Show(handle => Surface(content(handle), options), new OverlayOptions
+        // Keep the content clear of a home indicator or gesture bar the sheet reaches under.
+        float safeBottom = app.Native.Get<XenoUI.Core.NativeTunnel.IWindowMetricsCapability>()
+            ?.Current.SafeAreaBottom ?? 0;
+        return app.Overlays.Show(handle => Surface(content(handle), options, safeBottom), new OverlayOptions
         {
             Placement = OverlayPlacement.Bottom,
             Modal = true,
@@ -62,7 +65,8 @@ public static class BottomSheet
     }
 
     /// <summary>The sheet around <paramref name="content"/>, for previews and custom hosts.</summary>
-    public static XenoComponent Surface(XenoComponent content, BottomSheetOptions options)
+    public static XenoComponent Surface(XenoComponent content, BottomSheetOptions options,
+        float safeAreaBottom = 0)
     {
         ArgumentNullException.ThrowIfNull(options);
         float radius = options.CornerRadius;
@@ -74,7 +78,7 @@ public static class BottomSheet
                 content)
             .CrossAxis(CrossAxisAlignment.Stretch)
             .Padding(Spacing.Only(options.Padding, options.ShowHandle ? 12 : options.Padding,
-                options.Padding, options.Padding))
+                options.Padding, options.Padding + Math.Max(0, safeAreaBottom)))
             .Background(options.Background)
             .Shape(TopRounded(radius))
             .Elevation(options.Elevation);

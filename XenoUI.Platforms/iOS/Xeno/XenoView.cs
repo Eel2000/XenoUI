@@ -147,7 +147,7 @@ public class XenoView : UIViewController
         base.ViewDidLayoutSubviews();
         _windowMetrics?.Update((float)_skglView.Bounds.Width,
             (float)_skglView.Bounds.Height, _engine.ScreenDensity,
-            (float)_skglView.SafeAreaInsets.Bottom);
+            (float)_skglView.SafeAreaInsets.Bottom, (float)_skglView.SafeAreaInsets.Top);
         UpdateKeyboardInset();
     }
 

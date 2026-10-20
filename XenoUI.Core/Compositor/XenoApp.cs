@@ -181,6 +181,7 @@ public abstract class XenoApp
             if (_windowMetrics.Current.Width > 0)
                 scaffold.UpdateWindowWidth(_windowMetrics.Current.Width);
             scaffold.UpdateSafeAreaBottom(_windowMetrics.Current.SafeAreaBottom);
+            scaffold.UpdateSafeAreaTop(_windowMetrics.Current.SafeAreaTop);
         }
     }
 
@@ -437,6 +438,8 @@ public abstract class XenoApp
         bool modeChanged = _scaffold.UpdateWindowWidth(metrics.Width);
         if (modeChanged) RebuildScaffoldChrome();
         else if (insetChanged) RebuildScaffoldChrome(NavTransitions.None);
+        // The status bar or notch changes the top bar's padding.
+        if (_scaffold.UpdateSafeAreaTop(metrics.SafeAreaTop)) RebuildTopBar();
     }
 
     internal void HandleForeground()

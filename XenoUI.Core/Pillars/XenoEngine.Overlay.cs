@@ -335,7 +335,9 @@ public partial class XenoEngine
         }
         foreach (var action in batch)
         {
-            if (renderPath && ControlDispatcher is { } dispatcher) dispatcher.Post(action);
+            // Closed handlers and platform notifications (SetNeedsDisplay, back-callback registration)
+            // must run on the UI thread, whichever thread dismissed (render loop, auto-dismiss timer).
+            if (ControlDispatcher is { } dispatcher) dispatcher.Post(action);
             else action();
         }
     }

@@ -110,6 +110,8 @@ public readonly struct NavigationPresentationContext
     public int CenterActionPosition => _state.CenterActionPosition;
     /// <summary>Bottom area covered by a home indicator or gesture bar, in logical units.</summary>
     public float SafeAreaBottom => _state.SafeAreaBottom;
+    /// <summary>Top area under the status bar or a notch, in logical units; a top bar pads by it.</summary>
+    public float SafeAreaTop => _state.SafeAreaTop;
     /// <summary>True when scenes are laid out right-to-left.</summary>
     public bool IsRightToLeft => _app.IsRightToLeft;
     public void InvokeCenterAction() => _state.CenterAction?.OnTap();
@@ -309,6 +311,16 @@ public sealed class NavigationScaffoldState
     /// <summary>Appearance of the default docked bar used with <see cref="CenterAction"/>.</summary>
     public DockedNavigationBarStyle? DockedBarStyle { get; init; }
     public float SafeAreaBottom => _safeAreaBottom;
+    private float _safeAreaTop;
+    public float SafeAreaTop => _safeAreaTop;
+
+    internal bool UpdateSafeAreaTop(float inset)
+    {
+        inset = float.IsFinite(inset) ? Math.Max(0, inset) : 0;
+        if (Math.Abs(inset - _safeAreaTop) < 0.5f) return false;
+        _safeAreaTop = inset;
+        return true;
+    }
 
     internal object? ActiveStack => _stacks?[_selectedIndex];
     internal DestinationSceneRecord ActiveScene => _host!.Destinations[_selectedIndex];

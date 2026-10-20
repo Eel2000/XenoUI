@@ -30,6 +30,8 @@ public sealed class TopBarOptions
     public float SubtitleSize { get; set; } = 12;
     public float IconSize { get; set; } = 24;
     public float CornerRadius { get; set; }
+    internal TopBarOptions Clone() => (TopBarOptions)MemberwiseClone();
+
     /// <summary>Replaces the title and subtitle with any content.</summary>
     public Func<XenoComponent>? TitleContent { get; set; }
 }

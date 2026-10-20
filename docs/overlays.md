@@ -80,6 +80,19 @@ Application.Overlays.Show(h => MyCard(h.Dismiss), new OverlayOptions
 - **Reconstruction** : `Rebuild()` de la page ne touche pas aux overlays ouverts.
 - **Android** : `Dialog` est aliasé par le SDK (`Android.App.Dialog` existe déjà).
 
+## iOS
+
+- Il n'y a pas de bouton Retour système : un overlay se ferme par son voile, son geste de glissement ou un
+  bouton ; `DismissOnBack` n'a pas d'effet.
+- La zone sûre est prise en compte : `BottomSheet` ajoute la zone du home indicator à son padding bas, et la
+  `TopBar` du scaffold grandit de la zone sous la barre d'état ou l'encoche
+  (`NativeWindowMetrics.SafeAreaTop`, `NavigationPresentationContext.SafeAreaTop`). Sur Android la fenêtre
+  démarre sous la barre d'état : la valeur est 0 et rien ne change.
+- Les notifications des overlays (fermeture, `Closed`, rafraîchissement de l'écran) sont toujours livrées
+  sur le thread UI, y compris pour la fermeture automatique d'un snackbar (minuteur).
+- Le projet `XenoUI.Platforms` compile pour `net10.0-ios` ; l'application d'exemple ne se construit pas
+  depuis Windows (il faut un Mac), donc la page n'a pas été lancée sur un iPhone ou un simulateur.
+
 ## Glisser pour fermer
 
 `OverlayOptions.SwipeToDismiss` (`Down`, `Up`, `Start`, `End`, `Horizontal`) ferme l'overlay quand on
