@@ -5,6 +5,7 @@ using System.Net.Http;
 using SampleApp.Services;
 using XenoUI.Core.NativeTunnel;
 using XenoUI.Media;
+using XenoUI.StandardLibrary.Shell;
 
 namespace SampleApp;
 
@@ -93,6 +94,8 @@ public class App : XenoApp
         DrawerCloseTransition = DrawerTransitions.Close(DrawerSlideDirection.FromLeft, 260),
         ReselectionBehavior = NavigationReselectionBehavior.PopToRoot,
         BottomBar = AppChrome.BottomBar,
+        // Pages that implement ITopBarPage (the Overlays page) get a fixed bar; the others have none.
+        TopBar = TopBars.ForActivePage,
         NavigationRail = AppChrome.Rail,
         Drawer = AppChrome.Drawer
     };

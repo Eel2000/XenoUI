@@ -263,6 +263,23 @@ public sealed class NavigationScaffoldState
     /// <summary>Hides bottom navigation and its FAB while IME is visible, without rebuilding either scene.</summary>
     public bool HideBottomBarWhenKeyboardVisible { get; init; } = true;
     public Func<NavigationPresentationContext, XenoComponent>? BottomBar { get; init; }
+
+    /// <summary>
+    /// Top app bar owned by the scaffold: fixed above the page (it never scrolls with it), beside
+    /// the rail, under the drawer, and rebuilt whenever the active page changes. The slot reads
+    /// <see cref="NavigationPresentationContext.ActivePage"/> to decide its content; returning
+    /// <see cref="XenoComponent.None"/> shows no bar for that page, and the page then uses the full height.
+    /// </summary>
+    public Func<NavigationPresentationContext, XenoComponent>? TopBar { get; init; }
+    internal bool HasTopBar => TopBar != null;
+
+    internal XenoComponent BuildTopBar()
+    {
+        var app = _app ?? throw new InvalidOperationException("NavigationScaffold is not attached.");
+        var context = new NavigationPresentationContext(app, this, _destinations,
+            _selectedIndex, EffectiveMode, _windowSizeClass, app.ActivePage!);
+        return TopBar!(context);
+    }
     public Func<NavigationPresentationContext, XenoComponent>? NavigationRail { get; init; }
     public Func<NavigationPresentationContext, XenoComponent>? Drawer
     {

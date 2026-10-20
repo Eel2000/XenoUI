@@ -186,6 +186,11 @@ sealed class TestApp : XenoApp
     public override void OnStart()
     {
         Page<OverlaysPage>();
-        Navigate<OverlaysPage>();
+        UseNavigationScaffold(new NavigationScaffoldState(
+            NavigationDestination.For<OverlaysPage>("Overlays", new IconDef("O", "test")))
+        {
+            Mode = NavigationMode.BottomBar,
+            TopBar = XenoUI.StandardLibrary.Shell.TopBars.ForActivePage
+        });
     }
 }

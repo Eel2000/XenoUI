@@ -77,10 +77,58 @@ public partial class XenoEngine : IDisposable
     internal void RegisterScaffoldBottomBar(int entityId) =>
         _scaffoldBottomBar = GetEntityHandle(entityId);
 
+    private RetainedSceneHandle _scaffoldTopBarScene = RetainedSceneHandle.None;
+    private EntityHandle _scaffoldTopBar;
+    private float _scaffoldTopInset;
+
+    /// <summary>Top of the page area: the scaffold top bar's bottom edge (0 without one).</summary>
+    private float ScaffoldContentTop => _usesScaffoldHost ? _scaffoldTopInset : 0;
+
+    internal void RegisterScaffoldTopBar(int entityId) => _scaffoldTopBar = GetEntityHandle(entityId);
+
+    /// <summary>
+    /// Swaps the scaffold top bar scene atomically: the previous scene is destroyed in the same
+    /// critical section the new one is published in, so a frame never shows both or neither.
+    /// </summary>
+    internal void ReplaceScaffoldTopBar(Func<int> build, object? owner)
+    {
+        ArgumentNullException.ThrowIfNull(build);
+        try
+        {
+            lock (_syncRoot)
+            {
+                ObjectDisposedException.ThrowIf(_disposed, this);
+                var previous = _scaffoldTopBarScene;
+                _scaffoldTopBar = EntityHandle.None;
+                int sceneId = NextSceneId();
+                int root = BuildSceneCore(build, sceneId, owner);
+                SetSceneInteractive(sceneId, true);
+                _scaffoldTopBarScene = new RetainedSceneHandle(sceneId, GetEntityHandle(root));
+                if (previous.IsValid) DestroySceneCore(previous.SceneId);
+                RequestRedrawCore();
+            }
+        }
+        finally { FlushEvents(); }
+    }
+
+    /// <summary>
+    /// Page area height after the scaffold bars. Also measures the top bar so
+    /// <see cref="ScaffoldContentTop"/> is current.
+    /// </summary>
     private float PrepareScaffoldContentHeight(float width, float height)
     {
-        if (!_usesScaffoldHost || !_reserveScaffoldBottom || IsScaffoldChromeHidden)
-            return height;
+        _scaffoldTopInset = 0;
+        if (!_usesScaffoldHost) return height;
+        if (_scaffoldTopBarScene.IsValid && IsAlive(_scaffoldTopBarScene.Root) && IsAlive(_scaffoldTopBar))
+        {
+            EnsureRootLayout(_scaffoldTopBarScene.Root.Id, _scaffoldContentInset, 0,
+                Math.Max(1, width - _scaffoldContentInset), height, false);
+            ref var bounds = ref XenoUICacheMemory.Transforms.Get(_scaffoldTopBar.Id);
+            ref var style = ref XenoUICacheMemory.Styles.Get(_scaffoldTopBar.Id);
+            _scaffoldTopInset = Math.Max(0, bounds.Y + bounds.Height + style.MarginBottom);
+        }
+        float usable = Math.Max(1, height - _scaffoldTopInset);
+        if (!_reserveScaffoldBottom || IsScaffoldChromeHidden) return usable;
         if (IsAlive(_scaffoldBottomBar))
         {
             EnsureRootLayout(_scaffoldChrome.Root.Id, 0, width, height, false);
@@ -88,7 +136,7 @@ public partial class XenoEngine : IDisposable
             ref var style = ref XenoUICacheMemory.Styles.Get(_scaffoldBottomBar.Id);
             _scaffoldBottomInset = Math.Max(0, bounds.Height + style.MarginTop + style.MarginBottom);
         }
-        return Math.Max(1, height - _scaffoldBottomInset);
+        return Math.Max(1, usable - _scaffoldBottomInset);
     }
     private bool _keyboardVisible;
     private bool _hideScaffoldChromeForKeyboard;
@@ -1101,10 +1149,11 @@ public partial class XenoEngine : IDisposable
     {
         if (!IsEntityInteractive(id)) return 0;
         int sceneId = XenoUICacheMemory.EntityStates.Get(id).SceneId;
-        if (_scaffoldChrome.IsValid && sceneId == _scaffoldChrome.SceneId) return 2;
+        if (_scaffoldChrome.IsValid && sceneId == _scaffoldChrome.SceneId) return 3;
+        if (_scaffoldTopBarScene.IsValid && sceneId == _scaffoldTopBarScene.SceneId) return 2;
         int recordIndex = XenoUICacheMemory.EntityStates.Get(id).SceneRecordIndex;
         if ((uint)recordIndex < (uint)_sceneRecords.Count &&
-            _sceneRecords.Get(recordIndex).OverlayLevel is > 0 and var level) return 2 + level;
+            _sceneRecords.Get(recordIndex).OverlayLevel is > 0 and var level) return 3 + level;
         return 1;
     }
 
@@ -2082,7 +2131,7 @@ public partial class XenoEngine : IDisposable
                 float contentWidth = Math.Max(1, logicalWidth - contentX);
                 float contentHeight = PrepareScaffoldContentHeight(logicalWidth, logicalHeight);
                 EnsureRootLayout(_navigationTransition.OutgoingRoot,
-                    contentX, contentWidth, contentHeight, viewportChanged);
+                    contentX, ScaffoldContentTop, contentWidth, contentHeight, viewportChanged);
                 RenderSystem.RenderScene(canvas, XenoUICacheMemory,
                     _navigationTransition.OutgoingRoot, ScreenDensity,
                     logicalWidth, logicalHeight, _navigationTransition.OutgoingVisual,
@@ -2098,6 +2147,7 @@ public partial class XenoEngine : IDisposable
                 var identity = SceneVisualState.Identity;
                 RefreshCore(canvas, width, height, _rootEntityId, identity);
             }
+            RenderScaffoldTopBar(canvas, width, height);
             RenderScaffoldChrome(canvas, width, height);
             RenderOverlays(canvas, width, height);
             // Exactly one settled frame publishes geometry after an animation.
@@ -2176,7 +2226,8 @@ public partial class XenoEngine : IDisposable
         float contentX = _usesScaffoldHost ? _scaffoldContentInset : 0;
         float contentWidth = Math.Max(1, logicalWidth - contentX);
         float contentHeight = PrepareScaffoldContentHeight(logicalWidth, logicalHeight);
-        EnsureRootLayout(rootPageEntityId, contentX, contentWidth, contentHeight, force: false);
+        float contentY = ScaffoldContentTop;
+        EnsureRootLayout(rootPageEntityId, contentX, contentY, contentWidth, contentHeight, force: false);
 
         // ── Inertial scroll decay + overscroll bounce ─────────────
         NeedsAnimationFrame = false;
@@ -2203,7 +2254,7 @@ public partial class XenoEngine : IDisposable
                 for (int lazyPasses = 0; lazyPasses < 4 && RewindowLazyLists(); lazyPasses++)
                 {
                     LayoutSystem.Measure(rootPageEntityId, contentWidth, contentHeight, XenoUICacheMemory);
-                    LayoutSystem.ArrangeEntity(rootPageEntityId, contentX, 0f,
+                    LayoutSystem.ArrangeEntity(rootPageEntityId, contentX, contentY,
                         contentWidth, contentHeight, XenoUICacheMemory);
                     ClearDirtyFlags(rootPageEntityId);
                 }
@@ -2212,7 +2263,7 @@ public partial class XenoEngine : IDisposable
 
         if (_revealFocusedEditor)
         {
-            EnsureFocusedEditorVisible(contentHeight);
+            EnsureFocusedEditorVisible(contentY + contentHeight);
             _revealFocusedEditor = false;
         }
 
@@ -2222,6 +2273,10 @@ public partial class XenoEngine : IDisposable
     }
 
     private void EnsureRootLayout(int rootEntityId, float originX, float logicalWidth,
+        float logicalHeight, bool force) =>
+        EnsureRootLayout(rootEntityId, originX, 0, logicalWidth, logicalHeight, force);
+
+    private void EnsureRootLayout(int rootEntityId, float originX, float originY, float logicalWidth,
         float logicalHeight, bool force)
     {
         int sceneIndex = FindSceneRecordIndexByRoot(rootEntityId);
@@ -2230,6 +2285,7 @@ public partial class XenoEngine : IDisposable
         {
             ref var mounted = ref _sceneRecords.Get(sceneIndex);
             viewportChanged = Math.Abs(mounted.LastViewportX - originX) > 0.01f ||
+                Math.Abs(mounted.LastViewportY - originY) > 0.01f ||
                 Math.Abs(mounted.LastViewportWidth - logicalWidth) > 0.01f ||
                 Math.Abs(mounted.LastViewportHeight - logicalHeight) > 0.01f;
         }
@@ -2239,7 +2295,7 @@ public partial class XenoEngine : IDisposable
         if ((rootState.Dirty & (LayoutDirtyFlags.Measure | LayoutDirtyFlags.Children)) != 0)
             LayoutSystem.Measure(rootEntityId, logicalWidth, logicalHeight, XenoUICacheMemory);
         if ((rootState.Dirty & (LayoutDirtyFlags.Arrange | LayoutDirtyFlags.Children)) != 0)
-            LayoutSystem.ArrangeEntity(rootEntityId, originX, 0,
+            LayoutSystem.ArrangeEntity(rootEntityId, originX, originY,
                 logicalWidth, logicalHeight, XenoUICacheMemory);
         if (rootState.Dirty != LayoutDirtyFlags.None)
             ClearDirtyFlags(rootEntityId);
@@ -2247,6 +2303,7 @@ public partial class XenoEngine : IDisposable
         {
             ref var mounted = ref _sceneRecords.Get(sceneIndex);
             mounted.LastViewportX = originX;
+            mounted.LastViewportY = originY;
             mounted.LastViewportWidth = logicalWidth;
             mounted.LastViewportHeight = logicalHeight;
         }
@@ -2452,6 +2509,24 @@ public partial class XenoEngine : IDisposable
         uint g = (uint)Math.Clamp((int)(fromG + (toG - fromG) * progress), 0, 255);
         uint b = (uint)Math.Clamp((int)(fromB + (toB - fromB) * progress), 0, 255);
         return (a << 24) | (r << 16) | (g << 8) | b;
+    }
+
+    /// <summary>
+    /// The scaffold top bar is painted over the page and under the chrome, so an open drawer
+    /// and its scrim cover it; it starts after the rail, like the page.
+    /// </summary>
+    private void RenderScaffoldTopBar(SKCanvas canvas, float width, float height)
+    {
+        if (!_usesScaffoldHost || !_scaffoldTopBarScene.IsValid ||
+            !IsAlive(_scaffoldTopBarScene.Root) || !IsAlive(_scaffoldTopBar)) return;
+        float safeDensity = ScreenDensity <= 0f ? 1f : ScreenDensity;
+        float logicalWidth = width / safeDensity;
+        float logicalHeight = Math.Max(1, height / safeDensity - _viewportBottomInset);
+        EnsureRootLayout(_scaffoldTopBarScene.Root.Id, _scaffoldContentInset, 0,
+            Math.Max(1, logicalWidth - _scaffoldContentInset), logicalHeight, force: false);
+        RenderSystem.RenderScene(canvas, XenoUICacheMemory, _scaffoldTopBarScene.Root.Id,
+            ScreenDensity, logicalWidth, logicalHeight, SceneVisualState.Identity,
+            ShowDebugBounds, showTextCaret: false, showTextSelectionToolbar: false);
     }
 
     private void RenderScaffoldChrome(SKCanvas canvas, float width, float height)
@@ -2801,6 +2876,9 @@ public partial class XenoEngine : IDisposable
         _lastLogicalHeight = 0;
         _usesScaffoldHost = false;
         _scaffoldChrome = RetainedSceneHandle.None;
+        _scaffoldTopBarScene = RetainedSceneHandle.None;
+        _scaffoldTopBar = EntityHandle.None;
+        _scaffoldTopInset = 0;
         _chromeTransition = default;
         _selectionTransition = default;
         _scaffoldContentInset = 0;

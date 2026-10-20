@@ -13,7 +13,7 @@ l'entrée (la page dessous ne reçoit plus aucun toucher) et du bouton Retour.
 | `Dialog.Show(app, h => contenu)` | Carte centrée avec n'importe quel contenu | oui | zoom |
 | `Popup.ShowMenu(app, items)` / `Popup.Show(app, h => contenu)` | Panneau ancré à l'élément tapé (menus) | oui, sans voile | zoom |
 | `BottomSheet.Show(app, h => contenu)` | Panneau qui monte du bas | oui | glisse vers le haut |
-| `TopBar("Titre", options)` | Barre d'application (pas un overlay) | — | — |
+| `TopBar("Titre", options)` | Barre d'application du scaffold (pas un overlay) : voir [Barre du haut](navigation-scaffold.md#barre-du-haut-topbar) | — | — |
 
 Dans une page, `app` est `Application`. `h` est le `OverlayHandle` : `h.Dismiss()` ferme l'overlay.
 
@@ -37,11 +37,8 @@ Button("Plus", () => Popup.ShowMenu(Application,
 BottomSheet.Show(Application, h => Column(Text("Partager", 20),
     Button("Copier le lien", () => { Copy(); h.Dismiss(); })).Gap(12));
 
-TopBar("Boîte de réception", new TopBarOptions
-{
-    Subtitle = "12 non lus", NavigationIcon = Icons.ArrowBack, OnNavigation = GoBack,
-    Actions = [new(Icons.Search, Search), new(Icons.MoreVert, ShowMenu)],
-})
+// TopBar : slot du scaffold, la page implémente ITopBarPage (voir navigation-scaffold.md)
+new NavigationScaffoldState(...) { TopBar = TopBars.ForActivePage }
 ```
 
 Un nouveau snackbar remplace celui à l'écran (`Group`). Un popup s'ouvre sous l'élément tapé en

@@ -12,6 +12,7 @@ public struct SceneRecord
     /// <summary>1-based stacking position of an overlay scene; 0 for pages and chrome.</summary>
     public int OverlayLevel;
     public float LastViewportX;
+    public float LastViewportY;
     public float LastViewportWidth;
     public float LastViewportHeight;
 }

@@ -59,6 +59,8 @@ var tests = new (string Name, Action Run)[]
     ("Swiping a panel follows the finger, springs back early and dismisses when pulled far", OverlayTests.SwipeDismissesOrSpringsBack),
     ("Horizontal swipes dismiss non-modal overlays and other directions are ignored", OverlayTests.HorizontalSwipeAndIgnoredDirections),
     ("Anchored popups follow their anchor when it moves", OverlayTests.AnchoredPopupFollowsItsAnchor),
+    ("Scaffold top bar insets the page, stays fixed while it scrolls and follows the active page", TopBarTests.ScaffoldTopBarInsetsAndFollowsThePage),
+    ("Pushed pages swap the top bar, its back works and RebuildTopBar refreshes it", TopBarTests.PushedPageBarAndRebuild),
     ("Standard overlay widgets render and run their actions", OverlayWidgetTests.WidgetsRenderAndBehave),
     ("Overlay groups replace and shown overlays allocate zero on stable frames", OverlayTests.GroupReplacesAndFramesStayFree),
     ("Configurable FAB gap follows custom bar heights and rejects invalid values", FrameworkContractsTests.FabSpacing),
@@ -1883,7 +1885,7 @@ var tests = new (string Name, Action Run)[]
         ScaffoldRootPage.Scroll.Offset = 37;
         ScaffoldRootPage.Lazy.Scroll.Offset = -19;
         var destinationTaps = Enumerable.Range(0, engine.XenoUICacheMemory.EntityCount)
-            .Where(i => engine.GetInputPriority(i) == 2 &&
+            .Where(i => engine.GetInputPriority(i) == 3 &&
                 engine.XenoUICacheMemory.Interactions.Get(i).TapCallbackId >= 0)
             .ToArray();
         Equal(2, destinationTaps.Length);
@@ -1949,7 +1951,7 @@ var tests = new (string Name, Action Run)[]
         Equal(ScaffoldTestApp.ForwardDestination, engine.ActiveNavigationTransition);
         engine.Refresh(canvas, 1080, 2400);
         int homeItem = Enumerable.Range(0, engine.XenoUICacheMemory.EntityCount)
-            .First(i => engine.GetInputPriority(i) == 2 &&
+            .First(i => engine.GetInputPriority(i) == 3 &&
                 engine.XenoUICacheMemory.Interactions.Get(i).TapCallbackId >= 0);
         ref var homeBounds = ref engine.XenoUICacheMemory.Transforms.Get(homeItem);
         engine.HandlePointerDown(homeBounds.X + homeBounds.Width / 2,

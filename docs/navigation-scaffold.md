@@ -127,6 +127,32 @@ TransitionFor<DetailsPage>(NavTransitions.ScaleFade());
 TransitionFromTo<HomePage, DetailsPage>(NavTransitions.SlideHorizontal());
 ```
 
+## Barre du haut (TopBar)
+
+La barre d'application est un élément du scaffold, comme la BottomBar : fixe au-dessus de la page (elle ne
+défile jamais avec elle), placée à côté du Rail, sous le Drawer et sous un overlay modal. La page est
+disposée sous la barre et raccourcie d'autant ; une page sans barre reprend toute la hauteur.
+
+```csharp
+new NavigationScaffoldState(...) { TopBar = TopBars.ForActivePage }
+
+public sealed class DetailsPage : XenoPage, ITopBarPage
+{
+    public string TopBarTitle => "Détails";
+    public TopBarOptions? TopBarOptions => new()
+    {
+        NavigationIcon = Icons.ArrowBack, OnNavigation = GoBack,
+        Actions = [new(Icons.MoreVert, ShowMenu)],
+    };
+}
+```
+
+Le slot `TopBar` reçoit un `NavigationPresentationContext` (donc `ActivePage`) : il peut aussi construire la
+barre lui-même et renvoyer `XenoComponent.None` pour masquer la barre d'une page. Le scaffold reconstruit
+la barre à chaque changement de page active, atomiquement (jamais deux barres ni aucune dans une image) ;
+appelez `RebuildTopBar()` depuis une page quand le titre ou les actions changent. La barre n'ajoute pas de
+marge de barre d'état : sur Android la fenêtre démarre déjà sous elle.
+
 ## Transition personnalisée
 
 Le builder s’exécute une fois sur le cold path et produit des tracks contigus. Aucune lambda n’est rappelée pendant les frames :

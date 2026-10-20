@@ -61,7 +61,7 @@ public partial class XenoEngine
     /// <summary>Raised on the UI thread when the set of overlays (or their back handling) changed.</summary>
     internal event Action? OverlaysChanged;
 
-    internal int MaxInputPriority => 2 + _overlays.Count;
+    internal int MaxInputPriority => 3 + _overlays.Count;
 
     /// <summary>True while an overlay would consume the system back action.</summary>
     internal bool HasBackHandlingOverlay

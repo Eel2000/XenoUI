@@ -346,6 +346,7 @@ public abstract class XenoApp
             _scaffold.InitializeChromeSelection();
         }
         _started = true;
+        RebuildTopBar();
         ActivePage.OnActivated();
         _committedPage = ActivePage;
         _committedEntry = ActiveEntry;
@@ -381,6 +382,7 @@ public abstract class XenoApp
         NavTransition transition = _scaffold.ResolveDestinationTransition(previousIndex, index);
         RootEntityId = Engine!.ActivateRetainedScene(outgoing.Scene, incoming.Scene,
             transition, NavigationCommit(target));
+        RebuildTopBar(); // the bar follows the active page
         OnRebuildRequested?.Invoke();
     }
 
@@ -403,6 +405,25 @@ public abstract class XenoApp
             _scaffold.ContentInset, transition ?? _scaffold.ChromeTransition);
         _scaffold.SetChromeScene(chrome);
         _scaffold.InitializeChromeSelection();
+        OnRebuildRequested?.Invoke();
+    }
+
+    /// <summary>
+    /// Rebuilds the scaffold top bar from its slot. Navigation does it by itself; call it (through
+    /// <c>XenoPage.RebuildTopBar</c>) when the state the bar reads, such as a title, changes.
+    /// </summary>
+    public void RebuildTopBar()
+    {
+        if (_scaffold is not { HasTopBar: true } || !_started || Engine == null || IsPreview) return;
+        if (MarshalToControlThread(RebuildTopBar)) return;
+        var scaffold = _scaffold;
+        var engine = Engine;
+        engine.ReplaceScaffoldTopBar(() =>
+        {
+            var bar = scaffold.BuildTopBar();
+            if (!bar.IsNone) engine.RegisterScaffoldTopBar(bar.Id);
+            return Compose.Column(bar).CrossAxis(XenoUI.Core.Components.Enums.CrossAxisAlignment.Stretch).Id;
+        }, scaffold);
         OnRebuildRequested?.Invoke();
     }
 
@@ -487,6 +508,7 @@ public abstract class XenoApp
         _scaffold.ActiveScene.Scene = incomingEntry.Scene;
         RootEntityId = Engine.ActivateRetainedScene(outgoing, incomingEntry.Scene,
             transition, NavigationCommit(target), destroyOutgoing);
+        RebuildTopBar(); // the bar follows the active page
         OnRebuildRequested?.Invoke();
     }
 
@@ -508,6 +530,7 @@ public abstract class XenoApp
         _scaffold.ActiveScene.Scene = root.Scene;
         RootEntityId = Engine.ActivateRetainedScene(outgoing.Scene, root.Scene,
             outgoing.PopTransition, NavigationCommit(root.Page), destroyOutgoing: true);
+        RebuildTopBar(); // the bar follows the active page
         OnRebuildRequested?.Invoke();
     }
 

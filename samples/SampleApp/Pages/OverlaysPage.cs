@@ -11,7 +11,7 @@ namespace SampleApp.Pages;
 /// Every overlay of the standard library, with one switch for the motion they use: Snackbar, Alert,
 /// Dialog, Popup, BottomSheet, plus the TopBar this page is wearing.
 /// </summary>
-public sealed class OverlaysPage : XenoPage
+public sealed class OverlaysPage : XenoPage, ITopBarPage
 {
     /// <summary>Surface of the overlays: darker than the buttons placed on it.</summary>
     private const uint Panel = 0xFF181822;
@@ -47,21 +47,24 @@ public sealed class OverlaysPage : XenoPage
         return 1 + 2.70158f * u * u * u + 1.70158f * u * u;
     }
 
+    // The top bar belongs to the scaffold (TopBars.ForActivePage): fixed above the page, rebuilt on navigation.
+    public string TopBarTitle => "Overlays";
+
+    public TopBarOptions? TopBarOptions => new()
+    {
+        Subtitle = "Snackbar · Alert · Dialog · Popup · Sheet",
+        NavigationIcon = Theme.Glyph(""),
+        OnNavigation = GoBack,
+        Actions = [new TopBarAction(Theme.Glyph(""), ShowTopBarMenu)],
+        Background = Theme.Surface,
+        Foreground = Theme.Ink,
+        SubtitleColor = Theme.Muted,
+        Elevation = 2,
+        TitleSize = 18
+    };
+
     public override XenoComponent Body() =>
         Column(
-            TopBar("Overlays", new TopBarOptions
-            {
-                Subtitle = "Snackbar · Alert · Dialog · Popup · Sheet",
-                NavigationIcon = Theme.Glyph(""),
-                OnNavigation = GoBack,
-                Actions = [new TopBarAction(Theme.Glyph(""), ShowTopBarMenu)],
-                Background = Theme.Surface,
-                Foreground = Theme.Ink,
-                SubtitleColor = Theme.Muted,
-                TopInset = 36,
-                Elevation = 0,
-                TitleSize = 18
-            }),
             Column(
                 Ui.Card(
                     Ui.Eyebrow("MOTION", Theme.Cyan),
