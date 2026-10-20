@@ -108,6 +108,7 @@ public class App : XenoApp
         Page<PeoplePage>();
         Page<StudioPage>();
         Page<LabPage>();
+        Page<OverlaysPage>();
         Page<SettingsPage>();
         Page<TextInputPage>();
         Page<ApiPage>();

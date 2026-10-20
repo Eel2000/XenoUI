@@ -26,6 +26,8 @@ public sealed class SnackbarOptions
     /// <summary>Space around the snackbar, in dp.</summary>
     public float Margin { get; set; } = 16;
     public float MaxWidth { get; set; } = 560;
+    /// <summary>Extra space above a top snackbar, for the status bar, in dp.</summary>
+    public float TopInset { get; set; }
     /// <summary>Content padding: horizontal, vertical.</summary>
     public float PaddingX { get; set; } = 16;
     public float PaddingY { get; set; } = 8;
@@ -71,7 +73,9 @@ public static class Snackbar
         ArgumentNullException.ThrowIfNull(content);
         options ??= new SnackbarOptions();
         bool top = options.Placement == OverlayPlacement.Top;
-        return app.Overlays.Show(content, new OverlayOptions
+        float inset = top ? options.TopInset : 0;
+        return app.Overlays.Show(handle => inset > 0
+            ? content(handle).Margin(Spacing.Only(top: inset)) : content(handle), new OverlayOptions
         {
             Placement = top ? OverlayPlacement.Top : OverlayPlacement.Bottom,
             Modal = false,

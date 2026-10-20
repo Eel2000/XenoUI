@@ -28,6 +28,8 @@ public sealed class StudioPage : XenoPage
                 Ui.SectionTitle("Diagnostics"),
                 Ui.NavRow("\uf0c3", "Runtime lab", "10k rows and 120 chips under pressure",
                     Theme.Green, Theme.GreenSoft, () => Push<LabPage>()),
+                Ui.NavRow("\uf2d2", "Overlays", "Snackbar, alert, dialog, popup and bottom sheet",
+                    Theme.Cyan, Theme.CyanSoft, () => Push<OverlaysPage>()),
                 Ui.NavRow("\uf013", "Preferences", "Appearance, notifications, haptics",
                     Theme.Amber, Theme.AmberSoft, () => Push<SettingsPage>()),
                 Ui.NavRow("\uf04b", "Short-video feed", "Pager, autoplay, double tap to like",

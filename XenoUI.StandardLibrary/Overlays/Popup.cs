@@ -16,6 +16,10 @@ public sealed class PopupOptions
     public float CornerRadius { get; set; } = 12;
     public float Elevation { get; set; } = 8;
     public float Padding { get; set; } = 8;
+    /// <summary>Menu row colors (ARGB); match them to <see cref="Background"/>.</summary>
+    public uint TextColor { get; set; } = 0xFF1C1B1F;
+    public uint IconColor { get; set; } = 0xFF49454F;
+    public uint DestructiveColor { get; set; } = 0xFFB3261E;
     /// <summary>Fixed width in dp; 0 sizes the popup to its content.</summary>
     public float Width { get; set; }
     /// <summary>Space kept between the popup and the screen edges.</summary>
@@ -74,23 +78,25 @@ public static class Popup
     public static OverlayHandle ShowMenu(XenoApp app, PopupOptions options, params PopupItem[] items)
     {
         ArgumentNullException.ThrowIfNull(items);
-        return Show(app, handle => Menu(items, handle.Dismiss), options);
+        return Show(app, handle => Menu(items, handle.Dismiss, options), options);
     }
 
     /// <summary>The menu's rows, for previews and custom hosts.</summary>
-    public static XenoComponent Menu(IReadOnlyList<PopupItem> items, Action dismiss)
+    public static XenoComponent Menu(IReadOnlyList<PopupItem> items, Action dismiss,
+        PopupOptions? style = null)
     {
         ArgumentNullException.ThrowIfNull(dismiss);
+        style ??= new PopupOptions();
         var rows = new XenoComponent[items.Count];
         for (int i = 0; i < rows.Length; i++)
         {
             var item = items[i];
             rows[i] = Row(
                 item.Icon is { } icon
-                    ? Icon(icon, 20).TextColor(item.Destructive ? 0xFFB3261E : 0xFF49454F)
+                    ? Icon(icon, 20).TextColor(item.Destructive ? style.DestructiveColor : style.IconColor)
                         .Margin(Spacing.Only(right: 12))
                     : XenoComponent.None,
-                Text(item.Label, 15).TextColor(item.Destructive ? 0xFFB3261E : 0xFF1C1B1F))
+                Text(item.Label, 15).TextColor(item.Destructive ? style.DestructiveColor : style.TextColor))
                 .CrossAxis(CrossAxisAlignment.Center)
                 .Padding(16, 12)
                 .CornerRadius(8)

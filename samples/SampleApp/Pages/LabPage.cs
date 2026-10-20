@@ -1,5 +1,3 @@
-using XenoUI.StandardLibrary.Overlays;
-using Dialog = XenoUI.StandardLibrary.Overlays.Dialog;
 using SampleApp.Design;
 
 namespace SampleApp.Pages;
@@ -21,12 +19,6 @@ public sealed class LabPage : XenoPage
                 Row(Ui.Secondary("Pulse ×10", () => { _events += 10; Rebuild(); }, 12).FlexGrow(1),
                     Ui.Secondary(_mode == 0 ? "Dense mode" : "Comfort mode", () => { _mode ^= 1; Rebuild(); }, 12)
                         .FlexGrow(1)).Gap(8),
-                Ui.Eyebrow("OVERLAYS", Theme.Cyan),
-                Row(Ui.Secondary("Snackbar", ShowSnackbar, 12).FlexGrow(1),
-                    Ui.Secondary("Alert", ShowAlert, 12).FlexGrow(1),
-                    Ui.Secondary("Dialog", ShowDialog, 12).FlexGrow(1)).Gap(8),
-                Row(Ui.Secondary("Popup", ShowPopup, 12).FlexGrow(1),
-                    Ui.Secondary("Sheet", ShowSheet, 12).FlexGrow(1)).Gap(8),
                 Ui.Eyebrow("HORIZONTAL VIRTUALIZATION", Theme.Cyan),
                 LazyRow(Bursts, Burst, key: value => value).Height(64).Gap(8),
                 Row(Ui.Eyebrow("VERTICAL VIRTUALIZATION", Theme.Cyan), Spacer(),
@@ -37,28 +29,6 @@ public sealed class LabPage : XenoPage
                 .Padding(Spacing.Only(left: 16, right: 16, bottom: 12))
                 .FlexGrow(1).CrossAxis(CrossAxisAlignment.Stretch))
         .Background(Theme.Canvas).CrossAxis(CrossAxisAlignment.Stretch);
-
-    private void ShowSnackbar() => Snackbar.Show(Application, "Entity batch archived",
-        new SnackbarOptions { ActionLabel = "Undo", OnAction = () => { _events++; Rebuild(); } });
-
-    private void ShowAlert() => Alert.Show(Application, "Reset the lab?",
-        "The event counter returns to 128.", "Reset", () => { _events = 128; Rebuild(); },
-        "Cancel", options: new AlertOptions { Destructive = true });
-
-    private void ShowDialog() => Dialog.Show(Application, handle =>
-        Column(Text("Pulse size", 20).TextColor(0xFF1C1B1F),
-            Row(Button("+10", () => { _events += 10; Rebuild(); }).FlexGrow(1),
-                Button("Done", handle.Dismiss).FlexGrow(1)).Gap(8)).Gap(16));
-
-    private void ShowPopup() => Popup.ShowMenu(Application,
-        new PopupItem("Dense mode", () => { _mode = 0; Rebuild(); }),
-        new PopupItem("Comfort mode", () => { _mode = 1; Rebuild(); }),
-        new PopupItem("Clear events", () => { _events = 0; Rebuild(); }, Destructive: true));
-
-    private void ShowSheet() => BottomSheet.Show(Application, handle =>
-        Column(Text("Lab actions", 20).TextColor(0xFF1C1B1F),
-            Button("Pulse ×10", () => { _events += 10; Rebuild(); handle.Dismiss(); }),
-            Button("Close", handle.Dismiss).Background(0xFF79747E)).Gap(12));
 
     private static XenoComponent Burst(int value) =>
         Column(Text("#" + value.ToString("000"), 11).TextColor(Theme.Ink),
