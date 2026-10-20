@@ -80,6 +80,11 @@ public partial class XenoEngine : IDisposable
     private RetainedSceneHandle _scaffoldTopBarScene = RetainedSceneHandle.None;
     private EntityHandle _scaffoldTopBar;
     private float _scaffoldTopInset;
+    // The previous page's bar, kept for the length of a navigation transition so it leaves with
+    // its page (same motion forward and back) instead of being swapped at the first frame.
+    private RetainedSceneHandle _scaffoldTopBarOutgoing = RetainedSceneHandle.None;
+    private EntityHandle _scaffoldTopBarOutgoingBar;
+    private float _scaffoldOutgoingTopInset;
 
     /// <summary>Top of the page area: the scaffold top bar's bottom edge (0 without one).</summary>
     private float ScaffoldContentTop => _usesScaffoldHost ? _scaffoldTopInset : 0;
@@ -99,16 +104,41 @@ public partial class XenoEngine : IDisposable
             {
                 ObjectDisposedException.ThrowIf(_disposed, this);
                 var previous = _scaffoldTopBarScene;
+                var previousBar = _scaffoldTopBar;
                 _scaffoldTopBar = EntityHandle.None;
                 int sceneId = NextSceneId();
                 int root = BuildSceneCore(build, sceneId, owner);
                 SetSceneInteractive(sceneId, true);
                 _scaffoldTopBarScene = new RetainedSceneHandle(sceneId, GetEntityHandle(root));
-                if (previous.IsValid) DestroySceneCore(previous.SceneId);
+                DestroyOutgoingTopBar();
+                if (previous.IsValid && _navigationTransition.IsActive)
+                {
+                    SetSceneInteractive(previous.SceneId, false);
+                    _scaffoldTopBarOutgoing = previous;
+                    _scaffoldTopBarOutgoingBar = previousBar;
+                }
+                else if (previous.IsValid) DestroySceneCore(previous.SceneId);
                 RequestRedrawCore();
             }
         }
         finally { FlushEvents(); }
+    }
+
+    private float MeasureTopBar(RetainedSceneHandle scene, EntityHandle bar, float width, float height)
+    {
+        if (!scene.IsValid || !IsAlive(scene.Root) || !IsAlive(bar)) return 0;
+        EnsureRootLayout(scene.Root.Id, _scaffoldContentInset, 0,
+            Math.Max(1, width - _scaffoldContentInset), height, false);
+        ref var bounds = ref XenoUICacheMemory.Transforms.Get(bar.Id);
+        ref var style = ref XenoUICacheMemory.Styles.Get(bar.Id);
+        return Math.Max(0, bounds.Y + bounds.Height + style.MarginBottom);
+    }
+
+    private void DestroyOutgoingTopBar()
+    {
+        if (_scaffoldTopBarOutgoing.IsValid) DestroySceneCore(_scaffoldTopBarOutgoing.SceneId);
+        _scaffoldTopBarOutgoing = RetainedSceneHandle.None;
+        _scaffoldTopBarOutgoingBar = EntityHandle.None;
     }
 
     /// <summary>
@@ -118,15 +148,12 @@ public partial class XenoEngine : IDisposable
     private float PrepareScaffoldContentHeight(float width, float height)
     {
         _scaffoldTopInset = 0;
+        _scaffoldOutgoingTopInset = 0;
         if (!_usesScaffoldHost) return height;
-        if (_scaffoldTopBarScene.IsValid && IsAlive(_scaffoldTopBarScene.Root) && IsAlive(_scaffoldTopBar))
-        {
-            EnsureRootLayout(_scaffoldTopBarScene.Root.Id, _scaffoldContentInset, 0,
-                Math.Max(1, width - _scaffoldContentInset), height, false);
-            ref var bounds = ref XenoUICacheMemory.Transforms.Get(_scaffoldTopBar.Id);
-            ref var style = ref XenoUICacheMemory.Styles.Get(_scaffoldTopBar.Id);
-            _scaffoldTopInset = Math.Max(0, bounds.Y + bounds.Height + style.MarginBottom);
-        }
+        _scaffoldTopInset = MeasureTopBar(_scaffoldTopBarScene, _scaffoldTopBar, width, height);
+        _scaffoldOutgoingTopInset = _scaffoldTopBarOutgoing.IsValid
+            ? MeasureTopBar(_scaffoldTopBarOutgoing, _scaffoldTopBarOutgoingBar, width, height)
+            : _scaffoldTopInset;
         float usable = Math.Max(1, height - _scaffoldTopInset);
         if (!_reserveScaffoldBottom || IsScaffoldChromeHidden) return usable;
         if (IsAlive(_scaffoldBottomBar))
@@ -781,7 +808,7 @@ public partial class XenoEngine : IDisposable
                     OutgoingSceneId = outgoing.SceneId,
                     IncomingRoot = incoming.Root.Id,
                     IncomingSceneId = incoming.SceneId,
-                    StartedAt = Stopwatch.GetTimestamp(),
+                    StartedAt = 0, // set by the first frame
                     DurationTicks = Math.Max(1, (long)(transition.Duration.TotalSeconds * Stopwatch.Frequency)),
                     Spec = transition,
                     OutgoingVisual = SceneVisualState.Identity,
@@ -847,7 +874,7 @@ public partial class XenoEngine : IDisposable
                     OutgoingSceneId = oldScene,
                     IncomingRoot = nextRoot,
                     IncomingSceneId = nextScene,
-                    StartedAt = Stopwatch.GetTimestamp(),
+                    StartedAt = 0, // set by the first frame
                     DurationTicks = durationTicks,
                     Spec = transition,
                     OutgoingVisual = SceneVisualState.Identity,
@@ -1453,6 +1480,7 @@ public partial class XenoEngine : IDisposable
         Action? completed = _navigationTransition.Completed;
         _navigationTransition = default;
         if (destroyOutgoing) DestroySceneCore(outgoingScene);
+        DestroyOutgoingTopBar();
         return completed;
     }
 
@@ -1463,6 +1491,7 @@ public partial class XenoEngine : IDisposable
         bool destroyOutgoing = _navigationTransition.DestroyOutgoing;
         _navigationTransition = default;
         if (destroyOutgoing) DestroySceneCore(outgoingScene);
+        DestroyOutgoingTopBar();
     }
 
     private void CompleteChromeTransitionCore()
@@ -2120,6 +2149,10 @@ public partial class XenoEngine : IDisposable
             RenderSystem.BeginNativeVideoFrame(nativeVideoAllowed);
             if (_navigationTransition.IsActive)
             {
+                // Composition done after the request (the incoming top bar, page lifecycle) must
+                // not eat the first frames: the clock starts with the first painted frame.
+                if (_navigationTransition.StartedAt == 0)
+                    _navigationTransition.StartedAt = Stopwatch.GetTimestamp();
                 long elapsed = Stopwatch.GetTimestamp() - _navigationTransition.StartedAt;
                 float progress = Math.Clamp(
                     elapsed / (float)_navigationTransition.DurationTicks, 0, 1);
@@ -2143,8 +2176,10 @@ public partial class XenoEngine : IDisposable
                 float contentX = _usesScaffoldHost ? _scaffoldContentInset : 0;
                 float contentWidth = Math.Max(1, logicalWidth - contentX);
                 float contentHeight = PrepareScaffoldContentHeight(logicalWidth, logicalHeight);
-                EnsureRootLayout(_navigationTransition.OutgoingRoot,
-                    contentX, ScaffoldContentTop, contentWidth, contentHeight, viewportChanged);
+                // The outgoing page keeps the inset of the bar leaving with it.
+                float outgoingTop = _usesScaffoldHost ? _scaffoldOutgoingTopInset : 0;
+                EnsureRootLayout(_navigationTransition.OutgoingRoot, contentX, outgoingTop, contentWidth,
+                    Math.Max(1, contentHeight + ScaffoldContentTop - outgoingTop), viewportChanged);
                 RenderSystem.RenderScene(canvas, XenoUICacheMemory,
                     _navigationTransition.OutgoingRoot, ScreenDensity,
                     logicalWidth, logicalHeight, _navigationTransition.OutgoingVisual,
@@ -2530,15 +2565,28 @@ public partial class XenoEngine : IDisposable
     /// </summary>
     private void RenderScaffoldTopBar(SKCanvas canvas, float width, float height)
     {
-        if (!_usesScaffoldHost || !_scaffoldTopBarScene.IsValid ||
-            !IsAlive(_scaffoldTopBarScene.Root) || !IsAlive(_scaffoldTopBar)) return;
+        if (!_usesScaffoldHost) return;
         float safeDensity = ScreenDensity <= 0f ? 1f : ScreenDensity;
         float logicalWidth = width / safeDensity;
         float logicalHeight = Math.Max(1, height / safeDensity - _viewportBottomInset);
-        EnsureRootLayout(_scaffoldTopBarScene.Root.Id, _scaffoldContentInset, 0,
+        // During a navigation the bars move exactly like their pages: the previous one leaves with
+        // the outgoing page, the new one arrives with the incoming page, forward and back alike.
+        bool moving = _navigationTransition.IsActive && _scaffoldTopBarOutgoing.IsValid;
+        if (moving)
+            RenderTopBarScene(canvas, _scaffoldTopBarOutgoing, _scaffoldTopBarOutgoingBar,
+                logicalWidth, logicalHeight, _navigationTransition.OutgoingVisual);
+        RenderTopBarScene(canvas, _scaffoldTopBarScene, _scaffoldTopBar, logicalWidth, logicalHeight,
+            moving ? _navigationTransition.IncomingVisual : SceneVisualState.Identity);
+    }
+
+    private void RenderTopBarScene(SKCanvas canvas, RetainedSceneHandle scene, EntityHandle bar,
+        float logicalWidth, float logicalHeight, in SceneVisualState visual)
+    {
+        if (!scene.IsValid || !IsAlive(scene.Root) || !IsAlive(bar)) return;
+        EnsureRootLayout(scene.Root.Id, _scaffoldContentInset, 0,
             Math.Max(1, logicalWidth - _scaffoldContentInset), logicalHeight, force: false);
-        RenderSystem.RenderScene(canvas, XenoUICacheMemory, _scaffoldTopBarScene.Root.Id,
-            ScreenDensity, logicalWidth, logicalHeight, SceneVisualState.Identity,
+        RenderSystem.RenderScene(canvas, XenoUICacheMemory, scene.Root.Id,
+            ScreenDensity, logicalWidth, logicalHeight, visual,
             ShowDebugBounds, showTextCaret: false, showTextSelectionToolbar: false);
     }
 
@@ -2904,6 +2952,9 @@ public partial class XenoEngine : IDisposable
         _scaffoldTopBarScene = RetainedSceneHandle.None;
         _scaffoldTopBar = EntityHandle.None;
         _scaffoldTopInset = 0;
+        _scaffoldTopBarOutgoing = RetainedSceneHandle.None;
+        _scaffoldTopBarOutgoingBar = EntityHandle.None;
+        _scaffoldOutgoingTopInset = 0;
         _chromeTransition = default;
         _selectionTransition = default;
         _scaffoldContentInset = 0;

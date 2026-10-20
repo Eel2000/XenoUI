@@ -155,13 +155,16 @@ internal static class FrameworkContractsTests
     private static void RenderOnWorker(XenoEngine engine)
     {
         Exception? failure = null;
-        Thread.Sleep(10); // Transition duration is 1ms; exercise the completion frame.
         var thread = new Thread(() =>
         {
             try
             {
                 using var bitmap = new SKBitmap(300, 300);
-                using var canvas = new SKCanvas(bitmap); engine.Refresh(canvas, 300, 300);
+                using var canvas = new SKCanvas(bitmap);
+                // A transition starts on its first frame; the 1ms one completes on the next.
+                engine.Refresh(canvas, 300, 300);
+                Thread.Sleep(10);
+                engine.Refresh(canvas, 300, 300);
             }
             catch (Exception e) { failure = e; }
         });

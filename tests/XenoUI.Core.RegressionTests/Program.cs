@@ -63,6 +63,7 @@ var tests = new (string Name, Action Run)[]
     ("Anchored popups follow their anchor when it moves", OverlayTests.AnchoredPopupFollowsItsAnchor),
     ("Scaffold top bar insets the page, stays fixed while it scrolls and follows the active page", TopBarTests.ScaffoldTopBarInsetsAndFollowsThePage),
     ("Top bar pads by the top safe area and follows its changes", TopBarTests.TopBarPadsByTheTopSafeArea),
+    ("Top bars move with their pages forward and back, then the old one goes", TopBarTests.TopBarMovesWithItsPage),
     ("Pushed pages swap the top bar, its back works and RebuildTopBar refreshes it", TopBarTests.PushedPageBarAndRebuild),
     ("Standard overlay widgets render and run their actions", OverlayWidgetTests.WidgetsRenderAndBehave),
     ("Overlay groups replace and shown overlays allocate zero on stable frames", OverlayTests.GroupReplacesAndFramesStayFree),

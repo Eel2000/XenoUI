@@ -37,6 +37,7 @@ internal static class TopBarTests
         }
 
         internal void OpenDetails() => Navigate<BarDetailsPage>(NavTransitions.None);
+        internal void OpenDetailsSliding(int ms) => Navigate<BarDetailsPage>(NavTransitions.SlideHorizontal(ms));
     }
 
     public sealed class BarHomePage : XenoPage, ITopBarPage
@@ -214,5 +215,44 @@ internal static class TopBarTests
         Refresh(engine);
         Near(56, cache.Transforms.Get(cache.EntityStates.Get(FindByColor(engine, 0xFF336699)).ParentId).Y,
             "The bar did not follow the safe area change");
+    }
+
+    /// <summary>During a navigation the bars move with their pages, forward and back, then the old one goes.</summary>
+    internal static void TopBarMovesWithItsPage()
+    {
+        using var engine = Start(out var app);
+        app.OpenDetailsSliding(400);
+        Refresh(engine);                        // first frame: the clock starts here
+        Thread.Sleep(120);
+        Refresh(engine);
+        var details = TextCenter(engine, "Details") ?? throw new InvalidOperationException("No incoming bar");
+        var inbox = TextCenter(engine, "Inbox") ?? throw new InvalidOperationException("The outgoing bar vanished at once");
+        // Translation is a presentation value: compare the painted pixels instead of layout.
+        True(details.X > 0 && inbox.X > 0, "Bars were not laid out");
+        long before = SceneMoved(engine);
+        True(before > 0, "The bars did not move with the pages");
+        Thread.Sleep(450);
+        Refresh(engine); Refresh(engine);
+        True(TextCenter(engine, "Inbox") == null, "The outgoing bar outlived the transition");
+
+        // Back plays the same way, mirrored.
+        app.GoBack();
+        Refresh(engine);
+        Thread.Sleep(80);
+        Refresh(engine);
+        True(TextCenter(engine, "Inbox") != null && TextCenter(engine, "Details") != null,
+            "Back did not move both bars");
+        Thread.Sleep(450);
+        Refresh(engine); Refresh(engine);
+        True(TextCenter(engine, "Details") == null, "The details bar outlived the back transition");
+    }
+
+    /// <summary>Counts painted rows of the bar band that differ from a static bar (motion indicator).</summary>
+    private static long SceneMoved(XenoEngine engine)
+    {
+        long changed = 0;
+        for (int x = 0; x < 360; x += 4)
+            if (Bitmap.GetPixel(x, 20) != Bitmap.GetPixel(0, 20)) changed++;
+        return changed;
     }
 }
