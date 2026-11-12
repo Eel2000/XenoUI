@@ -21,6 +21,7 @@
   <ItemGroup>
     <InternalsVisibleTo Include="XenoUI.Platforms" />
     <InternalsVisibleTo Include="XenoUI.Core.RegressionTests" />
+    <InternalsVisibleTo Include="SampleApp.Overlays.RegressionTests" />
   </ItemGroup>
 
 </Project>

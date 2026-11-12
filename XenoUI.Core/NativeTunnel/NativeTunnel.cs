@@ -97,9 +97,11 @@ public interface IClipboardCapability : INativeCapability
 /// Cross-platform logical viewport metrics supplied by the native host.
 /// <paramref name="SafeAreaBottom"/> is the part of the surface under a home
 /// indicator or gesture bar; bottom bars pad their content by it.
+/// <paramref name="SafeAreaTop"/> is the part under the status bar or a notch: zero while the
+/// window starts below it (usual on Android), its height once the app draws edge-to-edge (iOS).
 /// </summary>
 public readonly record struct NativeWindowMetrics(float Width, float Height, float Density,
-    float SafeAreaBottom = 0);
+    float SafeAreaBottom = 0, float SafeAreaTop = 0);
 
 public interface IWindowMetricsCapability : INativeCapability
 {
@@ -148,9 +150,10 @@ public sealed class WindowMetricsCapability : IWindowMetricsCapability
     public NativeWindowMetrics Current { get; private set; }
     public event Action<NativeWindowMetrics>? Changed;
 
-    public void Update(float width, float height, float density, float safeAreaBottom = 0)
+    public void Update(float width, float height, float density, float safeAreaBottom = 0,
+        float safeAreaTop = 0)
     {
-        var next = new NativeWindowMetrics(width, height, density, safeAreaBottom);
+        var next = new NativeWindowMetrics(width, height, density, safeAreaBottom, safeAreaTop);
         if (next == Current) return;
         Current = next;
         Changed?.Invoke(next);

@@ -1,6 +1,6 @@
 <Project>
   <PropertyGroup>
-    <XenoPackageVersion Condition="'$(XenoPackageVersion)' == ''">0.1.0-preview.5</XenoPackageVersion>
+    <XenoPackageVersion Condition="'$(XenoPackageVersion)' == ''">0.1.0-preview.6</XenoPackageVersion>
   </PropertyGroup>
   <!-- Everything published to nuget.org: one version, one set of metadata. -->
   <PropertyGroup>

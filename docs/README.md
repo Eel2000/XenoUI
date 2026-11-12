@@ -4,6 +4,18 @@
 
 Cet index est le point d’entrée officiel de la documentation du dépôt. Il distingue les documents de référence actuels des notes historiques afin d’éviter qu’un ancien plan soit pris pour le comportement du code.
 
+## Nouveautés de la 0.1.0-preview.6
+
+- **Overlays** : `Snackbar`, `Alert`, `Dialog`, `Popup`, `BottomSheet`, animations personnalisables
+  (`OverlayAnimation`), glisser pour fermer, popup qui suit son ancre. Voir [Overlays et TopBar](overlays.md).
+- **TopBar du scaffold** : barre d'application fixe au-dessus de la page, reconstruite à chaque page,
+  animée avec elle. Voir [Barre du haut](navigation-scaffold.md#barre-du-haut-topbar).
+- **Navigation** : le retour est le miroir exact de l'aller (la page qui part reste au-dessus), les
+  transitions démarrent à leur première image, le tiroir modal garde la barre d'onglets sous son voile,
+  le fondu enchaîné ne laisse plus voir le fond de l'hôte.
+- **SDK** : imports implicites `XenoUI.StandardLibrary.Overlays` et `XenoUI.StandardLibrary.Shell`, alias
+  `Dialog` sur Android ; `NativeWindowMetrics.SafeAreaTop` (encoche iOS).
+
 ## Parcours recommandés
 
 ### Développeur d’application
@@ -18,6 +30,7 @@ Cet index est le point d’entrée officiel de la documentation du dépôt. Il d
 8. [Texte contraint et paramètres typés](text-layout-navigation.md) : wrap, ellipsis, AutoSize, payloads de navigation et espace réservé à la BottomBar.
 9. [Visual Studio](visual-studio.md) : templates de projet et d’éléments, `[Preview]` et fenêtre XenoUI Preview.
 10. [Visual Studio Code](vscode.md) : XenoUI Preview, création de projets, pages et composants sur macOS, Linux et Windows.
+11. [Overlays et TopBar](overlays.md) : `Snackbar`, `Alert`, `Dialog`, `Popup`, `BottomSheet`, animations personnalisables et barre d’application.
 
 ### Contributeur framework
 
@@ -42,6 +55,7 @@ Cet index est le point d’entrée officiel de la documentation du dépôt. Il d
 | [Visual Studio](visual-studio.md) | **Canonique, preview locale** | Templates, `[Preview]` et extension XenoUI Preview |
 | [Visual Studio Code](vscode.md) | **Canonique, preview locale** | Extension XenoUI multiplateforme : aperçus, projets, pages, composants |
 | [Navigation et NavigationScaffold](navigation-scaffold.md) | **Canonique** | API de navigation, transitions, Scaffold et lifecycle |
+| [Overlays et TopBar](overlays.md) | **Canonique** | Couche overlay, widgets modaux et non modaux, animations |
 | [Dépannage](troubleshooting.md) | **Canonique** | Diagnostic opérationnel |
 | [Module d’architecture](architecture/README.md) | **Canonique** | Référence interne et guide de contribution |
 | [Benchmark runtime](runtime-benchmark.md) | Mesures locales datées | Baseline CPU/allocation du checkpoint testé ; pas une garantie mobile |

@@ -43,8 +43,46 @@ public abstract class XenoApp
     private NavigationEntry? ActiveEntry => ActiveStack.Entries.Count == 0
         ? null : ActiveStack.Entries[^1];
     public XenoPage? ActivePage => ActiveStack.Entries.Count == 0 ? null : ActiveStack.Entries[^1].Page;
-    public bool CanGoBack => _scaffold?.IsDrawerOpen == true || _scaffold?.HasPendingDrawerNavigation == true || ActiveStack.Entries.Count > 1
+    public bool CanGoBack => Engine?.HasBackHandlingOverlay == true || _scaffold?.IsDrawerOpen == true || _scaffold?.HasPendingDrawerNavigation == true || ActiveStack.Entries.Count > 1
         || _scaffold?.CanGoBackAtRoot == true;
+
+    private OverlayHost? _overlays;
+    private Action? _overlaysChanged;
+
+    /// <summary>
+    /// Dialogs, sheets, snackbars and popups drawn above the page and the navigation chrome.
+    /// Prefer the ready-made widgets (<c>Snackbar</c>, <c>Alert</c>, <c>BottomSheet</c>…);
+    /// use this to show any component as an overlay.
+    /// </summary>
+    public OverlayHost Overlays => _overlays ??= new OverlayHost(this);
+
+    internal OverlayHandle ShowOverlay(Func<OverlayHandle, XenoComponent> content, OverlayOptions options)
+    {
+        ArgumentNullException.ThrowIfNull(content);
+        ArgumentNullException.ThrowIfNull(options);
+        var handle = new OverlayHandle();
+        if (IsPreview || _disposed)
+        {
+            handle.MarkClosed(); // previews are static: nothing is ever shown
+            return handle;
+        }
+        if (Engine == null)
+            throw new InvalidOperationException("Overlays can be shown once the application has started.");
+        bool reduced = Native.Get<XenoUI.Core.NativeTunnel.IMotionPreferencesCapability>()?.ReducedMotion == true;
+        void Show()
+        {
+            if (!_disposed && Engine != null) Engine.ShowOverlay(() => content(handle), options, handle, reduced);
+            else handle.MarkClosed();
+        }
+        if (!MarshalToControlThread(Show)) Show();
+        return handle;
+    }
+
+    internal void DismissAllOverlays()
+    {
+        if (MarshalToControlThread(DismissAllOverlays)) return;
+        Engine?.DismissAllOverlays();
+    }
 
     private XenoUI.Core.Components.Enums.FlowDirection _flowDirection;
 
@@ -143,6 +181,7 @@ public abstract class XenoApp
             if (_windowMetrics.Current.Width > 0)
                 scaffold.UpdateWindowWidth(_windowMetrics.Current.Width);
             scaffold.UpdateSafeAreaBottom(_windowMetrics.Current.SafeAreaBottom);
+            scaffold.UpdateSafeAreaTop(_windowMetrics.Current.SafeAreaTop);
         }
     }
 
@@ -207,6 +246,7 @@ public abstract class XenoApp
         if (IsOffControlThread)
             throw new InvalidOperationException(
                 "TryGoBack must run on the UI thread; use GoBack() from other threads.");
+        if (Engine?.TryDismissTopOverlayForBack() == true) return true;
         if (_scaffold?.TryCloseDrawer() == true) return true;
         var stack = ActiveStack;
         if (stack.Entries.Count <= 1) return _scaffold?.TryGoBackAtRoot() == true;
@@ -219,7 +259,7 @@ public abstract class XenoApp
         targetEntry.Arguments?.Apply(target);
         if (!_isStarting)
         {
-            if (_scaffold == null) PresentNavigation(target, outgoing.PopTransition);
+            if (_scaffold == null) PresentNavigation(target, outgoing.PopTransition, backward: true);
             else PresentRetainedNavigation(targetEntry, target, outgoing.PopTransition,
                 destroyOutgoing: true, outgoing.Scene);
         }
@@ -271,6 +311,11 @@ public abstract class XenoApp
             locale.Changed += OnLocaleDirectionChanged;
         }
         ApplyFlowDirection();
+        if (_overlaysChanged == null && Engine != null)
+        {
+            _overlaysChanged = () => OnRebuildRequested?.Invoke();
+            Engine.OverlaysChanged += _overlaysChanged;
+        }
         _isStarting = true;
         try
         {
@@ -302,6 +347,7 @@ public abstract class XenoApp
             _scaffold.InitializeChromeSelection();
         }
         _started = true;
+        RebuildTopBar();
         ActivePage.OnActivated();
         _committedPage = ActivePage;
         _committedEntry = ActiveEntry;
@@ -337,6 +383,7 @@ public abstract class XenoApp
         NavTransition transition = _scaffold.ResolveDestinationTransition(previousIndex, index);
         RootEntityId = Engine!.ActivateRetainedScene(outgoing.Scene, incoming.Scene,
             transition, NavigationCommit(target));
+        RebuildTopBar(); // the bar follows the active page
         OnRebuildRequested?.Invoke();
     }
 
@@ -352,13 +399,34 @@ public abstract class XenoApp
         }
     }
 
-    internal void RebuildScaffoldChrome(NavTransition? transition = null)
+    internal void RebuildScaffoldChrome(NavTransition? transition = null,
+        XenoEngine.ChromeBackdrop backdrop = XenoEngine.ChromeBackdrop.None)
     {
         if (_scaffold == null || !_started || Engine == null) return;
         var chrome = Engine.ReplaceScaffoldChrome(() => _scaffold.BuildChrome(),
-            _scaffold.ContentInset, transition ?? _scaffold.ChromeTransition);
+            _scaffold.ContentInset, transition ?? _scaffold.ChromeTransition,
+            backdrop);
         _scaffold.SetChromeScene(chrome);
         _scaffold.InitializeChromeSelection();
+        OnRebuildRequested?.Invoke();
+    }
+
+    /// <summary>
+    /// Rebuilds the scaffold top bar from its slot. Navigation does it by itself; call it (through
+    /// <c>XenoPage.RebuildTopBar</c>) when the state the bar reads, such as a title, changes.
+    /// </summary>
+    public void RebuildTopBar()
+    {
+        if (_scaffold is not { HasTopBar: true } || !_started || Engine == null || IsPreview) return;
+        if (MarshalToControlThread(RebuildTopBar)) return;
+        var scaffold = _scaffold;
+        var engine = Engine;
+        engine.ReplaceScaffoldTopBar(() =>
+        {
+            var bar = scaffold.BuildTopBar();
+            if (!bar.IsNone) engine.RegisterScaffoldTopBar(bar.Id);
+            return Compose.Column(bar).CrossAxis(XenoUI.Core.Components.Enums.CrossAxisAlignment.Stretch).Id;
+        }, scaffold);
         OnRebuildRequested?.Invoke();
     }
 
@@ -369,9 +437,13 @@ public abstract class XenoApp
         if (_scaffold == null) return;
         // A new safe area changes the bar's padding: one rebuild covers both.
         bool insetChanged = _scaffold.UpdateSafeAreaBottom(metrics.SafeAreaBottom);
+        // The status bar or notch pads the top bar and the slots that read it (a rail or
+        // drawer header). Every inset is updated before the single chrome rebuild.
+        bool topChanged = _scaffold.UpdateSafeAreaTop(metrics.SafeAreaTop);
         bool modeChanged = _scaffold.UpdateWindowWidth(metrics.Width);
         if (modeChanged) RebuildScaffoldChrome();
-        else if (insetChanged) RebuildScaffoldChrome(NavTransitions.None);
+        else if (insetChanged || topChanged) RebuildScaffoldChrome(NavTransitions.None);
+        if (topChanged) RebuildTopBar();
     }
 
     internal void HandleForeground()
@@ -410,16 +482,18 @@ public abstract class XenoApp
         _disposed = true;
         if (_windowMetrics != null) _windowMetrics.Changed -= OnWindowMetricsChanged;
         _windowMetrics = null;
+        if (_overlaysChanged != null && Engine != null) Engine.OverlaysChanged -= _overlaysChanged;
+        _overlaysChanged = null;
         OnRebuildRequested = null;
         Engine = null;
         RootEntityId = -1;
     }
 
-    private void PresentNavigation(XenoPage target, NavTransition transition)
+    private void PresentNavigation(XenoPage target, NavTransition transition, bool backward = false)
     {
         if (Engine == null) return;
         RootEntityId = Engine.TransitionTo(() => Body(), transition, NavigationCommit(target),
-            ActiveEntry);
+            ActiveEntry, backward);
         if (_scaffold != null)
         {
             ActiveEntry!.Scene = Engine.ActiveSceneHandle;
@@ -439,8 +513,10 @@ public abstract class XenoApp
             incomingEntry.Scene = Engine.MountRetainedScene(() => target.Body(), interactive: false,
                 owner: incomingEntry);
         _scaffold.ActiveScene.Scene = incomingEntry.Scene;
+        // Popping destroys the outgoing entry: that is a back navigation, painted mirrored.
         RootEntityId = Engine.ActivateRetainedScene(outgoing, incomingEntry.Scene,
-            transition, NavigationCommit(target), destroyOutgoing);
+            transition, NavigationCommit(target), destroyOutgoing, backward: destroyOutgoing);
+        RebuildTopBar(); // the bar follows the active page
         OnRebuildRequested?.Invoke();
     }
 
@@ -461,7 +537,8 @@ public abstract class XenoApp
         stack.Entries.RemoveRange(1, stack.Entries.Count - 1);
         _scaffold.ActiveScene.Scene = root.Scene;
         RootEntityId = Engine.ActivateRetainedScene(outgoing.Scene, root.Scene,
-            outgoing.PopTransition, NavigationCommit(root.Page), destroyOutgoing: true);
+            outgoing.PopTransition, NavigationCommit(root.Page), destroyOutgoing: true, backward: true);
+        RebuildTopBar(); // the bar follows the active page
         OnRebuildRequested?.Invoke();
     }
 

@@ -31,6 +31,8 @@ var tests = new (string Name, Action Run)[]
     ("Native video placement follows layout, coalesces without allocation and refuses unsupported ancestors", FrameworkContractsTests.NativeVideoPlacement),
     ("Native lifecycle runs on the host control thread, not the renderer", FrameworkContractsTests.NativeLifecycleDispatch),
     ("Queued navigation commits reject popped entries and disposed applications", FrameworkContractsTests.StaleLifecycleDispatch),
+    ("A scale/fade cross-fade keeps the outgoing page as an opaque backdrop", FrameworkContractsTests.CrossFadeKeepsTheOutgoingPageAsBackdrop),
+    ("An open modal drawer keeps the bottom bar under its scrim", FrameworkContractsTests.OpenDrawerKeepsTheBottomBarUnderTheScrim),
     ("Android IME overlap accounts for native resize and safe area", FrameworkContractsTests.AndroidViewportOverlap),
     ("Editors preserve their background on press while buttons retain feedback", FrameworkContractsTests.EditorPressFeedback),
     ("Empty single and multiline placeholders survive long press and double tap", FrameworkContractsTests.EmptyEditorLongPress),
@@ -51,6 +53,22 @@ var tests = new (string Name, Action Run)[]
     ("Previews honour devices and pages and report developer failures", PreviewTests.PagesDevicesAndFailures),
     ("Page previews attach to their app object without starting it", PreviewTests.PagesAttachToTheirAppWithoutStartingIt),
     ("Page preview failures explain the fix", PreviewTests.PagePreviewFailuresExplainTheFix),
+    ("Modal overlays own the input, scrim dismisses and the panel swallows taps", OverlayTests.ModalBlocksThePageAndScrimDismisses),
+    ("Non-modal overlays let touches through and dismiss themselves", OverlayTests.NonModalAutoDismissLetsTouchesThrough),
+    ("Back dismisses the top overlay and non-dismissible modals swallow it", OverlayTests.BackDismissesTopOverlay),
+    ("Overlay slide and custom animations start off-edge and settle in place", OverlayTests.SlideAnimationRunsFromTheEdge),
+    ("Anchored popups follow the tapped element and flip above at the bottom", OverlayTests.AnchoredPopupFollowsTheTappedElement),
+    ("Swiping a panel follows the finger, springs back early and dismisses when pulled far", OverlayTests.SwipeDismissesOrSpringsBack),
+    ("Horizontal swipes dismiss non-modal overlays and other directions are ignored", OverlayTests.HorizontalSwipeAndIgnoredDirections),
+    ("Anchored popups follow their anchor when it moves", OverlayTests.AnchoredPopupFollowsItsAnchor),
+    ("Scaffold top bar insets the page, stays fixed while it scrolls and follows the active page", TopBarTests.ScaffoldTopBarInsetsAndFollowsThePage),
+    ("Top bar pads by the top safe area and follows its changes", TopBarTests.TopBarPadsByTheTopSafeArea),
+    ("Top bars move with their pages forward and back, then the old one goes", TopBarTests.TopBarMovesWithItsPage),
+    ("Back paints the leaving page over the page it reveals", TopBarTests.BackPaintsTheLeavingPageOnTop),
+    ("Measured text width matches the drawn width at fractional densities", TextMetricsTests.MeasuredWidthMatchesDrawnWidth),
+    ("Pushed pages swap the top bar, its back works and RebuildTopBar refreshes it", TopBarTests.PushedPageBarAndRebuild),
+    ("Standard overlay widgets render and run their actions", OverlayWidgetTests.WidgetsRenderAndBehave),
+    ("Overlay groups replace and shown overlays allocate zero on stable frames", OverlayTests.GroupReplacesAndFramesStayFree),
     ("Configurable FAB gap follows custom bar heights and rejects invalid values", FrameworkContractsTests.FabSpacing),
     ("Typed navigation restores per-entry payloads on persistent pages", FrameworkContractsTests.TypedNavigation),
     ("Right drawer drag allocates zero bytes after acquisition and disabled gestures leave it closed", () =>
@@ -1873,7 +1891,7 @@ var tests = new (string Name, Action Run)[]
         ScaffoldRootPage.Scroll.Offset = 37;
         ScaffoldRootPage.Lazy.Scroll.Offset = -19;
         var destinationTaps = Enumerable.Range(0, engine.XenoUICacheMemory.EntityCount)
-            .Where(i => engine.GetInputPriority(i) == 2 &&
+            .Where(i => engine.GetInputPriority(i) == 3 &&
                 engine.XenoUICacheMemory.Interactions.Get(i).TapCallbackId >= 0)
             .ToArray();
         Equal(2, destinationTaps.Length);
@@ -1939,7 +1957,7 @@ var tests = new (string Name, Action Run)[]
         Equal(ScaffoldTestApp.ForwardDestination, engine.ActiveNavigationTransition);
         engine.Refresh(canvas, 1080, 2400);
         int homeItem = Enumerable.Range(0, engine.XenoUICacheMemory.EntityCount)
-            .First(i => engine.GetInputPriority(i) == 2 &&
+            .First(i => engine.GetInputPriority(i) == 3 &&
                 engine.XenoUICacheMemory.Interactions.Get(i).TapCallbackId >= 0);
         ref var homeBounds = ref engine.XenoUICacheMemory.Transforms.Get(homeItem);
         engine.HandlePointerDown(homeBounds.X + homeBounds.Width / 2,

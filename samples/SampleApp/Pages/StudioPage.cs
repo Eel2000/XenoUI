@@ -3,15 +3,18 @@ using SampleApp.Design;
 namespace SampleApp.Pages;
 
 /// <summary>Hub for the hands-on labs. Each lab is pushed on this tab's own stack.</summary>
-public sealed class StudioPage : XenoPage
+public sealed class StudioPage : XenoPage, ITopBarPage
 {
     private readonly ScrollState _scroll = UseScroll();
+
+    // The scaffold draws this bar fixed above the page (TopBars.ForActivePage).
+    public string TopBarTitle => "Studio";
+    public TopBarOptions? TopBarOptions => Ui.DrawerBar("Labs that push the runtime", OpenNavigationDrawer);
 
     public override XenoComponent Body()
     {
         var app = (App)Application;
         return Column(
-            Ui.DestinationHeader("Studio", "Labs that push the runtime", OpenNavigationDrawer),
             Column(
                 Row(
                     LabTile("\uf008", "Video", "Native decoder", Theme.Accent, Theme.AccentSoft,
@@ -28,6 +31,8 @@ public sealed class StudioPage : XenoPage
                 Ui.SectionTitle("Diagnostics"),
                 Ui.NavRow("\uf0c3", "Runtime lab", "10k rows and 120 chips under pressure",
                     Theme.Green, Theme.GreenSoft, () => Push<LabPage>()),
+                Ui.NavRow("\uf2d2", "Overlays", "Snackbar, alert, dialog, popup and bottom sheet",
+                    Theme.Cyan, Theme.CyanSoft, () => Push<OverlaysPage>()),
                 Ui.NavRow("\uf013", "Preferences", "Appearance, notifications, haptics",
                     Theme.Amber, Theme.AmberSoft, () => Push<SettingsPage>()),
                 Ui.NavRow("\uf04b", "Short-video feed", "Pager, autoplay, double tap to like",

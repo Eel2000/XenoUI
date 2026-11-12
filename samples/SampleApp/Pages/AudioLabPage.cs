@@ -7,7 +7,7 @@ using MediaController = XenoUI.Media.MediaController;
 namespace SampleApp.Pages;
 
 /// <summary>Real foreground playback; persistent controller, fine-grained text updates.</summary>
-public sealed class AudioLabPage : XenoPage
+public sealed class AudioLabPage : XenoPage, ITopBarPage
 {
     private const string DemoUrl = "https://storage.googleapis.com/androiddevelopers/samples_assets/exoplayer-test-media-0/play.mp3";
     private readonly State<string> _status = UseState("Ready to test foreground audio");
@@ -50,8 +50,11 @@ public sealed class AudioLabPage : XenoPage
         if (_offlinePath != null && File.Exists(_offlinePath)) File.Delete(_offlinePath);
     }
 
+    // The scaffold draws this bar fixed above the page (TopBars.ForActivePage).
+    public string TopBarTitle => "Audio";
+    public TopBarOptions? TopBarOptions => Ui.BackBar("Native playback · XenoUI controls", GoBack);
+
     public override XenoComponent Body() => Column(
-        Ui.PushedHeader("Audio", "Native playback · XenoUI controls", GoBack),
         Column(
             Column(
                 Box(112, 112, Icon(Theme.Glyph("\uf001"), 40).TextColor(Theme.Black))

@@ -4,7 +4,7 @@ using XenoUI.Core.NativeTunnel;
 
 namespace SampleApp.Pages;
 
-public sealed class ApiPage : XenoPage
+public sealed class ApiPage : XenoPage, ITopBarPage
 {
     private readonly LazyListState _listState = UseLazyList();
     private ArticleFeed _feed = null!;
@@ -15,7 +15,9 @@ public sealed class ApiPage : XenoPage
         var dispatcher = Native.Require<IUiDispatcherCapability>();
         _feed = new ArticleFeed(new ArticleService(((App)Application).ApiClient), dispatcher.Post, () =>
         {
-            if (!_destroyed && IsActive) Rebuild();
+            if (_destroyed || !IsActive) return;
+            Rebuild();
+            RebuildTopBar(); // the refresh icon follows the feed state
         });
     }
 
@@ -25,13 +27,16 @@ public sealed class ApiPage : XenoPage
     internal void Suspend() => _feed.Deactivate();
     internal void Resume() => _feed.Activate();
 
+    // The scaffold draws this bar fixed above the page (TopBars.ForActivePage).
+    public string TopBarTitle => "Live API";
+    public TopBarOptions? TopBarOptions => Ui.BackBar("JSONPlaceholder over HTTPS", GoBack,
+        Ui.BarAction(_feed?.Snapshot.Status == FeedStatus.Error ? "\uf01e" : "\uf021", () => _feed?.Refresh()));
+
     public override XenoComponent Body()
     {
         var state = _feed.Snapshot;
         bool failed = state.Status == FeedStatus.Error;
         return Column(
-            Ui.PushedHeader("Live API", "JSONPlaceholder over HTTPS", GoBack,
-                Ui.IconButton(failed ? "\uf01e" : "\uf021", _feed.Refresh)),
             Row(
                 Box(8, 8).Background(failed ? Theme.Accent : state.Status == FeedStatus.Ready ? Theme.Green : Theme.Amber)
                     .CornerRadius(4),

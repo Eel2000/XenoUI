@@ -204,6 +204,15 @@ L’hôte transforme les événements natifs en coordonnées logiques puis dél�
 
 Une interaction qui demande une nouvelle frame marque l’hôte pour invalidation. L’hôte ne doit pas supposer qu’une frame unique termine une animation.
 
+### Couche overlay
+
+`XenoEngine.Overlay.cs` ajoute une pile de scènes retenues peintes après la page et le chrome du
+scaffold. Chaque overlay possède sa scène (`SceneRecord.OverlayLevel`), un voile et un panneau animés par
+`OverlayAnimation` (valeurs de présentation, sans relayout). Un overlay modal rend inertes les scènes de
+niveau inférieur (`IsEntityInteractive`) et le geste de tiroir ; la priorité d’entrée vaut `2 + niveau`.
+`Rebuild()` de la page ne touche pas aux overlays ; un `ReplaceTree` complet les détruit. Usage :
+[Overlays et TopBar](../overlays.md).
+
 ## 8. Scrolling
 
 `ScrollState` est un modèle persistant lié à une entité scrollable à chaque composition. Il contient offset, vitesse, étendue, viewport, direction, overscroll et plage d’items.

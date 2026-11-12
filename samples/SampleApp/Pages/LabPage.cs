@@ -3,16 +3,19 @@ using SampleApp.Design;
 namespace SampleApp.Pages;
 
 /// <summary>Runtime pressure surface combining retained state and both lazy axes.</summary>
-public sealed class LabPage : XenoPage
+public sealed class LabPage : XenoPage, ITopBarPage
 {
     private static readonly int[] Rows = Enumerable.Range(0, 10_000).ToArray();
     private static readonly int[] Bursts = Enumerable.Range(1, 120).ToArray();
     private int _mode;
     private int _events = 128;
 
+    // The scaffold draws this bar fixed above the page (TopBars.ForActivePage).
+    public string TopBarTitle => "Runtime lab";
+    public TopBarOptions? TopBarOptions => Ui.BackBar("Scroll hard. Switch tabs. Come back.", GoBack);
+
     public override XenoComponent Body() =>
         Column(
-            Ui.PushedHeader("Runtime lab", "Scroll hard. Switch tabs. Come back.", GoBack),
             Column(
                 Row(Ui.Stat("10k", "rows", Theme.Accent), Ui.Stat("120", "chips", Theme.Cyan),
                     Ui.Stat($"{_events}", "events", Theme.Green)).Gap(8),

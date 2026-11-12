@@ -40,6 +40,15 @@ public class InputSystem
 
     public float LastTapX { get; private set; }
     public float LastTapY { get; private set; }
+
+    /// <summary>Painted bounds (dp) of the element tapped last; anchors popups and menus.</summary>
+    internal OverlayAnchor LastTapBounds { get; private set; }
+
+    /// <summary>The element tapped last; popups follow it while it lives.</summary>
+    internal EntityHandle LastTapEntity { get; private set; }
+
+    /// <summary>A scrollable container owns the current touch.</summary>
+    internal bool HasScrollTarget => _scrollingEntityId >= 0;
     private int _pressedEntityId = -1;
     // Generations of the gesture targets. Entity ids are recycled by rebuilds,
     // lazy rewindows and navigation: an id alone may name another element at
@@ -229,7 +238,7 @@ public class InputSystem
         }
 
         // Traverse roots by scene priority, then reverse painter order within each tree.
-        for (int priority = 2; priority >= 1; priority--)
+        for (int priority = engine.MaxInputPriority; priority >= 1; priority--)
         {
             for (int i = cache.EntityCount - 1; i >= 0; i--)
             {
@@ -246,7 +255,7 @@ public class InputSystem
                     ref var interaction = ref cache.Interactions.Get(target);
                     interaction.State = InteractionState.Pressed;
                     engine.MarkDirty(target, LayoutDirtyFlags.Visual);
-                    if (priority == 2)
+                    if (priority >= 2)
                     {
                         if (_scrollingEntityId >= 0)
                             cache.ScrollTable.Get(_scrollingEntityId)!.IsDragging = false;
@@ -591,6 +600,10 @@ public class InputSystem
                     cache.TextEditors.TryGetValue(tappedId, out var tappedEditor);
                     LastTapX = logicalX;
                     LastTapY = logicalY;
+                    GetPaintedBounds(tappedId, cache, out float tapLeft, out float tapTop,
+                        out float tapRight, out float tapBottom);
+                    LastTapEntity = engine.GetEntityHandle(tappedId);
+                    LastTapBounds = new OverlayAnchor(tapLeft, tapTop, tapRight - tapLeft, tapBottom - tapTop);
                     var callback = cache.Callbacks.Get(interaction.TapCallbackId);
                     _pendingTap = new TapDispatch(callback, EntityHandle.None, logicalX, logicalY);
                     if (tappedEditor != null)

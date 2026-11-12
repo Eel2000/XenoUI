@@ -29,5 +29,7 @@ public abstract class XenoPage
         NavTransition? popTransition = null) where TPage : XenoPage<TArguments> =>
         App?.Navigate<TPage, TArguments>(arguments, transition, popTransition);
     protected void GoBack() => App?.GoBack();
+    /// <summary>Rebuilds the scaffold top bar after state it reads (such as a title) changed.</summary>
+    protected void RebuildTopBar() => App?.RebuildTopBar();
     protected void OpenNavigationDrawer() => App?.OpenNavigationDrawer();
 }

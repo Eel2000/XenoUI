@@ -241,7 +241,7 @@ namespace XenoUI.Android.Xeno
                 _surfaceLocation[1], Height, _visibleWindowFrame.Bottom);
             _engine.SetViewportBottomInset(overlap / density, keyboardVisible);
             _windowMetrics.Update(Width / density, Height / density, density,
-                SafeAreaBottom(rootInsets) / density);
+                SafeAreaBottom(rootInsets) / density, SafeAreaTop(rootInsets) / density);
             UpdateDrawerGestureExclusion();
         }
 
@@ -249,6 +249,14 @@ namespace XenoUI.Android.Xeno
         /// Pixels of this surface under the navigation bar: zero while the window
         /// stops above the bar, its height once the app draws edge-to-edge.
         /// </summary>
+        private int SafeAreaTop(WindowInsets? insets)
+        {
+            if (!OperatingSystem.IsAndroidVersionAtLeast(30) || insets == null) return 0;
+            int bars = insets.GetInsets(WindowInsets.Type.SystemBars()).Top;
+            GetLocationInWindow(_windowLocation);
+            return Math.Max(0, bars - _windowLocation[1]);   // zero while the window starts below the status bar
+        }
+
         private int SafeAreaBottom(WindowInsets? insets)
         {
             if (!OperatingSystem.IsAndroidVersionAtLeast(30) || insets == null || RootView == null) return 0;

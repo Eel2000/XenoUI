@@ -111,6 +111,8 @@ internal sealed record XenoProject(string Path, string Directory, string Name,
             lines.Add("global using static global::XenoUI.Core.Compositor.Compose;");
             lines.Add("global using static global::XenoUI.Core.Hooks.Hooks;");
             lines.Add("global using global::XenoUI.StandardLibrary.Controls;");
+            lines.Add("global using global::XenoUI.StandardLibrary.Overlays;");
+            lines.Add("global using global::XenoUI.StandardLibrary.Shell;");
             lines.Add("global using static global::XenoUI.StandardLibrary.Controls.Widgets;");
         }
         foreach (var (ns, isStatic, alias) in ExtraUsings)

@@ -7,18 +7,21 @@ namespace SampleApp.Pages;
 
 /// <summary>Discover tab: a filterable catalogue of the framework's visual controls.</summary>
 [Preview]
-public sealed class ExplorePage : XenoPage
+public sealed class ExplorePage : XenoPage, ITopBarPage
 {
     private static readonly string[] Categories =
         ["All", "Layout", "Text", "Actions", "Color", "Surfaces", "Media", "Motion", "Lists", "Input"];
     private readonly ScrollState _scroll = UseScroll();
     private int _category;
 
+    // The scaffold draws this bar fixed above the page (TopBars.ForActivePage).
+    public string TopBarTitle => "Explore";
+    public TopBarOptions? TopBarOptions => Ui.DrawerBar("Every control, on one canvas", OpenNavigationDrawer);
+
     public override XenoComponent Body()
     {
         var count = UseState(7);
         return Column(
-            Ui.DestinationHeader("Explore", "Every control, on one canvas", OpenNavigationDrawer),
             Column(
                 Row(Icon(Theme.Glyph("\uf002"), 14).TextColor(Theme.Muted),
                     Text("Search controls, layouts, effects", 13).TextColor(Theme.Muted))

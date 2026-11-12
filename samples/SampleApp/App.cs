@@ -93,6 +93,8 @@ public class App : XenoApp
         DrawerCloseTransition = DrawerTransitions.Close(DrawerSlideDirection.FromLeft, 260),
         ReselectionBehavior = NavigationReselectionBehavior.PopToRoot,
         BottomBar = AppChrome.BottomBar,
+        // Pages that implement ITopBarPage (the Overlays page) get a fixed bar; the others have none.
+        TopBar = TopBars.ForActivePage,
         NavigationRail = AppChrome.Rail,
         Drawer = AppChrome.Drawer
     };
@@ -108,6 +110,7 @@ public class App : XenoApp
         Page<PeoplePage>();
         Page<StudioPage>();
         Page<LabPage>();
+        Page<OverlaysPage>();
         Page<SettingsPage>();
         Page<TextInputPage>();
         Page<ApiPage>();

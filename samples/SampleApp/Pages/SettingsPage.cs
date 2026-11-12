@@ -7,7 +7,7 @@ namespace SampleApp.Pages;
 /// <summary>Preferences: grouped switches; this small page rebuilds when one flips.</summary>
 [Preview]
 [Preview("Settings on iPhone", Device = "iphone")]
-public sealed class SettingsPage : XenoPage
+public sealed class SettingsPage : XenoPage, ITopBarPage
 {
     private readonly ScrollState _scroll = UseScroll();
     private readonly State<bool> _autoplay = UseState(true);
@@ -17,9 +17,12 @@ public sealed class SettingsPage : XenoPage
     private readonly State<bool> _reduceMotion = UseState(false);
     private readonly State<bool> _arabic = UseState(AppChrome.ArabicDemo);
 
+    // The scaffold draws this bar fixed above the page (TopBars.ForActivePage).
+    public string TopBarTitle => "Preferences";
+    public TopBarOptions? TopBarOptions => Ui.BackBar("Make the experience yours", GoBack);
+
     public override XenoComponent Body() =>
         Column(
-            Ui.PushedHeader("Preferences", "Make the experience yours", GoBack),
             Column(
                 Row(
                     AppChrome.Logo(64),

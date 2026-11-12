@@ -70,7 +70,7 @@ Les suites de régression sont des exécutables console : utilisez `dotnet run`,
 Le projet consommateur utilise le SDK MSBuild `Xeno.SDK`. Le feed local doit être produit avant le premier restore. Voir [Xeno.SDK](xeno-sdk.md) pour créer un projet hors dépôt, configurer NuGet et centraliser la version.
 
 ```xml
-<Project Sdk="Xeno.SDK/0.1.0-preview.5">
+<Project Sdk="Xeno.SDK/0.1.0-preview.6">
 
   <PropertyGroup>
     <TargetFrameworks>net10.0-android;net10.0-ios</TargetFrameworks>
@@ -316,6 +316,24 @@ Sur Android 7–12, l’hôte intercepte `OnBackPressed`. À partir d’Android 
 Sur iOS, utilisez pour l’instant une action visible `GoBack()`. L’intégration du geste interactif natif n’est pas encore équivalente.
 
 `Navigate<TPage>(transition, popTransition)` définit séparément l’aller et le retour, par exemple `Navigate<DetailsPage>(NavTransitions.SlideVertical(320), NavTransitions.Fade(220))` ; `NavigationOptions` reste accepté. Pour une navigation principale adaptative avec une pile par destination, BottomBar, Rail, Drawer permanent et FAB, consultez [Navigation et NavigationScaffold](navigation-scaffold.md).
+
+La barre d'application appartient au scaffold : `TopBar = TopBars.ForActivePage` dans `NavigationScaffoldState`,
+puis chaque page qui en veut une implémente `ITopBarPage` (titre, sous-titre, icône de navigation, actions).
+Elle reste fixe pendant le défilement et accompagne la page dans les transitions ; voir
+[Barre du haut](navigation-scaffold.md#barre-du-haut-topbar).
+
+### Overlays
+
+`Snackbar`, `Alert`, `Dialog`, `Popup` et `BottomSheet` s’affichent au-dessus de la page et de la barre de
+navigation ; `TopBar` est la barre d’application. Depuis une page :
+
+```csharp
+Snackbar.Show(Application, "Enregistré", new SnackbarOptions { ActionLabel = "Annuler", OnAction = Undo });
+Alert.Show(Application, "Supprimer ?", "Action irréversible.", "Supprimer", Delete, "Annuler");
+```
+
+Un overlay modal bloque la page et capture Retour. Détails, animations et overlays sur mesure :
+[Overlays et TopBar](overlays.md).
 
 ## 9. Scrolling et listes
 

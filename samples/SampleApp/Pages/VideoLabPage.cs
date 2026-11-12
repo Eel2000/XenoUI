@@ -7,7 +7,7 @@ using MediaController = XenoUI.Media.MediaController;
 namespace SampleApp.Pages;
 
 /// <summary>Reference native video output, deliberately separate from the future GPU Shorts feed.</summary>
-public sealed class VideoLabPage : XenoPage
+public sealed class VideoLabPage : XenoPage, ITopBarPage
 {
     private const string Clip = "https://storage.googleapis.com/androiddevelopers/samples_assets/exoplayer-test-media-1/mp4/android-screens-10s.mp4";
     private readonly State<string> _status = UseState("Load the demo, then press Play");
@@ -44,8 +44,11 @@ public sealed class VideoLabPage : XenoPage
         if (_player != null) _player.Changed -= UpdateStatus;
     }
 
+    // The scaffold draws this bar fixed above the page (TopBars.ForActivePage).
+    public string TopBarTitle => "Video";
+    public TopBarOptions? TopBarOptions => Ui.BackBar("Native decoder · custom controls", GoBack);
+
     public override XenoComponent Body() => Column(
-        Ui.PushedHeader("Video", "Native decoder · custom controls", GoBack),
         // Fixed, rectangular viewport outside scrolling/rounded ancestors.
         _player != null ? MediaView.Video(_player, 220) :
             Box(0, 220, Text("VIDEO OUTPUT", 17).TextColor(Theme.Muted))

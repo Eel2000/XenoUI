@@ -155,13 +155,16 @@ internal static class FrameworkContractsTests
     private static void RenderOnWorker(XenoEngine engine)
     {
         Exception? failure = null;
-        Thread.Sleep(10); // Transition duration is 1ms; exercise the completion frame.
         var thread = new Thread(() =>
         {
             try
             {
                 using var bitmap = new SKBitmap(300, 300);
-                using var canvas = new SKCanvas(bitmap); engine.Refresh(canvas, 300, 300);
+                using var canvas = new SKCanvas(bitmap);
+                // A transition starts on its first frame; the 1ms one completes on the next.
+                engine.Refresh(canvas, 300, 300);
+                Thread.Sleep(10);
+                engine.Refresh(canvas, 300, 300);
             }
             catch (Exception e) { failure = e; }
         });
@@ -194,6 +197,36 @@ internal static class FrameworkContractsTests
     public sealed class DispatchDetails : DispatchRoot;
 
     private const string LongText = "A long article title and its body must wrap automatically inside a narrow card, keeping every word visible.";
+    /// <summary>
+    /// Halfway through a scale/fade cross-fade the host background must not show
+    /// through the two translucent pages: a red page fading into a blue one over a
+    /// white host stays purple, never washed out.
+    /// </summary>
+    internal static void CrossFadeKeepsTheOutgoingPageAsBackdrop()
+    {
+        const int width = 120, height = 200;
+        using var bitmap = new SKBitmap(width, height);
+        using var canvas = new SKCanvas(bitmap);
+        using var engine = new XenoEngine();
+        engine.ReplaceTree(() => Compose.Box(width, height).Background(0xFFFF0000));
+        engine.TransitionTo(() => Compose.Box(width, height).Background(0xFF0000FF),
+            NavTransitions.ScaleFade(600_000), () => { });
+        // Sample halfway: back-date the start instead of waiting.
+        var field = typeof(XenoEngine).GetField("_navigationTransition",
+            System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!;
+        object runtime = field.GetValue(engine)!;
+        runtime.GetType().GetField("StartedAt")!.SetValue(runtime,
+            System.Diagnostics.Stopwatch.GetTimestamp() - 300L * System.Diagnostics.Stopwatch.Frequency);
+        field.SetValue(engine, runtime);
+
+        canvas.Clear(SKColors.White);
+        engine.Refresh(canvas, width, height);
+
+        var centre = bitmap.GetPixel(width / 2, height / 2);
+        Check(centre.Green < 12, $"Host background showed through the cross-fade (green {centre.Green})");
+        Check(centre.Red > 30 && centre.Blue > 30, $"Cross-fade did not blend both pages ({centre})");
+    }
+
     private static void Check(bool condition, string message)
     { if (!condition) throw new InvalidOperationException(message); }
 
@@ -455,6 +488,53 @@ internal static class FrameworkContractsTests
             });
         }
     }
+    /// <summary>
+    /// A modal drawer opened over a bottom bar dims the bar under its scrim. The bar
+    /// used to vanish, leaving the host background (a flat grey block) in its place.
+    /// </summary>
+    internal static void OpenDrawerKeepsTheBottomBarUnderTheScrim()
+    {
+        using var bitmap = new SKBitmap(360, 800);
+        using var canvas = new SKCanvas(bitmap);
+        using var engine = new XenoEngine();
+        var app = new VisibleBarDrawerApp { Engine = engine };
+        app.InitialBuild();
+        canvas.Clear(SKColors.Transparent);
+        engine.Refresh(canvas, 360, 800);
+        var closed = bitmap.GetPixel(300, 770);
+        Check(closed.Red > 200 && closed.Green < 30, $"The closed bar is not painted ({closed})");
+
+        app.Navigation.OpenDrawer();
+        canvas.Clear(SKColors.Transparent);
+        engine.Refresh(canvas, 360, 800);
+        var open = bitmap.GetPixel(300, 770);
+        Check(open.Red > 60 && open.Green < 10 && open.Alpha > 200,
+            $"The bar did not stay under the scrim ({open})");
+
+        app.Navigation.CloseDrawer();
+        canvas.Clear(SKColors.Transparent);
+        engine.Refresh(canvas, 360, 800);
+        var reopened = bitmap.GetPixel(300, 770);
+        Check(reopened.Red > 200 && reopened.Green < 30, $"The bar did not return when the drawer closed ({reopened})");
+    }
+
+    private sealed class VisibleBarDrawerApp : XenoApp
+    {
+        public NavigationScaffoldState Navigation { get; private set; } = null!;
+        public override void OnStart()
+        {
+            Page<EmptyPage>();
+            Navigation = new NavigationScaffoldState(NavigationDestination.For<EmptyPage>("Home", new IconDef("H", "test")))
+            {
+                Mode = NavigationMode.BottomBar, EnableModalDrawer = true,
+                DestinationTransition = NavTransitions.None, ChromeTransition = NavTransitions.None,
+                DrawerOpenTransition = NavTransitions.None, DrawerCloseTransition = NavTransitions.None,
+                BottomBar = _ => Compose.Box(360, 64).Background(0xFFFF0000)
+            };
+            UseNavigationScaffold(Navigation);
+        }
+    }
+
     private sealed class InsetsApp : XenoApp
     {
         public override void OnStart()

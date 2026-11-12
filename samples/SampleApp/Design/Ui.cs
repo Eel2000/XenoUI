@@ -6,6 +6,32 @@ namespace SampleApp.Design;
 /// <summary>Small, reusable building blocks for the sample's screens.</summary>
 internal static class Ui
 {
+    // ── Scaffold top bar (TopBars.ForActivePage): fixed above the page, same look as the old headers ──
+
+    private static TopBarOptions Bar(string subtitle, string navGlyph, Action onNavigation,
+        TopBarAction[] actions) => new()
+    {
+        Subtitle = subtitle,
+        NavigationIcon = Theme.Glyph(navGlyph),
+        OnNavigation = onNavigation,
+        Actions = actions,
+        Background = Theme.Canvas,
+        Foreground = Theme.Ink,
+        SubtitleColor = Theme.Muted,
+        Elevation = 0,
+        TitleSize = 20
+    };
+
+    /// <summary>Top bar of a tab destination: hamburger that opens the drawer.</summary>
+    internal static TopBarOptions DrawerBar(string subtitle, Action openDrawer,
+        params TopBarAction[] actions) => Bar(subtitle, "\uf0c9", openDrawer, actions);
+
+    /// <summary>Top bar of a pushed screen: back arrow.</summary>
+    internal static TopBarOptions BackBar(string subtitle, Action back, params TopBarAction[] actions) =>
+        Bar(subtitle, "\uf053", back, actions);
+
+    internal static TopBarAction BarAction(string glyph, Action tap) => new(Theme.Glyph(glyph), tap);
+
     /// <summary>Top bar for a destination: drawer button, title, optional trailing action.</summary>
     internal static XenoComponent DestinationHeader(string title, string subtitle, Action openDrawer,
         XenoComponent trailing = default) =>

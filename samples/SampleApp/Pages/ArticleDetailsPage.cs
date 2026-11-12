@@ -8,7 +8,7 @@ namespace SampleApp.Pages;
 public sealed record ArticleDetailsArgs(Article Article);
 
 [Preview]
-public sealed class ArticleDetailsPage : XenoPage<ArticleDetailsArgs>
+public sealed class ArticleDetailsPage : XenoPage<ArticleDetailsArgs>, ITopBarPage
 {
     private ArticleDetailsModel _model = null!;
     private ScrollState _scroll = UseScroll();
@@ -21,11 +21,16 @@ public sealed class ArticleDetailsPage : XenoPage<ArticleDetailsArgs>
         _model.Changed += OnChanged;
     }
 
-    private void OnChanged() { if (!_destroyed && IsActive) Rebuild(); }
+    private void OnChanged() { if (!_destroyed && IsActive) { Rebuild(); RebuildTopBar(); } }
     public override void OnNavigatedTo(ArticleDetailsArgs arguments) => _model.Select(arguments.Article);
     public override void OnActivated() => _model.Activate();
     public override void OnDeactivated() => _model.Deactivate();
     public override void OnDestroy() { _destroyed = true; _model.Changed -= OnChanged; _model.Dispose(); }
+
+    // The scaffold draws this bar fixed above the page (TopBars.ForActivePage).
+    public string TopBarTitle => "Article";
+    public TopBarOptions? TopBarOptions => Ui.BackBar(_model.Article is { } article ? $"#{article.Id} · author {article.UserId}" : "No article selected", GoBack,
+        Ui.BarAction(_model.Snapshot.Status == FeedStatus.Error ? "\uf01e" : "\uf021", _model.Refresh));
 
     public override XenoComponent Body()
     {
@@ -49,8 +54,6 @@ public sealed class ArticleDetailsPage : XenoPage<ArticleDetailsArgs>
             _ => "Loading comments…"
         };
         return Column(
-            Ui.PushedHeader("Article", $"#{article.Id} · author {article.UserId}", GoBack,
-                Ui.IconButton(failed ? "\uf01e" : "\uf021", _model.Refresh)),
             Column(
                 Text(article.Title, 26).TextColor(Theme.Ink),
                 Text(article.Body, 16).TextColor(0xFFD2D2DE),

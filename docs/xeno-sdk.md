@@ -6,7 +6,7 @@
 
 ## Statut et prérequis
 
-Preview locale : `0.1.0-preview.5`. Aucun package n'est encore publié sur nuget.org. Il faut .NET 10 et le workload de la plateforme ciblée. Le SDK ne télécharge pas silencieusement de workload, Android SDK ou Xcode. Un build/signature/exécution d'application iOS exige toujours macOS et Xcode ; produire une bibliothèque iOS ou évaluer son projet sur Windows n'est pas une validation de l'application iOS.
+Preview locale : `0.1.0-preview.6`. Aucun package n'est encore publié sur nuget.org. Il faut .NET 10 et le workload de la plateforme ciblée. Le SDK ne télécharge pas silencieusement de workload, Android SDK ou Xcode. Un build/signature/exécution d'application iOS exige toujours macOS et Xcode ; produire une bibliothèque iOS ou évaluer son projet sur Windows n'est pas une validation de l'application iOS.
 
 ## Produire le feed local
 
@@ -41,7 +41,7 @@ Ajoutez le chemin absolu de votre feed local dans le `NuGet.Config` du nouveau p
 Créez `MyApp.csproj` :
 
 ```xml
-<Project Sdk="Xeno.SDK/0.1.0-preview.5">
+<Project Sdk="Xeno.SDK/0.1.0-preview.6">
   <PropertyGroup>
     <TargetFramework>net10.0-android</TargetFramework>
     <XenoAppId>com.example.myapp</XenoAppId>
@@ -55,7 +55,7 @@ Créez `MyApp.csproj` :
 Pour Android et iOS : `TargetFrameworks=net10.0-android;net10.0-ios`, avec les workloads/packages correspondants disponibles. La version SDK peut aussi être centralisée dans `global.json` :
 
 ```json
-{ "msbuild-sdks": { "Xeno.SDK": "0.1.0-preview.5" } }
+{ "msbuild-sdks": { "Xeno.SDK": "0.1.0-preview.6" } }
 ```
 
 Dans ce cas utilisez `<Project Sdk="Xeno.SDK">`, sans répéter la version. Il ne faut pas ajouter `Xeno.SDK` comme une simple `PackageReference` : le SDK intervient dès l'évaluation du projet.
@@ -79,6 +79,23 @@ Ajoutez votre `XenoApp`, vos `XenoPage` et `Assets/`, puis `dotnet restore` et `
 Les propriétés natives explicitement définies, notamment `ApplicationId`, `ApplicationTitle` et `SupportedOSPlatformVersion`, restent prioritaires. Dans un projet multi-cible, conditionnez les overrides par TFM. Vos autres `PackageReference`, composants C# et extensions NativeTunnel restent libres : le SDK n'impose pas une liste fermée de contrôles.
 
 Les fichiers `Platforms/ios/**/*.cs` sont exclus d'Android et inversement. Avec `XenoGenerateEntryPoint=false`, vos fichiers de la plateforme active restent compilés. Les fichiers liés du SDK sont visibles à l'évaluation design-time sous `XenoGenerated`.
+
+### Imports implicites
+
+Avec `XenoEnableImplicitUsings=true`, le SDK ajoute ces imports globaux, si bien que les pages écrivent
+`Column(...)`, `TopBar(...)` ou `Snackbar.Show(...)` sans `using` :
+
+| Import | Contenu |
+|---|---|
+| `XenoUI.Core.Compositor`, `.Widgets`, `XenoUI.Core.Components.Enums` | `XenoApp`, `XenoPage`, navigation, overlays (`OverlayOptions`, `OverlayAnimation`), énumérations de layout |
+| `static XenoUI.Core.Compositor.Compose`, `static XenoUI.Core.Hooks.Hooks` | factories DSL (`Column`, `Text`, `LazyColumn`…), `UseState`, `UseScroll`… |
+| `XenoUI.StandardLibrary.Controls`, `static …Controls.Widgets` | `Button`, `TextButton`, `TopBar(...)` |
+| `XenoUI.StandardLibrary.Overlays` | `Snackbar`, `Alert`, `Dialog`, `Popup`, `BottomSheet` et leurs options |
+| `XenoUI.StandardLibrary.Shell` | `TopBarOptions`, `TopBarAction`, `ITopBarPage`, `TopBars.ForActivePage` |
+
+Sur Android, les imports implicites de .NET apportent déjà `Android.App.Dialog` et `Android.Widget.ScrollState` :
+le SDK déclare les alias `Dialog` et `ScrollState` vers les types XenoUI pour lever l'ambiguïté. Un projet
+compilé avec un SDK antérieur à la 0.1.0-preview.6 doit écrire ces `using` lui-même.
 
 ## Assets et permissions
 

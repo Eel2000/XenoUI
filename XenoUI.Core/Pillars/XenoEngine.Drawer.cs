@@ -72,6 +72,7 @@ public partial class XenoEngine
             _drawerCandidate = false;
             var state = _drawerState;
             if (_disposed || state == null) return false;
+            if (_topModalLevel > 0) return false; // an overlay owns the input
             if (state.HasPendingDrawerNavigation || _drawerSettling ||
                 _chromeTransition.IsActive) return true;
             if (!state.DrawerGesturesEnabled || IsScaffoldChromeHidden ||
