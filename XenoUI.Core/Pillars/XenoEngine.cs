@@ -59,6 +59,15 @@ public partial class XenoEngine : IDisposable
     private readonly SKFont _measurementFont = new() { LinearMetrics = true, Subpixel = true };
     private int _nextSceneId = 1;
     private long _lastPhysicsTimestamp;
+    private long _frameTimeNanos;
+
+    /// <summary>
+    /// Time of the display frame about to be rendered, in nanoseconds of a
+    /// monotonic clock (Android <c>Choreographer</c> frame time). Hosts that
+    /// never call this keep the render-time clock.
+    /// </summary>
+    internal void SetFrameTime(long frameTimeNanos) =>
+        Volatile.Write(ref _frameTimeNanos, Math.Max(1, frameTimeNanos));
     private readonly XenoSlab<SceneRecord> _sceneRecords = new(16);
     private readonly Dictionary<int, int> _sceneRecordIndices = new();
     private readonly Dictionary<int, List<int>> _sceneEntities = new();
@@ -2995,7 +3004,13 @@ public partial class XenoEngine : IDisposable
     /// </summary>
     private void UpdateScrollPhysics()
     {
-        long now = Stopwatch.GetTimestamp();
+        // A host that paces frames on the display vsync supplies the frame time:
+        // motion then advances by the interval the display shows, not by when
+        // the render thread happened to start this frame.
+        long frameNanos = Volatile.Read(ref _frameTimeNanos);
+        long now = frameNanos != 0
+            ? (long)(frameNanos * (Stopwatch.Frequency / 1e9))
+            : Stopwatch.GetTimestamp();
         float dt = _lastPhysicsTimestamp == 0 ? 1f / 60f :
             Math.Clamp((float)((now - _lastPhysicsTimestamp) / (double)Stopwatch.Frequency), 0, 0.05f);
         _lastPhysicsTimestamp = now;

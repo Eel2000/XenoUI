@@ -246,9 +246,14 @@ public sealed class LazyListState
         FirstVisibleItemScrollOffset = Math.Max(0,
             position - EstimateItemStart(FirstVisibleItemIndex, gap));
 
-        // Keep the current range while the requested viewport remains inside its
-        // cache. This avoids rebuilding the window for every pixel of scrolling.
-        if (first >= MaterializedFirst && last <= MaterializedLast)
+        // Keep the current range while the viewport plus half the cache remains
+        // inside it. Comparing the full cache window would rebuild the window
+        // for every item crossed; this rebuilds once per half cache of travel.
+        float triggerExtent = cacheExtent * 0.5f;
+        int neededFirst = FindIndexAtOffset(Math.Max(0, position - triggerExtent), gap);
+        int neededLast = Math.Min(ItemCount,
+            FindIndexAtOffset(position + viewport + triggerExtent, gap) + 1);
+        if (neededFirst >= MaterializedFirst && neededLast <= MaterializedLast)
             return false;
 
         DesiredFirst = first;

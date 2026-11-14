@@ -8,8 +8,10 @@ using XenoUI.Core.Text;
 
 namespace XenoUI.Android.Xeno
 {
-    public class XenoView : XenoGLSurfaceView
+    public class XenoView : XenoGLSurfaceView, Choreographer.IFrameCallback
     {
+        private readonly Choreographer _choreographer;
+        private int _frameCallbackPosted;
         private readonly XenoEngine _engine;
         private readonly XenoApp _app;
         private readonly TextInputCoordinator _textInput;
@@ -47,6 +49,7 @@ namespace XenoUI.Android.Xeno
         public XenoView(Context context, Action<XenoApp>? configureNative) : base(context)
         {
             _presentVideo = PresentVideoOnControlThread;
+            _choreographer = Choreographer.Instance!; // UI thread: frames follow its vsync
             _drawerGestureRects = new[] { _drawerGestureRect };
             _engine = new XenoEngine();
 
@@ -109,10 +112,51 @@ namespace XenoUI.Android.Xeno
             _app.InitialBuild();
         }
 
-        /// <summary>Thread-safe request for one GL frame.</summary>
+        /// <summary>
+        /// Thread-safe request for one GL frame on the next display vsync. Rendering
+        /// as soon as asked lets frame times drift against the display, which shows
+        /// as stutter at 120 Hz; the Choreographer gives one frame per vsync and
+        /// the time that frame is for.
+        /// </summary>
         private void RequestFrame()
         {
-            if (!_runtimeReleased) RequestRender();
+            if (_runtimeReleased) return;
+            if (Interlocked.CompareExchange(ref _frameCallbackPosted, 1, 0) == 0)
+                _choreographer.PostFrameCallback(this);
+        }
+
+        public void DoFrame(long frameTimeNanos)
+        {
+            Volatile.Write(ref _frameCallbackPosted, 0);
+            if (_runtimeReleased) return;
+            _engine.SetFrameTime(frameTimeNanos);
+            RequestRender();
+        }
+
+        public override void SurfaceCreated(ISurfaceHolder? holder)
+        {
+            base.SurfaceCreated(holder);
+            if (holder != null) RequestDisplayRefreshRate(holder);
+        }
+
+        // Without a vote the system guesses this surface's rate from its buffer
+        // cadence and may drop to 60 Hz, or switch modes, in the middle of a fling.
+        private void RequestDisplayRefreshRate(ISurfaceHolder holder)
+        {
+            if (!OperatingSystem.IsAndroidVersionAtLeast(30)) return;
+            var display = Display;
+            var surface = holder.Surface;
+            if (display == null || surface is not { IsValid: true }) return;
+            float rate = display.RefreshRate;
+            var current = display.GetMode();
+            var modes = display.GetSupportedModes();
+            if (current != null && modes != null)
+                foreach (var mode in modes)
+                    if (mode.PhysicalWidth == current.PhysicalWidth &&
+                        mode.PhysicalHeight == current.PhysicalHeight)
+                        rate = Math.Max(rate, mode.RefreshRate);
+            try { surface.SetFrameRate(rate, (int)SurfaceFrameRateCompatibility.Default); }
+            catch (Java.Lang.RuntimeException) { /* a hint only: keep the system default */ }
         }
 
         protected override void OnConfigurationChanged(global::Android.Content.Res.Configuration? newConfig)
@@ -401,6 +445,7 @@ namespace XenoUI.Android.Xeno
             if (_runtimeReleased) return;
             OnPause(); // Wait for the GL thread to pause before releasing engine/slabs.
             _runtimeReleased = true;
+            _choreographer.RemoveFrameCallback(this);
             ReleaseGraphicsResources();
             _videoOutput?.Present(default);
             StopObservingWindowLayout();
