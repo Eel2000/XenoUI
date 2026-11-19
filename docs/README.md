@@ -44,6 +44,8 @@ Cet index est le point d’entrée officiel de la documentation du dépôt. Il d
 13. [Personnaliser un composant](customization.md) : modificateurs, options, formes, ombres, thème, polices, variantes, états visuels.
 14. [Animations et mouvement](animations.md) : transitions de pages, sélection de navigation, overlays, animations d’application, mouvement réduit.
 15. [Apprendre par le SampleApp](sample-app.md) : parcours guidé de l’application de référence, motifs à copier, précautions et exercice pas à pas.
+16. [Penser en XenoUI](thinking-in-xenoui.md), [État](state.md), [Cycle de vie](lifecycle.md), [Effets de bord](side-effects.md), [Mises en page](layouts.md) : les fondamentaux.
+17. [Architecture d’une application](app-architecture.md), [Tester](testing.md), [Performance](performance.md), [De Jetpack Compose à XenoUI](compose-comparison.md).
 
 ### Contributeur framework
 

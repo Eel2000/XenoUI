@@ -30,6 +30,8 @@ This index is the official entry point to the repository documentation. It separ
 11. [Customising a component](customization.md): modifiers, options, shapes, shadows, theme, fonts, variants, visual states.
 12. [Animations and motion](animations.md): page transitions, navigation selection, overlays, application animations, reduced motion.
 13. [Learning from the SampleApp](sample-app.md): guided tour of the reference application, patterns to copy, cautions and a step-by-step exercise.
+14. [Thinking in XenoUI](thinking-in-xenoui.md), [State](state.md), [Lifecycle](lifecycle.md), [Side effects](side-effects.md), [Layouts](layouts.md): the fundamentals.
+15. [Application architecture](app-architecture.md), [Testing](testing.md), [Performance](performance.md), [From Jetpack Compose to XenoUI](compose-comparison.md).
 
 ### Framework contributor
 
