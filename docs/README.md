@@ -43,6 +43,7 @@ Cet index est le point d’entrée officiel de la documentation du dépôt. Il d
 12. [Créer un composant](components.md) : forme, paramètres, état, slots, layout, interaction, listes, aperçus, recettes et pièges.
 13. [Personnaliser un composant](customization.md) : modificateurs, options, formes, ombres, thème, polices, variantes, états visuels.
 14. [Animations et mouvement](animations.md) : transitions de pages, sélection de navigation, overlays, animations d’application, mouvement réduit.
+15. [Apprendre par le SampleApp](sample-app.md) : parcours guidé de l’application de référence, motifs à copier, précautions et exercice pas à pas.
 
 ### Contributeur framework
 
@@ -71,6 +72,7 @@ Cet index est le point d’entrée officiel de la documentation du dépôt. Il d
 | [Créer un composant](components.md) | **Canonique** | Écrire un composant réutilisable |
 | [Personnaliser un composant](customization.md) | **Canonique** | Adapter apparence et comportement |
 | [Animations et mouvement](animations.md) | **Canonique** | Ce que le framework anime, et comment animer le reste |
+| [Apprendre par le SampleApp](sample-app.md) | **Canonique** | Parcours guidé de l’application de référence |
 | [Dépannage](troubleshooting.md) | **Canonique** | Diagnostic opérationnel |
 | [Module d’architecture](architecture/README.md) | **Canonique** | Référence interne et guide de contribution |
 | [Benchmark runtime](runtime-benchmark.md) | Mesures locales datées | Baseline CPU/allocation du checkpoint testé ; pas une garantie mobile |

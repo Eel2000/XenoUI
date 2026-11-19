@@ -29,6 +29,7 @@ This index is the official entry point to the repository documentation. It separ
 10. [Creating a component](components.md): shape, parameters, state, slots, layout, interaction, lists, previews, recipes and pitfalls.
 11. [Customising a component](customization.md): modifiers, options, shapes, shadows, theme, fonts, variants, visual states.
 12. [Animations and motion](animations.md): page transitions, navigation selection, overlays, application animations, reduced motion.
+13. [Learning from the SampleApp](sample-app.md): guided tour of the reference application, patterns to copy, cautions and a step-by-step exercise.
 
 ### Framework contributor
 
@@ -55,6 +56,7 @@ This index is the official entry point to the repository documentation. It separ
 | [Creating a component](components.md) | **Canonical** | Writing a reusable component |
 | [Customising a component](customization.md) | **Canonical** | Adapting look and behaviour |
 | [Animations and motion](animations.md) | **Canonical** | What the framework animates, and how to animate the rest |
+| [Learning from the SampleApp](sample-app.md) | **Canonical** | Guided tour of the reference application |
 | [Troubleshooting](troubleshooting.md) | **Canonical** | Operational diagnosis |
 | [Architecture module](architecture/README.md) | **Canonical** | Internal reference and contribution guide |
 | [Runtime benchmark](runtime-benchmark.md) | Dated local measurements | CPU/allocation baseline of the tested checkpoint; not a mobile guarantee |
