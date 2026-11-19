@@ -4,6 +4,15 @@
 
 Cet index est le point d’entrée officiel de la documentation du dépôt. Il distingue les documents de référence actuels des notes historiques afin d’éviter qu’un ancien plan soit pris pour le comportement du code.
 
+## Sur cette branche : .NET 11 et CoreCLR
+
+- `Xeno.SDK` et toutes les bibliothèques ciblent `net11.0` / `net11.0-android` / `net11.0-ios`.
+- Les applications Android s’exécutent sur **CoreCLR** (`UseMonoRuntime=false`, retour à Mono possible avec
+  `UseMonoRuntime=true`). Prérequis : SDK .NET 11, workload Android 37, plateforme Android API 37. Voir
+  [Guide développeur §2](developer-guide.md#2-prérequis).
+- Nouveaux guides : [Créer un composant](components.md), [Personnaliser](customization.md),
+  [Animations et mouvement](animations.md).
+
 ## Nouveautés de la 0.1.0-preview.6
 
 - **Overlays** : `Snackbar`, `Alert`, `Dialog`, `Popup`, `BottomSheet`, animations personnalisables
@@ -31,6 +40,9 @@ Cet index est le point d’entrée officiel de la documentation du dépôt. Il d
 9. [Visual Studio](visual-studio.md) : templates de projet et d’éléments, `[Preview]` et fenêtre XenoUI Preview.
 10. [Visual Studio Code](vscode.md) : XenoUI Preview, création de projets, pages et composants sur macOS, Linux et Windows.
 11. [Overlays et TopBar](overlays.md) : `Snackbar`, `Alert`, `Dialog`, `Popup`, `BottomSheet`, animations personnalisables et barre d’application.
+12. [Créer un composant](components.md) : forme, paramètres, état, slots, layout, interaction, listes, aperçus, recettes et pièges.
+13. [Personnaliser un composant](customization.md) : modificateurs, options, formes, ombres, thème, polices, variantes, états visuels.
+14. [Animations et mouvement](animations.md) : transitions de pages, sélection de navigation, overlays, animations d’application, mouvement réduit.
 
 ### Contributeur framework
 
@@ -56,6 +68,9 @@ Cet index est le point d’entrée officiel de la documentation du dépôt. Il d
 | [Visual Studio Code](vscode.md) | **Canonique, preview locale** | Extension XenoUI multiplateforme : aperçus, projets, pages, composants |
 | [Navigation et NavigationScaffold](navigation-scaffold.md) | **Canonique** | API de navigation, transitions, Scaffold et lifecycle |
 | [Overlays et TopBar](overlays.md) | **Canonique** | Couche overlay, widgets modaux et non modaux, animations |
+| [Créer un composant](components.md) | **Canonique** | Écrire un composant réutilisable |
+| [Personnaliser un composant](customization.md) | **Canonique** | Adapter apparence et comportement |
+| [Animations et mouvement](animations.md) | **Canonique** | Ce que le framework anime, et comment animer le reste |
 | [Dépannage](troubleshooting.md) | **Canonique** | Diagnostic opérationnel |
 | [Module d’architecture](architecture/README.md) | **Canonique** | Référence interne et guide de contribution |
 | [Benchmark runtime](runtime-benchmark.md) | Mesures locales datées | Baseline CPU/allocation du checkpoint testé ; pas une garantie mobile |
@@ -78,7 +93,7 @@ En cas de contradiction, appliquer cet ordre :
 3. notes de conception ;
 4. plans et roadmaps historiques.
 
-Le dépôt est pré-V1 : un comportement observé n’est stable que s’il est couvert par un test et explicitement présenté comme contrat. Les limitations connues sont centralisées dans [Décisions et trajectoire V1](architecture/decisions-v1.md#dette-technique-et-risques).
+Le dépôt est pré-V1 : un comportement observé n’est stable que s’il est couvert par un test et explicitement présenté comme contrat. Les limitations connues sont centralisées dans [Décisions et trajectoire V1](architecture/decisions-v1.md#3-dette-technique-et-risques).
 
 ## Conventions
 

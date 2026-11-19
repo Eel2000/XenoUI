@@ -81,7 +81,7 @@ internal static class XenoCli
             ?? throw new ArgumentException("--project <path> is required.");
         var device = GetOption(args, "--device")
             ?? throw new ArgumentException("--device <id> is required.");
-        var framework = GetOption(args, "--framework") ?? "net10.0-android";
+        var framework = GetOption(args, "--framework") ?? "net11.0-android";
         var configuration = GetOption(args, "--configuration") ?? "Debug";
         var noBuild = args.Contains("--no-build", StringComparer.OrdinalIgnoreCase);
 
@@ -237,6 +237,6 @@ internal static class XenoCli
         XenoUI developer tooling
 
           xeno devices [--json] [--watch]
-          xeno run --project <path> --device <id> [--framework net10.0-android] [--configuration Debug] [--no-build]
+          xeno run --project <path> --device <id> [--framework net11.0-android] [--configuration Debug] [--no-build]
         """);
 }

@@ -6,6 +6,8 @@
   </PropertyGroup>
   <PropertyGroup Condition="'$(_XenoPlatform)' == 'android'">
     <AndroidApplication>true</AndroidApplication>
+    <!-- CoreCLR is the Android runtime (.NET 11); apps can opt back into Mono with UseMonoRuntime=true. -->
+    <UseMonoRuntime Condition="'$(UseMonoRuntime)' == ''">false</UseMonoRuntime>
     <ApplicationTitle Condition="'$(ApplicationTitle)' == ''">$(XenoAppName)</ApplicationTitle>
     <SupportedOSPlatformVersion Condition="'$(SupportedOSPlatformVersion)' == ''">$(XenoMinAndroidVersion)</SupportedOSPlatformVersion>
     <AndroidManifest Condition="'$(AndroidManifest)' == '' and Exists('$(MSBuildProjectDirectory)/AndroidManifest.xml')">$(MSBuildProjectDirectory)/AndroidManifest.xml</AndroidManifest>

@@ -6,7 +6,7 @@
 
 ## Statut et prérequis
 
-Preview locale : `0.1.0-preview.6`. Aucun package n'est encore publié sur nuget.org. Il faut .NET 10 et le workload de la plateforme ciblée. Le SDK ne télécharge pas silencieusement de workload, Android SDK ou Xcode. Un build/signature/exécution d'application iOS exige toujours macOS et Xcode ; produire une bibliothèque iOS ou évaluer son projet sur Windows n'est pas une validation de l'application iOS.
+Preview locale : `0.1.0-preview.6`. Aucun package n'est encore publié sur nuget.org. Il faut .NET 11 et le workload de la plateforme ciblée. Le SDK ne télécharge pas silencieusement de workload, Android SDK ou Xcode. Un build/signature/exécution d'application iOS exige toujours macOS et Xcode ; produire une bibliothèque iOS ou évaluer son projet sur Windows n'est pas une validation de l'application iOS.
 
 ## Produire le feed local
 
@@ -18,7 +18,7 @@ Depuis la racine du dépôt, avec PowerShell :
 ./tools/Pack-XenoSdk.ps1 -SkipIos
 ```
 
-Le script produit dans `artifacts/packages` : `Xeno.SDK`, `XenoUI.Core`, `XenoUI.StandardLibrary`, `XenoUI.Platforms` et `XenoUI.Templates`. `XenoUI.Platforms` regroupe les hôtes natifs dans un seul package multi-cible (`lib/net10.0-android` et `lib/net10.0-ios`) ; NuGet choisit celui du TFM de l'application. Avec `-SkipIos`, il ne contient que la cible Android. Les runtimes, le SDK et les templates ont la même version. La tâche MSBuild est embarquée dans le package SDK, pas dans les dépendances de l'application. La licence existante du dépôt est conservée dans les packages.
+Le script produit dans `artifacts/packages` : `Xeno.SDK`, `XenoUI.Core`, `XenoUI.StandardLibrary`, `XenoUI.Platforms` et `XenoUI.Templates`. `XenoUI.Platforms` regroupe les hôtes natifs dans un seul package multi-cible (`lib/net11.0-android` et `lib/net11.0-ios`) ; NuGet choisit celui du TFM de l'application. Avec `-SkipIos`, il ne contient que la cible Android. Les runtimes, le SDK et les templates ont la même version. La tâche MSBuild est embarquée dans le package SDK, pas dans les dépendances de l'application. La licence existante du dépôt est conservée dans les packages.
 
 Pour une autre version : `-Version 0.1.0-preview.6`. Ne réutilisez pas une version déjà distribuée : les caches NuGet considèrent les packages comme immuables. Changez la version consommée dans le projet ou dans `global.json`. Un cache NuGet global ne doit pas être supprimé pour mettre le SDK à jour.
 
@@ -43,7 +43,7 @@ Créez `MyApp.csproj` :
 ```xml
 <Project Sdk="Xeno.SDK/0.1.0-preview.6">
   <PropertyGroup>
-    <TargetFramework>net10.0-android</TargetFramework>
+    <TargetFramework>net11.0-android</TargetFramework>
     <XenoAppId>com.example.myapp</XenoAppId>
     <XenoAppName>My App</XenoAppName>
     <ApplicationVersion>1</ApplicationVersion>
@@ -52,7 +52,7 @@ Créez `MyApp.csproj` :
 </Project>
 ```
 
-Pour Android et iOS : `TargetFrameworks=net10.0-android;net10.0-ios`, avec les workloads/packages correspondants disponibles. La version SDK peut aussi être centralisée dans `global.json` :
+Pour Android et iOS : `TargetFrameworks=net11.0-android;net11.0-ios`, avec les workloads/packages correspondants disponibles. La version SDK peut aussi être centralisée dans `global.json` :
 
 ```json
 { "msbuild-sdks": { "Xeno.SDK": "0.1.0-preview.6" } }
@@ -60,7 +60,7 @@ Pour Android et iOS : `TargetFrameworks=net10.0-android;net10.0-ios`, avec les w
 
 Dans ce cas utilisez `<Project Sdk="Xeno.SDK">`, sans répéter la version. Il ne faut pas ajouter `Xeno.SDK` comme une simple `PackageReference` : le SDK intervient dès l'évaluation du projet.
 
-Ajoutez votre `XenoApp`, vos `XenoPage` et `Assets/`, puis `dotnet restore` et `dotnet build -f net10.0-android`. L'identifiant, les versions et les options de signature demeurent la responsabilité de l'application.
+Ajoutez votre `XenoApp`, vos `XenoPage` et `Assets/`, puis `dotnet restore` et `dotnet build -f net11.0-android`. L'identifiant, les versions et les options de signature demeurent la responsabilité de l'application.
 
 ## Configuration et extensions
 

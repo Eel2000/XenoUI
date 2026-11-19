@@ -1,6 +1,6 @@
 # XenoUI
 
-XenoUI est un framework UI multiplateforme expérimental pour .NET 10. Il compose une interface déclarative en C#, exécute son propre moteur de layout, puis dessine avec SkiaSharp sur Android et iOS. Les services qui doivent rester natifs — clavier, IME, presse-papiers et, à terme, autres capacités système — passent par un pont typé appelé `NativeTunnel`.
+XenoUI est un framework UI multiplateforme expérimental pour .NET 11. Il compose une interface déclarative en C#, exécute son propre moteur de layout, puis dessine avec SkiaSharp sur Android et iOS. Les services qui doivent rester natifs — clavier, IME, presse-papiers et, à terme, autres capacités système — passent par un pont typé appelé `NativeTunnel`.
 
 > **Statut : pré-V1.** Android est aujourd’hui le parcours le mieux validé. Le runtime iOS et son pont IME existent, mais leur validation complète exige macOS et Xcode. L’API, le SDK et l’outillage peuvent encore changer avant V1.
 
@@ -8,13 +8,13 @@ XenoUI est un framework UI multiplateforme expérimental pour .NET 10. Il compos
 
 ### Créer une application
 
-Prérequis : SDK .NET 10, workload Android et un Android SDK fonctionnel. Pour iOS, il faut également macOS et Xcode. Tant que les packages ne sont pas publiés sur nuget.org, ils se produisent depuis ce dépôt :
+Prérequis : SDK .NET 11, workload Android et un Android SDK fonctionnel. Pour iOS, il faut également macOS et Xcode. Tant que les packages ne sont pas publiés sur nuget.org, ils se produisent depuis ce dépôt :
 
 ```powershell
 ./tools/Pack-XenoSdk.ps1 -IncludeMedia -IncludeVisualStudio
 dotnet new install ./artifacts/packages/XenoUI.Templates.0.1.0-preview.6.nupkg
 dotnet new xenoui -n MyApp --feed "$PWD/artifacts/packages"
-dotnet build MyApp -f net10.0-android
+dotnet build MyApp -f net11.0-android
 ```
 
 Le SDK et les runtimes sont restaurés automatiquement. Installation complète — packages, SDK, outil `xeno`, previewer Visual Studio, mises à jour et dépannage : [guide d’installation](docs/installation.md).
@@ -24,8 +24,8 @@ Le SDK et les runtimes sont restaurés automatiquement. Installation complète �
 ```powershell
 dotnet workload install android
 ./tools/Pack-XenoSdk.ps1 -SkipIos
-dotnet restore samples/SampleApp/SampleApp.csproj -p:TargetFramework=net10.0-android
-dotnet build samples/SampleApp/SampleApp.csproj -f net10.0-android
+dotnet restore samples/SampleApp/SampleApp.csproj -p:TargetFramework=net11.0-android
+dotnet build samples/SampleApp/SampleApp.csproj -f net11.0-android
 dotnet run --project XenoUI.Tooling/XenoUI.Tooling.csproj -- devices
 ```
 
@@ -140,7 +140,7 @@ Les tests sont des exécutables de régression, pas des projets xUnit :
 ```powershell
 dotnet run --project tests/XenoUI.Core.RegressionTests/XenoUI.Core.RegressionTests.csproj
 dotnet run --project tests/XenoUI.Tooling.RegressionTests/XenoUI.Tooling.RegressionTests.csproj
-dotnet build samples/SampleApp/SampleApp.csproj -f net10.0-android
+dotnet build samples/SampleApp/SampleApp.csproj -f net11.0-android
 ```
 
 Pour contribuer, commencez par le [guide développeur](docs/developer-guide.md#17-contribuer-au-framework), puis consultez le [module d’architecture](docs/architecture/README.md).

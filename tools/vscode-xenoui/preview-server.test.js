@@ -19,7 +19,7 @@ test('resolveServer prefers the setting, then the checkout, then the bundled ser
     path.resolve('/x/server.dll'));
   const fromRepo = resolveServer({ workspaceFolders: ['/app', '/repo'], extensionPath: '/ext', exists: file => file.startsWith(path.join('/repo')) });
   assert.equal(fromRepo.project, path.join('/repo', 'tools', 'visualstudio', 'XenoUI.PreviewServer', 'XenoUI.PreviewServer.csproj'));
-  assert.equal(fromRepo.dll, path.join('/repo', 'tools', 'visualstudio', 'XenoUI.PreviewServer', 'bin', 'Debug', 'net10.0', 'XenoUI.PreviewServer.dll'));
+  assert.equal(fromRepo.dll, path.join('/repo', 'tools', 'visualstudio', 'XenoUI.PreviewServer', 'bin', 'Debug', 'net11.0', 'XenoUI.PreviewServer.dll'));
   assert.equal(resolveServer({ workspaceFolders: ['/app'], extensionPath: '/ext', exists: () => false }).dll,
     path.join('/ext', 'server', 'XenoUI.PreviewServer.dll'));
 });

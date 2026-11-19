@@ -25,7 +25,7 @@
       "datatype": "bool",
       "defaultValue": "false",
       "displayName": "iOS target",
-      "description": "Also target net10.0-ios (requires the iOS workload; building the app requires macOS and Xcode)."
+      "description": "Also target net11.0-ios (requires the iOS workload; building the app requires macOS and Xcode)."
     },
     "appId": {
       "type": "parameter",

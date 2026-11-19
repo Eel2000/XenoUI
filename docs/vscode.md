@@ -8,7 +8,7 @@ L’extension **XenoUI** pour Visual Studio Code apporte sur macOS, Linux et Win
 - **la création de projets, pages et composants** à partir des templates `XenoUI.Templates` ;
 - la sélection d’un appareil Android et le lancement de l’application (outil `xeno`).
 
-> **Statut : preview locale `0.1.0-preview.6`.** L’extension n’est pas publiée sur le Marketplace. Prérequis : VS Code 1.95+ et le SDK .NET 10 (l’aperçu compile avec ses assemblies de référence ; la création de projets utilise `dotnet new`). Le serveur, le client du protocole, les templates et la création d’éléments sont testés sur macOS ; l’interface du panneau dans VS Code et Linux restent à valider avant publication.
+> **Statut : preview locale `0.1.0-preview.6`.** L’extension n’est pas publiée sur le Marketplace. Prérequis : VS Code 1.95+ et le SDK .NET 11 (l’aperçu compile avec ses assemblies de référence ; la création de projets utilise `dotnet new`). Le serveur, le client du protocole, les templates et la création d’éléments sont testés sur macOS ; l’interface du panneau dans VS Code et Linux restent à valider avant publication.
 
 ## Installer
 
@@ -61,7 +61,7 @@ Rien n’est calculé tant que le panneau est masqué. L’attribut `[Preview]`,
 ```mermaid
 flowchart LR
     Code[VS Code] --> Ext[Extension XenoUI<br/>hôte d'extensions]
-    Ext -- JSON lignes stdin/stdout --> Srv[XenoUI.PreviewServer<br/>processus .NET 10 dédié]
+    Ext -- JSON lignes stdin/stdout --> Srv[XenoUI.PreviewServer<br/>processus .NET 11 dédié]
     Srv -- PNG --> Ext
     Ext -- webview --> Panel[Panneau XenoUI Preview]
 ```
@@ -79,6 +79,6 @@ Mesuré sur le SampleApp (macOS, Intel) : premier rendu ~10 s (runtime compilé 
 ## Limites
 
 - Celles du serveur de rendu : voir [Visual Studio › Limites](visual-studio.md#limites).
-- Le serveur est lancé avec la commande `dotnet` du `PATH` ; sans runtime .NET 10, le panneau l’indique.
+- Le serveur est lancé avec la commande `dotnet` du `PATH` ; sans runtime .NET 11, le panneau l’indique.
 - Les commandes de création utilisent `dotnet new` : un projet Android se construit ensuite avec le workload Android, un projet iOS exige macOS et Xcode.
 - Le lancement sur appareil (barre d’état, **XenoUI: Run on Selected Device**) ne concerne que les projets Android.

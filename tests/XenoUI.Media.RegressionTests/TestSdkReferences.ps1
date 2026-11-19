@@ -3,7 +3,7 @@ foreach ($platform in @('android', 'ios')) {
 foreach ($sourceMode in @('true', 'false')) {
     foreach ($enabled in @('true', 'false')) {
         $itemType = if ($sourceMode -eq 'true') { 'ProjectReference' } else { 'PackageReference' }
-        $result = dotnet msbuild "$PSScriptRoot/SdkReferences.xml" "-p:TargetFramework=net10.0-$platform" "-p:XenoUseProjectReferences=$sourceMode" "-p:XenoEnableMedia=$enabled" "-getItem:$itemType" -getProperty:DefineConstants | ConvertFrom-Json
+        $result = dotnet msbuild "$PSScriptRoot/SdkReferences.xml" "-p:TargetFramework=net11.0-$platform" "-p:XenoUseProjectReferences=$sourceMode" "-p:XenoEnableMedia=$enabled" "-getItem:$itemType" -getProperty:DefineConstants | ConvertFrom-Json
         if ($LASTEXITCODE -ne 0) { throw 'SDK evaluation failed' }
         $mediaCount = @($result.Items.$itemType | Where-Object {
             if ($sourceMode -eq 'true') { $_.Filename -eq 'XenoUI.Media' }

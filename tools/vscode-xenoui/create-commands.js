@@ -56,8 +56,8 @@ function registerCreateCommands(context, output) {
     }
 
     const platforms = await vscode.window.showQuickPick(
-      [{ label: 'Android', picked: true, alwaysShow: true, description: 'net10.0-android' },
-       { label: 'iOS', description: 'net10.0-ios — requires the iOS workload; building needs macOS and Xcode', ios: true }],
+      [{ label: 'Android', picked: true, alwaysShow: true, description: 'net11.0-android' },
+       { label: 'iOS', description: 'net11.0-ios — requires the iOS workload; building needs macOS and Xcode', ios: true }],
       { title: 'New XenoUI App (3/4) — platforms', canPickMany: true, placeHolder: 'Android is always included' });
     if (!platforms) return;
 

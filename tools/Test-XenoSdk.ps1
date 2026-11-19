@@ -67,20 +67,20 @@ try {
     Assert-Probe ((Get-FileHash $androidSource).Hash -eq $sourceHash) 'Android source manifest remains unchanged'
     if (!$SkipAndroidBuild) {
         Write-Host (Invoke-Probe @('build', $project, '-c', 'Release', '--no-restore', '-p:RunAOTCompilation=false', '-p:AndroidEnableProfiledAot=false', '-p:PublishTrimmed=false', '-p:AndroidPackageFormats=apk', '-p:AndroidLinkTool=d8', '-p:AndroidEnableProguard=false', '-p:JavaMaximumHeapSize=1G', '-v:minimal'))
-        Assert-Probe (Test-Path (Join-Path $probe 'bin/Release/net10.0-android/com.xenoui.sdkprobe-Signed.apk')) 'Android APK built outside checkout'
+        Assert-Probe (Test-Path (Join-Path $probe 'bin/Release/net11.0-android/com.xenoui.sdkprobe-Signed.apk')) 'Android APK built outside checkout'
     }
     if (!$SkipIos) {
-        $ios = Invoke-Probe @('msbuild', $project, '-p:TargetFramework=net10.0-ios', '-p:DesignTimeBuild=true', '-getProperty:SupportedOSPlatformVersion,AppBundleManifest', '-getItem:PackageReference,Compile') | ConvertFrom-Json
+        $ios = Invoke-Probe @('msbuild', $project, '-p:TargetFramework=net11.0-ios', '-p:DesignTimeBuild=true', '-getProperty:SupportedOSPlatformVersion,AppBundleManifest', '-getItem:PackageReference,Compile') | ConvertFrom-Json
         Assert-Probe (@($ios.Items.PackageReference | Where-Object Identity -eq 'XenoUI.Platforms').Count -eq 1) 'iOS uses the shared host package'
         Assert-Probe (@($ios.Items.Compile | Where-Object Identity -like '*MainActivity.cs').Count -eq 0) 'Android entry point excluded from iOS'
         Assert-Probe ($ios.Properties.SupportedOSPlatformVersion -eq '13.0') 'iOS minimum version is preserved'
-        Write-Host (Invoke-Probe @('msbuild', $project, '-p:TargetFramework=net10.0-ios', '-t:_XenoGeneratePlatformManifest'))
+        Write-Host (Invoke-Probe @('msbuild', $project, '-p:TargetFramework=net11.0-ios', '-t:_XenoGeneratePlatformManifest'))
         [xml]$plist = Get-Content -LiteralPath $ios.Properties.AppBundleManifest -Raw
         Assert-Probe ($plist.plist.dict.key -contains 'NSCameraUsageDescription') 'iOS permission description generated'
         Assert-Probe (!(Test-Path (Join-Path $probe 'Info.plist'))) 'No Info.plist written into consumer sources'
         $iosSource = Join-Path $probe 'CustomInfo.plist'
         $sourceHash = (Get-FileHash $iosSource).Hash
-        $custom = Invoke-Probe @('msbuild', $customProject, '-p:TargetFramework=net10.0-ios', '-t:_XenoGeneratePlatformManifest', '-getProperty:AppBundleManifest,ApplicationId') | ConvertFrom-Json
+        $custom = Invoke-Probe @('msbuild', $customProject, '-p:TargetFramework=net11.0-ios', '-t:_XenoGeneratePlatformManifest', '-getProperty:AppBundleManifest,ApplicationId') | ConvertFrom-Json
         Assert-Probe ($custom.Properties.AppBundleManifest -like '*obj*xeno*Info.plist') 'Custom iOS plist is merged under obj'
         [xml]$customIos = Get-Content -LiteralPath $custom.Properties.AppBundleManifest -Raw
         $keys = @($customIos.plist.dict.ChildNodes | Where-Object Name -eq 'key')

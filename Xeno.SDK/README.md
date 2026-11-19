@@ -6,14 +6,14 @@ references the matching runtime packages, supplies native entry points and embed
 ```xml
 <Project Sdk="Xeno.SDK/0.1.0-preview.6">
   <PropertyGroup>
-    <TargetFramework>net10.0-android</TargetFramework>
+    <TargetFramework>net11.0-android</TargetFramework>
     <XenoAppId>com.example.app</XenoAppId>
     <XenoAppName>My App</XenoAppName>
   </PropertyGroup>
 </Project>
 ```
 
-Requires .NET 10 and the corresponding Android/iOS workload. Building and signing an
+Requires .NET 11 and the corresponding Android/iOS workload. Building and signing an
 iOS application requires macOS/Xcode. Start a new app with the templates:
 
 ```

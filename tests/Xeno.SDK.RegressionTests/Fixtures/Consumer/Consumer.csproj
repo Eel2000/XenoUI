@@ -1,6 +1,6 @@
 <Project Sdk="Xeno.SDK">
   <PropertyGroup>
-    <TargetFramework>net10.0-android</TargetFramework>
+    <TargetFramework>net11.0-android</TargetFramework>
     <XenoAppId>com.xenoui.sdkprobe</XenoAppId>
     <XenoAppName>Xeno &amp; SDK Probe</XenoAppName>
     <ApplicationVersion>1</ApplicationVersion>

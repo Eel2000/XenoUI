@@ -31,7 +31,7 @@ test('rewrites only the file-scoped namespace', () => {
 });
 
 test('recognizes XenoUI projects', () => {
-  assert.equal(isXenoProject('<Project Sdk="Xeno.SDK"><TargetFramework>net10.0-ios</TargetFramework></Project>'), true);
+  assert.equal(isXenoProject('<Project Sdk="Xeno.SDK"><TargetFramework>net11.0-ios</TargetFramework></Project>'), true);
   assert.equal(isXenoProject('<Project Sdk="Microsoft.NET.Sdk"/>'), false);
 });
 

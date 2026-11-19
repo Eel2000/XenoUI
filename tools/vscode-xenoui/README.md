@@ -16,7 +16,7 @@ Commands:
 - `XenoUI: New Project…`, `XenoUI: New Page…`, `XenoUI: New Component…`, `XenoUI: Install Templates`
 - `XenoUI: Select Device`, `XenoUI: Refresh Devices`, `XenoUI: Run on Selected Device`
 
-Requires the .NET 10 SDK on `PATH`.
+Requires the .NET 11 SDK on `PATH`.
 
 During framework development the extension uses the workspace checkout: the
 preview server is built from `tools/visualstudio/XenoUI.PreviewServer`, templates

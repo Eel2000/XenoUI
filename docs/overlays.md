@@ -93,7 +93,7 @@ Application.Overlays.Show(h => MyCard(h.Dismiss), new OverlayOptions
   démarre sous la barre d'état : la valeur est 0 et rien ne change.
 - Les notifications des overlays (fermeture, `Closed`, rafraîchissement de l'écran) sont toujours livrées
   sur le thread UI, y compris pour la fermeture automatique d'un snackbar (minuteur).
-- Le projet `XenoUI.Platforms` compile pour `net10.0-ios` ; l'application d'exemple ne se construit pas
+- Le projet `XenoUI.Platforms` compile pour `net11.0-ios` ; l'application d'exemple ne se construit pas
   depuis Windows (il faut un Mac), donc la page n'a pas été lancée sur un iPhone ou un simulateur.
 
 ## Glisser pour fermer

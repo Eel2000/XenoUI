@@ -21,7 +21,7 @@ dotnet run --project XenoUI.Tooling/XenoUI.Tooling.csproj -- devices --json
 
 ### Le CLI voit la cible, pas Visual Studio
 
-- sélectionnez `SampleApp`, le TFM `net10.0-android` et une configuration déployable ;
+- sélectionnez `SampleApp`, le TFM `net11.0-android` et une configuration déployable ;
 - rechargez la solution après installation du workload ;
 - vérifiez que le projet évalué expose `AndroidApplication=true` ;
 - confirmez que `<Deploy />` existe pour le projet dans `XenoUI.slnx` ;
@@ -52,7 +52,7 @@ Le CLI recherche l’APK sous `bin/<Configuration>/<TFM>/<RID>/` et préfère `<
 
 ```powershell
 dotnet build samples/SampleApp/SampleApp.csproj `
-  -f net10.0-android -c Debug `
+  -f net11.0-android -c Debug `
   -p:RuntimeIdentifier=android-arm64
 ```
 
@@ -69,7 +69,7 @@ Avec `Xeno.SDK`, cette DLL est embarquée dans le package sous `tools/netstandar
 
 ```powershell
 ./tools/Pack-XenoSdk.ps1 -SkipIos
-dotnet build samples/SampleApp/SampleApp.csproj -f net10.0-android
+dotnet build samples/SampleApp/SampleApp.csproj -f net11.0-android
 ```
 
 Un chemin vers `bin/Debug` indique les anciens imports locaux : migrez vers [Xeno.SDK](xeno-sdk.md). Ne supprimez pas tout le cache NuGet ; consommez une nouvelle version si le package a changé.
@@ -81,7 +81,7 @@ Contrôlez le SDK, le feed NuGet et le TFM :
 ```xml
 <Project Sdk="Xeno.SDK/0.1.0-preview.6">
   <PropertyGroup>
-    <TargetFrameworks>net10.0-android;net10.0-ios</TargetFrameworks>
+    <TargetFrameworks>net11.0-android;net11.0-ios</TargetFrameworks>
     <OutputType>Exe</OutputType>
   </PropertyGroup>
 </Project>
@@ -91,7 +91,7 @@ Puis inspectez l’évaluation :
 
 ```powershell
 dotnet msbuild path/to/App.csproj `
-  -p:TargetFramework=net10.0-android `
+  -p:TargetFramework=net11.0-android `
   -getProperty:AndroidApplication `
   -getProperty:ApplicationId
 ```
@@ -186,7 +186,7 @@ Lorsque le projet n’a pas de `Info.plist`, la cible SDK copie actuellement le 
 Après avoir sauvegardé les logs et vérifié qu’aucun travail utile ne réside dans les dossiers générés :
 
 ```powershell
-dotnet clean samples/SampleApp/SampleApp.csproj -f net10.0-android
+dotnet clean samples/SampleApp/SampleApp.csproj -f net11.0-android
 ```
 
 Préférez `dotnet clean` à une suppression manuelle large. Si vous devez supprimer `bin/obj`, ciblez uniquement le projet concerné.

@@ -81,7 +81,7 @@ internal sealed class RuntimeLocator(PreviewCompiler compiler)
         var images = new List<(string, byte[])>();
         foreach (string name in Libraries)
         {
-            string dll = Path.Combine(root, name.ToLowerInvariant(), version.ToLowerInvariant(), "lib", "net10.0", name + ".dll");
+            string dll = Path.Combine(root, name.ToLowerInvariant(), version.ToLowerInvariant(), "lib", "net11.0", name + ".dll");
             if (File.Exists(dll)) images.Add((name, File.ReadAllBytes(dll)));
             else if (name == "XenoUI.Core") return null; // not restored yet
         }

@@ -1,6 +1,6 @@
 # XenoUI
 
-XenoUI is a cross-platform UI framework for .NET 10. You write the interface as declarative
+XenoUI is a cross-platform UI framework for .NET 11. You write the interface as declarative
 C#. XenoUI lays it out with its own engine and draws it with SkiaSharp on Android and iOS.
 Keyboard, IME and clipboard stay native and are reached through a typed bridge called `NativeTunnel`.
 
@@ -11,7 +11,7 @@ Keyboard, IME and clipboard stay native and are reached through a typed bridge c
 ```
 dotnet new install XenoUI.Templates
 dotnet new xenoui -n MyApp
-dotnet build MyApp -f net10.0-android
+dotnet build MyApp -f net11.0-android
 ```
 
 An application is an SDK-style project. The runtime packages below are referenced for you:
@@ -19,7 +19,7 @@ An application is an SDK-style project. The runtime packages below are reference
 ```xml
 <Project Sdk="Xeno.SDK/0.1.0-preview.6">
   <PropertyGroup>
-    <TargetFramework>net10.0-android</TargetFramework>
+    <TargetFramework>net11.0-android</TargetFramework>
     <XenoAppId>com.example.myapp</XenoAppId>
   </PropertyGroup>
 </Project>

@@ -20,7 +20,7 @@ function resolveServer({ configuredPath, workspaceFolders, extensionPath, exists
     if (exists(project))
       return {
         project,
-        dll: path.join(path.dirname(project), 'bin', 'Debug', 'net10.0', SERVER_DLL)
+        dll: path.join(path.dirname(project), 'bin', 'Debug', 'net11.0', SERVER_DLL)
       };
   }
   return { dll: path.join(extensionPath, 'server', SERVER_DLL) };
