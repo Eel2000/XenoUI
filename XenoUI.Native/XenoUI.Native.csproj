@@ -1,0 +1,17 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <Description>XenoUI native runtime (experimental): the XenoUI DSL, fine-grained reactive state and a keyed reconciler, mounted onto real platform views by XenoUI.Native.Platforms.</Description>
+    <TargetFramework>net11.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <IsTrimmable>true</IsTrimmable>
+    <IsAotCompatible>true</IsAotCompatible>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="XenoUI.Native.Platforms" />
+    <InternalsVisibleTo Include="XenoUI.Native.RegressionTests" />
+  </ItemGroup>
+
+</Project>

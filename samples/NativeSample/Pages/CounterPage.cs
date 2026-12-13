@@ -1,0 +1,45 @@
+namespace NativeSample.Pages;
+
+/// <summary>
+/// Fine-grained updates: Body runs once. Tapping "+" changes one state, which
+/// re-runs only the effects that read it: the label text, the reset button's
+/// visibility and the milestone condition. No tree is rebuilt or diffed.
+/// </summary>
+public sealed class CounterPage : XenoPage
+{
+    private readonly State<int> _count = UseState(0);
+
+    public CounterPage() => Title = "Compteur";
+
+    public override XenoComponent Body() =>
+        Column(
+            Text($"Compteur : {_count}", 28).Bold(),
+
+            Row(
+                Button("−", () => _count.Value--)
+                    .AccessibilityLabel("Diminuer"),
+                Button("+", () => _count.Value++)
+                    .Background(0xFF6D28D9)
+                    .TextColor(0xFFFFFFFF)
+                    .CornerRadius(14)
+                    .Padding(18, 10)
+                    .AccessibilityLabel("Augmenter")
+            ).Gap(12),
+
+            Button("Réinitialiser", () => _count.Value = 0)
+                .Visible(() => _count.Value != 0),
+
+            Text(() => _count.Value % 2 == 0 ? "Nombre pair" : "Nombre impair")
+                .TextColor(() => _count.Value % 2 == 0 ? 0xFF15803DU : 0xFFB45309U),
+
+            // Structural: the branch is built at 10 and torn down below 10.
+            Show(() => _count.Value >= 10,
+                () => Text("Bravo, 10 atteint !", 18)
+                    .Background(0xFFDCFCE7)
+                    .CornerRadius(8)
+                    .Padding(12))
+        )
+        .Gap(16)
+        .Padding(24)
+        .CrossAxis(CrossAxisAlignment.Start);
+}

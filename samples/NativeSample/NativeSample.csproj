@@ -1,0 +1,52 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Native XenoUI sample (experimental runtime). No Xeno.SDK yet: plain .NET for Android / iOS
+       application referencing the runtime projects. XenoSkipIos=true builds Android only. -->
+  <PropertyGroup>
+    <TargetFrameworks Condition="'$(XenoSkipIos)' == 'true'">net11.0-android</TargetFrameworks>
+    <TargetFrameworks Condition="'$(XenoSkipIos)' != 'true'">net11.0-android;net11.0-ios</TargetFrameworks>
+    <OutputType>Exe</OutputType>
+    <Nullable>enable</Nullable>
+    <!-- Disabled so Android.Widget.Button / TextView never shadow the XenoUI DSL. -->
+    <ImplicitUsings>disable</ImplicitUsings>
+    <RootNamespace>NativeSample</RootNamespace>
+
+    <ApplicationId>com.xenoui.nativesample</ApplicationId>
+    <ApplicationTitle>XenoUI Native</ApplicationTitle>
+    <ApplicationVersion>1</ApplicationVersion>
+    <ApplicationDisplayVersion>0.1</ApplicationDisplayVersion>
+  </PropertyGroup>
+
+  <PropertyGroup Condition="$([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)')) == 'android'">
+    <SupportedOSPlatformVersion>24</SupportedOSPlatformVersion>
+    <AndroidManifest>Platforms/Android/AndroidManifest.xml</AndroidManifest>
+    <UseMonoRuntime>false</UseMonoRuntime>
+  </PropertyGroup>
+  <PropertyGroup Condition="$([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)')) == 'ios'">
+    <SupportedOSPlatformVersion>15.0</SupportedOSPlatformVersion>
+    <AppBundleManifest>Platforms/iOS/Info.plist</AppBundleManifest>
+  </PropertyGroup>
+
+  <ItemGroup Condition="$([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)')) != 'android'">
+    <Compile Remove="Platforms/Android/**" />
+    <None Include="Platforms/Android/**" />
+  </ItemGroup>
+  <ItemGroup Condition="$([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)')) != 'ios'">
+    <Compile Remove="Platforms/iOS/**" />
+    <None Include="Platforms/iOS/**" />
+    <InterfaceDefinition Remove="Platforms/iOS/**" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Using Include="System" />
+    <Using Include="System.Collections.Generic" />
+    <Using Include="System.Linq" />
+    <Using Include="XenoUI.Native" />
+    <Using Include="XenoUI.Native.Compose" Static="true" />
+    <Using Include="XenoUI.Native.Hooks" Static="true" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\XenoUI.Native\XenoUI.Native.csproj" />
+    <ProjectReference Include="..\..\XenoUI.Native.Platforms\XenoUI.Native.Platforms.csproj" />
+  </ItemGroup>
+</Project>

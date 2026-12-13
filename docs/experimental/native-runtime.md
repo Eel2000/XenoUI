@@ -164,3 +164,49 @@ Pistes à évaluer :
 
 Questions : format de sérialisation de la description, fidélité des thèmes natifs dans le rendu headless,
 délai de rafraîchissement acceptable dans l'IDE.
+
+## 9. Implémentation v0 (branche `experimental/feat/native-runtime-core`)
+
+État : premier runtime de bout en bout, **non encore compilé ni lancé sur appareil** au moment de l'écriture
+(environnement sans SDK .NET). Les tests du cœur sont prêts à tourner : `dotnet run --project tests/XenoUI.Native.RegressionTests`.
+
+### Cœur (`XenoUI.Native`, `net11.0`, sans référence plateforme)
+
+| Pièce | Fichiers | Rôle |
+|---|---|---|
+| Réactivité fine | `Reactivity/` | `State<T>` (lecture suivie, écriture notifiée), `Effect` (relancé quand un état lu change), `Owner` (durée de vie), `Reactive` (file d'effets, un flush par lot sur le thread UI, détection de boucle), `Bindable<T>` (constante ou calcul) |
+| Description | `Components/` | Nœuds (`TextNode`, `ButtonNode`, `StackNode`, `ShowNode`…), DSL `Compose`, modificateurs fluides |
+| Traduction | `Rendering/NativeBackend.cs` | Contrat minimal d'un backend : créer des vues, insérer / déplacer / retirer des enfants |
+| Diff à clés | `Rendering/KeyedLists.cs` | `ForEach` : garde les vues des clés conservées, met à jour leur état d'item, monte les nouvelles, démonte les absentes, déplace le minimum |
+| Liste virtualisée | `Rendering/LazyList.cs` | `LazyColumn` : lignes créées une fois, ré-associées par leur état d'item quand la plateforme les recycle |
+| Application | `App/` | `XenoApp` (pile de pages, retour), `XenoPage` (`Body()` exécuté une fois), `INavigationHost` |
+
+### Backends (`XenoUI.Native.Platforms`)
+
+| | Android (`AndroidHost`) | iOS (`IosHost`) |
+|---|---|---|
+| Texte / bouton / champ | `TextView`, `Button`, `EditText` | `UILabel` (Dynamic Type), `UIButton` système, `UITextField` |
+| Layout | `LinearLayout` (gap = séparateur transparent), `FrameLayout`, `ScrollView` | `UIStackView`, Auto Layout, `UIScrollView` |
+| Liste virtualisée | `ListView` + `BaseAdapter` (recyclage `convertView`) | `UITableView` (cellules réutilisées, hauteur automatique) |
+| Navigation | pile de pages dans l'Activity, barre d'action (titre, flèche Retour), retour système (API 33+ et antérieur) | `UINavigationController`, un `UIViewController` par page, swipe retour natif |
+| Thème | thème de l'Activity (`Theme.DeviceDefault…`) | couleurs et polices système (clair / sombre) |
+| Thread UI | `Handler` du main looper, runnable de flush en cache | `DispatchQueue.MainQueue` |
+
+### Limites connues de la v0
+
+- **Non compilé** : quelques noms d'API .NET for Android / iOS peuvent demander un ajustement au premier build.
+- Android : pages = vues dans une seule Activity, pas encore des Fragments AndroidX ; `ListView` plutôt que
+  `RecyclerView` (pas de dépendance AndroidX pour l'instant). Les insertions de liste ne sont pas animées.
+- iOS : `UITableView` recharge toute la liste à chaque changement (pas encore de mises à jour par lot).
+- Le haut de l'écran Android en edge-to-edge (Android 15+) est laissé à la barre d'action : à vérifier sur appareil.
+- `Show` et `.Visible()` sur le même nœud se contredisent (les deux pilotent la visibilité).
+- Pas encore de générateur Roslyn : le runtime fonctionne en mode « interprété », sans réflexion.
+- Pas de `Xeno.SDK` : l'exemple est un projet .NET for Android / iOS classique avec ses points d'entrée.
+
+### Prochaines branches de feature
+
+1. Validation sur appareil + mesures (appels JNI par mise à jour, allocations).
+2. Générateur Roslyn (templates de montage précompilés).
+3. Navigation Android par Fragments, `RecyclerView` avec diff à clés animé.
+4. Retour de `Xeno.SDK` et des templates pour le runtime natif.
+5. Aperçus headless natifs (§ 8).
