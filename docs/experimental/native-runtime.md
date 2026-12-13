@@ -67,15 +67,11 @@ Direction retenue : **fin pour les propriétés, diff à clés pour le structure
 
 Pas d'ECS ni de tables DOD dans ce runtime.
 
-### 3.3 Layout : deux options à trancher
+### 3.3 Layout : natif (décidé)
 
-1. **Layout natif** : `LinearLayout`/`FrameLayout` sur Android, `UIStackView`/Auto Layout sur iOS. Simple,
-   mais comportements différents selon la plateforme.
-2. **Layout XenoUI** : le moteur de layout existant calcule les cadres, et les vues natives sont placées en
-   absolu (modèle React Native + Yoga). Même résultat sur les deux plateformes, mais le texte natif doit
-   être mesuré par la plateforme (fonction de mesure).
-
-Recommandation pour le prototype : commencer par l'option 1 sur Android, puis mesurer l'option 2.
+Le layout est **natif** : `LinearLayout`, `FrameLayout` ou `ConstraintLayout` sur Android ; `UIStackView` et
+Auto Layout sur iOS. Le moteur de layout XenoUI n'est pas utilisé dans cette expérimentation. On accepte
+que le rendu diffère légèrement d'une plateforme à l'autre : c'est le prix du natif.
 
 ### 3.4 Mount : mappers par contrôle
 
@@ -141,9 +137,30 @@ Android uniquement :
 4. Mesures : nombre d'appels JNI par changement d'état, allocations par mise à jour.
 5. Puis : `If` et `ForEach` avec diff à clés, et un premier générateur.
 
-## 7. Questions ouvertes
+## 7. Décisions
 
-- Layout natif ou layout XenoUI (§ 3.3) ?
-- Navigation : contrôleurs natifs (Activity/Fragment, `UINavigationController`) ou pile XenoUI ?
-- Thème et styles : jusqu'où unifier l'apparence entre plateformes ?
-- Aperçus `[Preview]` : rendu headless impossible avec des vues natives ; quelle stratégie ?
+Principe directeur : **tout reste natif.**
+
+| Sujet | Décision |
+|---|---|
+| Layout | Natif (conteneurs Android, `UIStackView` / Auto Layout sur iOS) |
+| Navigation | Native : Activity/Fragment sur Android, `UINavigationController` et équivalents sur iOS |
+| Thèmes et styles | Natifs : thèmes Material/AppCompat sur Android, apparence UIKit sur iOS |
+| Mise à jour | Hybride : liaisons fines pour les propriétés, diff à clés pour le structurel |
+| Aperçus `[Preview]` | Rendu headless **avec de vraies vues natives**, à partir de la description produite par le runtime (à concevoir, § 8) |
+
+## 8. Aperçus : piste à étudier
+
+Le runtime produit une description de la vue (arbre de nœuds et propriétés) indépendante de la
+plateforme. C'est un gros avantage pour les aperçus : la description peut être produite sans appareil,
+puis rendue par de vraies vues natives dans un environnement headless.
+
+Pistes à évaluer :
+
+- **Android** : rendre la description sur la JVM de bureau avec layoutlib, la bibliothèque de rendu
+  utilisée par Android Studio (et par Paparazzi pour les captures sans émulateur). La description serait
+  sérialisée côté .NET, puis rejouée par un petit hôte Kotlin qui crée les vues Android correspondantes.
+- **iOS** : rendu dans le simulateur (capture d'écran d'une vue UIKit hors écran), ce qui exige un Mac.
+
+Questions : format de sérialisation de la description, fidélité des thèmes natifs dans le rendu headless,
+délai de rafraîchissement acceptable dans l'IDE.
