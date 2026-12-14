@@ -207,6 +207,25 @@ Each phase ends with a device demo and green tests. Phases 3–5 can run in para
 **Exit:** `NativeSample` runs correctly on the A15 and an iPhone, the pipeline is green, and the baseline
 numbers are written down. These are ADR-008 §5 steps 1–5; step 6 (Roslyn generator) only if 0.8 requires it.
 
+#### Phase 0 status (branch `claude/native-phase0`, 2026-12-14)
+
+| # | State | Notes |
+|---|---|---|
+| 0.1, 0.2 | Done | Commits `63d3b98`, `def959c` on `experimental/feat/native-runtime-core` |
+| 0.3 | In progress | iOS backends and sample built in CI (`native-platforms`, macOS job); never run on a simulator or iPhone yet |
+| 0.4 | Done | `native-core` (core build with warnings as errors + 37 regression tests) and `native-platforms` (Android Release trimmed build; iOS build) workflows |
+| 0.5 | Open | Needs devices / simulator automation (adb, XCUITest) |
+| 0.6 | Done | Ownership tests through `Reactive.LiveEffectCount`: page pop, `Show` false, `ForEach` remove, lazy rows |
+| 0.7 | Open | AndroidX / `RecyclerView` / `UICollectionView`; needs device validation |
+| 0.8 | Open | Needs the A15 |
+| 0.9 | Done | `Native<TView>(factory, update)` on both platforms; native switch on the counter page via ADR-012 |
+| 0.10 | Done | `.Visible()` on a `Show` folds into its condition |
+| 0.11 | Partly | Android Release build fails on XenoUI trimming / AOT warnings; NativeAOT iOS build still to add |
+| 0.12 | Done | Backend contract, hosts' entry points and `Binding` are internal |
+
+Also done from ADR-011: effect failure isolation, posted off-thread writes, owner-scoped flush for
+recycled rows, stable lazy-list ids, duplicate keys rejected before any change.
+
 ### Phase 1 — UI completeness
 
 Two tracks, in this order.

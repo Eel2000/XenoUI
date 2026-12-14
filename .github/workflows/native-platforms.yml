@@ -68,8 +68,12 @@ jobs:
       - name: Install the iOS workload
         run: dotnet workload install ios
 
-      - name: Show Xcode
-        run: xcodebuild -version
+      - name: Select the newest installed Xcode (.NET for iOS pins a minimum Xcode)
+        run: |
+          ls -d /Applications/Xcode*.app
+          newest=$(ls -d /Applications/Xcode_*.app | sort -V | tail -1)
+          sudo xcode-select -s "$newest"
+          xcodebuild -version
 
       - name: Build the iOS backends
         run: dotnet build XenoUI.Native.Platforms -c Release -f net11.0-ios -p:XenoSkipAndroid=true
