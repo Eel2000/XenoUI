@@ -1,14 +1,34 @@
 # XenoUI
 
-XenoUI est un framework UI multiplateforme expérimental pour .NET 10. Il compose une interface déclarative en C#, exécute son propre moteur de layout, puis dessine avec SkiaSharp sur Android et iOS. Les services qui doivent rester natifs — clavier, IME, presse-papiers et, à terme, autres capacités système — passent par un pont typé appelé `NativeTunnel`.
+**Declarative, Compose-style UI for .NET 10 — written in pure C#. No XAML. No MAUI handlers.**
 
-> **Statut : pré-V1.** Android est aujourd’hui le parcours le mieux validé. Le runtime iOS et son pont IME existent, mais leur validation complète exige macOS et Xcode. L’API, le SDK et l’outillage peuvent encore changer avant V1.
+XenoUI composes your UI in C#, runs its own layout engine, and draws with SkiaSharp on Android and iOS. Anything that must stay native — keyboard, IME, clipboard — goes through a typed bridge called `NativeTunnel`.
 
-## Démarrage rapide
+[Français](README.fr.md) · [V1 checklist](docs/v1-checklist.md) · [Install](docs/installation.md) · [MAUI → XenoUI in 15 minutes](docs/maui-to-xenoui.md) · [Roadmap](ROADMAP.md) · [Contributing](CONTRIBUTING.md)
 
-### Créer une application
+| Area | Status |
+|---|---|
+| Android | Works today; the best-validated path. Fine for experiments and prototypes |
+| iOS | Runtime and IME bridge exist; full validation needs macOS + Xcode |
+| Core, StandardLibrary, tooling | **Pre-V1**: APIs may change |
+| Media, VS Code extension | Opt-in, Android-first; area branches `skia/*`, see [BRANCHES.md](BRANCHES.md) |
+| Native backend (real platform controls) | Separate research line on `experimental/*` branches. Not part of V1 |
+| NuGet | Preview `0.1.0-preview.6`, built locally for now. nuget.org publishing is next on the [roadmap](ROADMAP.md) |
 
-Prérequis : SDK .NET 10, workload Android et un Android SDK fonctionnel. Pour iOS, il faut également macOS et Xcode. Tant que les packages ne sont pas publiés sur nuget.org, ils se produisent depuis ce dépôt :
+## Why XenoUI (and not MAUI)?
+
+- **One language.** Pure C# declarative UI. No XAML, no bindings, no `INotifyPropertyChanged`.
+- **Modern DX.** If you know Jetpack Compose, SwiftUI, Flutter or React, the model will feel familiar: `State<T>`, composable functions, fluent modifiers.
+- **Pixel control.** XenoUI owns layout and rendering (Skia), so your UI looks the same on every device.
+- **Built on .NET for Android / .NET for iOS** directly.
+- **Fast, measured.** On a Samsung A15, stable-frame CPU `p95` is 1.6 ms for 100 texts and 0.73 ms for a 10,000-item lazy list, with zero managed allocation in steady state ([report](docs/runtime-benchmark-a15.md)). These are CPU timings, not guaranteed FPS.
+- **IDE preview.** `[Preview]` renders components inside Visual Studio while you type, with no build and no device ([guide](docs/visual-studio.md)).
+
+Trade-off: drawn controls are not platform widgets. Accessibility has no full semantic tree yet. Be aware of that before you adopt.
+
+## Quick start
+
+Prerequisites: .NET 10 SDK, the Android workload and a working Android SDK (iOS also needs macOS + Xcode). Until the packages are on nuget.org, pack them from this repo:
 
 ```powershell
 ./tools/Pack-XenoSdk.ps1 -IncludeMedia -IncludeVisualStudio
@@ -17,29 +37,9 @@ dotnet new xenoui -n MyApp --feed "$PWD/artifacts/packages"
 dotnet build MyApp -f net10.0-android
 ```
 
-Le SDK et les runtimes sont restaurés automatiquement. Installation complète — packages, SDK, outil `xeno`, previewer Visual Studio, mises à jour et dépannage : [guide d’installation](docs/installation.md).
+Full details (SDK, `xeno` CLI, Visual Studio previewer, troubleshooting): [Installation](docs/installation.md). On Bash, replace PowerShell's backtick line continuations with `\`.
 
-### Lancer le SampleApp du dépôt
-
-```powershell
-dotnet workload install android
-./tools/Pack-XenoSdk.ps1 -SkipIos
-dotnet restore samples/SampleApp/SampleApp.csproj -p:TargetFramework=net10.0-android
-dotnet build samples/SampleApp/SampleApp.csproj -f net10.0-android
-dotnet run --project XenoUI.Tooling/XenoUI.Tooling.csproj -- devices
-```
-
-Puis lancez l’application sur l’identifiant retourné :
-
-```powershell
-dotnet run --project XenoUI.Tooling/XenoUI.Tooling.csproj -- run `
-  --project samples/SampleApp/SampleApp.csproj `
-  --device <device-id>
-```
-
-Sous Bash, remplacez les accents graves de continuation PowerShell par `\`.
-
-## Première page
+## Your first page
 
 ```csharp
 public sealed class App : XenoApp
@@ -57,8 +57,8 @@ public sealed class HomePage : XenoPage
 
     public override XenoComponent Body() =>
         Column(
-            Text($"Compteur : {_count}", 28),
-            Button("Incrémenter", () => _count.Value++)
+            Text($"Count: {_count}", 28),
+            Button("Increment", () => _count.Value++)
                 .Background(0xFF6D28D9)
                 .CornerRadius(14)
                 .Padding(18, 14)
@@ -69,73 +69,35 @@ public sealed class HomePage : XenoPage
 }
 ```
 
-Le projet d’exemple complet se trouve dans [`samples/SampleApp`](samples/SampleApp). Il couvre layout, images, icônes, boutons, effets, navigation, scrolling, listes et saisie de texte.
+A full sample lives in [`samples/SampleApp`](samples/SampleApp): layout, images, icons, buttons, navigation, scrolling, lazy lists, text input and overlays.
 
-## Documentation officielle
+## What you get today
 
-| Besoin | Document |
-|---|---|
-| Installer les packages, le SDK, l’outil `xeno` et le previewer Visual Studio | [Installation](docs/installation.md) |
-| Choisir le bon document et connaître son statut | [Index de la documentation](docs/README.md) |
-| Installer, créer, coder, lancer et diagnostiquer une application | [Guide développeur](docs/developer-guide.md) |
-| Utiliser le SDK NuGet sans imports locaux | [Xeno.SDK](docs/xeno-sdk.md) |
-| Créer un projet depuis Visual Studio et prévisualiser ses composants avec `[Preview]` | [Visual Studio](docs/visual-studio.md) |
-| Tester des appels HTTP et des données distantes | [Démonstration API du SampleApp](docs/sample-api.md) |
-| Configurer piles, transitions, navigation adaptative, FAB, action centrale et RTL | [Navigation et NavigationScaffold](docs/navigation-scaffold.md) |
-| Résoudre un problème par symptôme | [Dépannage](docs/troubleshooting.md) |
-| Comprendre le runtime et contribuer au framework | [Module d’architecture](docs/architecture/README.md) |
-| Comprendre le pont natif et la saisie de texte | [Architecture NativeTunnel et texte](docs/architecture/text-input-and-native.md) |
-| Comprendre le SDK, les IDE et les appareils | [Architecture tooling et plateformes](docs/architecture/tooling-and-platforms.md) |
-| Voir les décisions, limites et priorités V1 | [Décisions et trajectoire V1](docs/architecture/decisions-v1.md) |
-| Consulter les mesures et reproduire le benchmark sur téléphone | [Benchmark Samsung A15](docs/runtime-benchmark-a15.md) |
+- Declarative composition: `Column`, `Row`, `Box`, `ZStack`, `Text`, `Image`, `Icon`, `Spacer`
+- Flex-like layout, rounded corners, elevation, shadows
+- Reactive `State<T>` bound to text; explicit rebuild for structural changes
+- Stack navigation plus an adaptive `NavigationScaffold` (BottomBar, Rail, Drawer, FAB, TopBar, one stack per destination)
+- Compiled, customizable navigation transitions
+- Overlays: `Snackbar`, `Alert`, `Dialog`, `Popup`, `BottomSheet`
+- Bounded scrolling with inertia; virtualized `LazyColumn<T>` / `LazyRow<T>`
+- `TextField` / `TextArea` drawn by XenoUI, fed by the native IME (selection, composition, emoji, Unicode, clipboard, undo/redo)
+- `xeno` CLI for Android device discovery and launch; `dotnet new` templates (project, page, component)
 
-## Capacités actuelles
+## Known limits
 
-- composition déclarative : `Column`, `Row`, `Box`, `ZStack`, `Text`, `Image`, `Icon`, `Spacer` ;
-- layout flex-like, alignement, espacement, centrage et tailles en unités logiques ;
-- couleurs ARGB, coins arrondis, élévation, ombres et modes d’échelle d’image ;
-- état réactif lié au texte et reconstruction explicite pour les changements structurels ;
-- navigation par pile et capture du bouton Retour natif Android ;
-- `NavigationScaffold` adaptatif avec BottomBar, Rail, Drawer permanent, FAB et une pile persistante par destination ;
-- transitions de navigation compilées et personnalisables par opération, page ou paire de pages ;
-- scrolling borné avec inertie, rebond élastique, clipping et état persistant ;
-- `LazyColumn<T>` et `LazyRow<T>` virtualisées, avec mesure automatique des items et fenêtre bornée ;
-- `TextField` et `TextArea` dessinés par XenoUI, alimentés par l’IME natif Android/iOS ;
-- sélection, composition, emoji, Unicode, presse-papiers, undo/redo et masquage personnalisable ;
-- découverte et lancement sur appareils Android avec `xeno` ;
-- templates `dotnet new` (projet, page, composant) visibles dans Visual Studio ;
-- aperçus `[Preview]` rendus dans Visual Studio pendant la frappe, sans build ni lancement de l’app, par un serveur de rendu isolé de l’IDE ;
-- intégration Visual Studio par les capacités MSBuild et extension VS Code expérimentale.
+- Structural rebuilds replace the active scene (no keyed diffing yet).
+- Layout engine is internal (not Yoga).
+- `xeno` discovers and launches Android targets only.
+- No complete accessibility tree yet; the iOS back gesture is not wired like Android's Back button.
+- Packages are previews, not a stable NuGet distribution.
 
-## Limites à connaître
+## Documentation
 
-- la virtualisation conserve les items communs entre fenêtres par clé/index, mais la matérialisation des nouveaux items alloue encore ;
-- une reconstruction structurelle remplace la scène active, sans diff keyed ; les transitions conservent temporairement deux scènes ECS ;
-- le moteur de layout actuel est interne, pas Yoga ;
-- `Xeno.SDK` et ses runtimes sont packagés en previews locales ; ils ne sont pas encore publiés comme distribution NuGet stable ;
-- l’outillage `xeno` ne découvre et ne lance actuellement que les cibles Android ;
-- l’accessibilité ne dispose pas encore d’un arbre sémantique complet ;
-- le geste Retour iOS n’est pas intégré comme le bouton Retour Android ;
-- les frames stabilisées des scénarios mesurés n’allouent aucun octet managé sur le thread testé ; cela ne garantit pas zéro allocation pendant tout scroll ou toute composition, ni les FPS sur mobile.
+[Docs index](docs/README.md) · [Developer guide](docs/developer-guide.md) · [MAUI → XenoUI](docs/maui-to-xenoui.md) · [Navigation](docs/navigation-scaffold.md) · [Overlays](docs/overlays.md) · [Troubleshooting](docs/troubleshooting.md) · [Architecture](docs/architecture/README.md) · [Decisions and V1 trajectory](docs/architecture/decisions-v1.md)
 
-## Mesures de performance
+Most deep-dive docs are currently in French; English translations are tracked in the [roadmap](ROADMAP.md).
 
-Référence mobile du 5 octobre 2026 : Samsung A15 SM-A155F, Android 16, .NET 10.0.12, Release sans AOT/trimming. Sur la surface OpenGL 1080 × 2340, chaque scénario comporte 300 frames mesurées après 120 frames de warm-up. Les temps sont ceux de `Refresh` côté CPU, pas des timings GPU.
-
-| Scénario | Temps p95 par opération | Allocation managée moyenne |
-|---|---:|---:|
-| Rendu stable, 100 textes | 1,626 ms | 0 octet |
-| Transition à mi-parcours, deux scènes de 100 textes | 8,602 ms | 0 octet |
-| Lazy 10 000 items, fenêtre immobile | 0,731 ms | 0 octet |
-| Scroll progressif, 16 dp/frame, nouveaux textes | 0,920 ms | 80 octets |
-| Scroll progressif, libellé préparé constant | 0,924 ms | 0 octet |
-| Sauts alternés, libellé préparé constant | 1,836 ms | 0 octet |
-
-Le journal Lazy et la police de mesure sont maintenant réutilisés. Le scroll à nouveaux textes passe de 146,67 à 80 B/frame ; les sauts CPU de 11 365,94 à 4 880,30 B/op, sans GC dans la nouvelle fenêtre mesurée. Le zéro-allocation du diagnostic à libellé constant ne garantit pas celui de builders arbitraires ; les sauts aléatoires CPU de ce diagnostic gardent 0,73 B/op inexpliqué. Le mode d’écran observé est 90 Hz ; les intervalles entre callbacks GL ne garantissent **pas** les FPS réellement présentés. Voir le [rapport A15, startup, limites et reproduction](docs/runtime-benchmark-a15.md). La [baseline PC](docs/runtime-benchmark.md) reste disponible à titre comparatif.
-
-## Vérification du dépôt
-
-Les tests sont des exécutables de régression, pas des projets xUnit :
+## Verify the repo
 
 ```powershell
 dotnet run --project tests/XenoUI.Core.RegressionTests/XenoUI.Core.RegressionTests.csproj
@@ -143,4 +105,4 @@ dotnet run --project tests/XenoUI.Tooling.RegressionTests/XenoUI.Tooling.Regress
 dotnet build samples/SampleApp/SampleApp.csproj -f net10.0-android
 ```
 
-Pour contribuer, commencez par le [guide développeur](docs/developer-guide.md#17-contribuer-au-framework), puis consultez le [module d’architecture](docs/architecture/README.md).
+Contributing: see [CONTRIBUTING.md](CONTRIBUTING.md).
