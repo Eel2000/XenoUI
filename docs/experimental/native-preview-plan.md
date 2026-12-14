@@ -1,6 +1,6 @@
 # XenoUI Native — Plan to the first preview (`0.1.0-native-preview.1`)
 
-[Native runtime design](native-runtime.md) · [ADR-008 — runtime boundaries](adr-008-native-runtime-boundaries.md) · [ADR-009 — customization](adr-009-customization-model.md)
+[Native runtime design](native-runtime.md) · [ADR-008 — runtime boundaries](adr-008-native-runtime-boundaries.md) · [ADR-009 — customization](adr-009-customization-model.md) · [ADR-010 — animation](adr-010-animation-model.md)
 
 > Written 2026-12-14. Starting point: branch `experimental/feat/native-runtime-core` (v0), first run on a
 > Galaxy A15 (Android 16) the same day. iOS has **never been built or run**. Approach: **retained native
@@ -32,6 +32,8 @@ crashes, leaks and platform-specific workarounds may not.
    `INavigationHost` and `IUiDispatcher` are internal (ADR-008 §2.3).
 9. The Gallery and the Showcase app contain **no platform workaround** in app code: every quirk found was fixed
    in a backend (ADR-008 R6).
+10. Animations run on the platform's animators (no per-frame C#), stay smooth on the A15 during a list shuffle,
+    and respect the system's reduced-motion setting (ADR-010 A7).
 
 ---
 
@@ -47,7 +49,8 @@ crashes, leaks and platform-specific workarounds may not.
 | **Navigation** | Page stack, back (system + gesture), tabs, modal pages, passing results, deep links |
 | **Look & feel** | Theme (colours, typography, shapes), light / dark, Dynamic Type / font scale, RTL, edge-to-edge + safe areas, keyboard avoidance |
 | **Customization** (ADR-009) | Reactive modifiers, styles as extension methods, theme tokens mapped to the native theme, `ThemeScope`, Button / TextField variants, `TextStyle`, custom controls as functions with hooks, `.Android()` / `.iOS()` |
-| **Interaction** | Tap, long press, swipe to delete, basic animations (fade, slide, scale, layout changes) |
+| **Interaction** | Tap, long press, swipe to delete, pull-to-refresh, bottom-sheet drag (native components) |
+| **Animation** (ADR-010) | `Anim.Tween` / `Anim.Spring`, animated properties (`.Animate()`: alpha, translation, scale, rotation, colour, corner radius, size), `WithAnimation` for a state change, enter / exit transitions on `Show` and `ForEach`, animated lazy lists, native page transitions, reduced motion, motion tokens |
 | **Accessibility** | Labels, roles, hints, focus order, TalkBack + VoiceOver walkthrough of the Gallery |
 | **Media** | Video player (inline + full screen, controls, state), audio playback (background, lock-screen controls), audio recording |
 | **Maps** | Map view, camera position, markers, user location, tap events |
@@ -58,7 +61,8 @@ crashes, leaks and platform-specific workarounds may not.
 
 ### After preview (explicitly out)
 
-Background tasks (WorkManager / `BGTaskScheduler`), in-app purchases, sensors, Bluetooth, NFC, widgets /
+Custom page and shared-element transitions, frame-by-frame C# animation values, keyframe / path animations, a
+custom drag primitive (ADR-010 §2.8), background tasks (WorkManager / `BGTaskScheduler`), in-app purchases, sensors, Bluetooth, NFC, widgets /
 app extensions, Live Activities, Wear / watchOS, desktop, Compose / SwiftUI hosts, Roslyn generator (unless
 the measurements in phase 0 require it), visual designer.
 
@@ -137,7 +141,8 @@ phase 1, 3, 4 and the web view.
 | 8 | Accessibility: label, role, state, focus order; checked with TalkBack and VoiceOver | Preview scope |
 | 9 | Conformance scenario on both platforms + ownership test (disposed with its owner, events unsubscribed) | ADR-008 R3, R7 |
 | 10 | No runtime reflection; trimming / AOT clean | ADR-008 R9 |
-| 11 | A Gallery page, and a line in the guide | DoD §1 |
+| 11 | Its animatable properties (if any) follow ADR-010 A2; it enters / leaves with a `Transition`; under reduced motion it changes instantly | ADR-010 A2, A4, A7 |
+| 12 | A Gallery page, and a line in the guide | DoD §1 |
 
 ### 3.4 Platform choices
 
@@ -218,12 +223,33 @@ multiply, so every new primitive is born themeable and bindable and the checklis
 | 1.C5 | `ThemeScope`, Button / TextField variants, `TextStyle` | Gallery page per variant and text style |
 | 1.C6 | `.Android()` / `.iOS()` typed tweaks; hooks inside component functions | Sample `Stepper` control and a platform tweak in the Gallery |
 
-**Track B — Primitives, overlays and navigation** from §2, each passing the §3.3 checklist: primitives,
-overlays, Dynamic Type, RTL, gestures, basic animations, tabs and modal navigation, deep links. New
-`NativeBackend` members are reviewed against ADR-008 R4 (composition first).
+Also in track A, the **animation core** ([ADR-010](adr-010-animation-model.md) §4), prototyped on the in-memory
+backend before any platform work, because two-phase teardown changes `ShowNode` and `KeyedReconciler`:
 
-**Exit:** the Gallery has one page per primitive and one "Customization" page showing all six levels; the
-theme switches light / dark live; a TalkBack + VoiceOver walkthrough passes.
+| # | Task | Exit |
+|---|---|---|
+| 1.N1 | `Anim`, `Easing`, `Transition` types; in-memory backend completes instantly (A10) | Core tests compile against the API |
+| 1.N2 | Two-phase teardown: owner disposed at once, view removed after its exit animation (A4, A5) | Tests: no effect writes to a leaving view; re-added key gets a new entry; indices skip leaving views |
+
+**Track B — Primitives, overlays and navigation** from §2, each passing the §3.3 checklist: primitives,
+overlays, Dynamic Type, RTL, gestures, tabs and modal navigation, deep links. New `NativeBackend` members
+are reviewed against ADR-008 R4 (composition first).
+
+**Track C — Platform animation** (ADR-010 §4), once 1.N2 is green:
+
+| # | Task | Exit |
+|---|---|---|
+| 1.N3 | Animated properties: `Alpha`, `Translation`, `Scale`, `Rotation` modifiers + `.Animate()` on native animators | Tween and spring per property, interrupted mid-way without a jump (A8) |
+| 1.N4 | `WithAnimation` transaction (A3) | Expand / collapse card animates size and content on both platforms |
+| 1.N5 | Enter / exit transitions (`Fade`, `Slide`, `Scale`, `Expand`) | `Show` and `ForEach` demo on both platforms |
+| 1.N6 | Lazy list animations via `DiffUtil` / diffable data source (A6; needs 0.7) | Insert, remove, move, shuffle animate in a 200-row list |
+| 1.N7 | Reduced motion (A7) and `Theme.Motion` tokens (A9) | With animations off, everything jumps to the end state |
+| 1.N8 | Native page transitions and modal presentation checked (level 4) | Push, pop, swipe back on both platforms |
+| 1.N9 | Measure frame drops during a list shuffle and a spring on the A15 | Numbers in `native-runtime.md` §9 |
+
+**Exit:** the Gallery has one page per primitive, one "Customization" page showing all six levels and one
+"Motion" page showing every animation level; the theme switches light / dark live; a TalkBack + VoiceOver
+walkthrough passes.
 
 ### Phase 2 — Service foundation
 
@@ -258,7 +284,8 @@ custom fonts (Android assets, `UIAppFonts` on iOS; ADR-009 open question 3), `do
 basic headless previews, a **Showcase app** that combines list, detail, media, map and notifications.
 
 Docs: Getting Started, **"Customizing controls"** (the six levels, the precedence rule and the "not provided"
-table, ADR-009 C10), **"How the runtime works"** (no handlers, effects and owners, the backend contract; from
+table, ADR-009 C10), **"Animations"** (levels, specs, reduced motion, what is not provided; ADR-010 N10),
+**"How the runtime works"** (no handlers, effects and owners, the backend contract; from
 ADR-008), and one guide per package.
 
 API review before the tag: public surface matches ADR-008 §2.3 and ADR-009 §2; anything else becomes internal
@@ -273,6 +300,7 @@ or is marked `[Experimental]`.
 |---|---|---|
 | **iOS never built yet**, and development happens on Windows | Phase 0.3 can uncover a lot of work; iOS needs a Mac for every build | Do 0.3 first; set up a macOS CI runner or remote Mac build host immediately |
 | .NET 11 binding packages lag (AndroidX Media3, Play Services, Firebase) | Phases 3–5 blocked | Check versions in phase 0; fall back to platform APIs (`MediaPlayer`, `MapKit` only) or our own thin bindings |
+| Two-phase teardown for exit transitions (ADR-010 A4, A5) | Leaks, effects writing to leaving views, wrong indices in keyed lists | Prototype in the core first (1.N2) with tests before any platform work |
 | JNI cost of many small property writes | Janky updates and lists on mid-range phones | Measure in 0.8; batch setters per flush; Roslyn generator only if numbers require it |
 | Native layout differences (`LinearLayout` vs `UIStackView`) | Same DSL, different meaning | Conformance suite 0.5; ADR-008 open question 1 if it fails |
 | Push and maps need external accounts (Firebase, Apple Developer, Google API key) | Can't test phases 4–5 | Create accounts and keys during phase 0 |
@@ -296,6 +324,8 @@ or is marked `[Experimental]`.
 | Native layout containers vs one custom native container per platform | ADR-008 open question 1 | After the conformance suite (0.5) runs on both platforms |
 | Native runtime as a separate product line or a second backend under the drawn XenoUI DSL | ADR-008 open question 3 | Before phase 6 (`Xeno.SDK` and package names depend on it) |
 | A global `Theme.Customize<TNode>` hook | ADR-009 open question 2 | After preview feedback; not in the preview |
+| `.Animate()` on the node only or its whole subtree; nested exit transitions | ADR-010 open questions 1, 3 | During 1.N2 (proposed: node only; outermost leaving node only) |
+| Android layout animation: `TransitionManager` vs own bounds animation | ADR-010 open question 2 | After 1.N4 |
 | `ListView` vs `RecyclerView` | ADR-008 open question 2 | **Answered:** `RecyclerView` (AndroidX), §3.4 |
 
 ---
@@ -318,3 +348,8 @@ or is marked `[Experimental]`.
 | ADR-009 T1–T3 (theme) | 1.C3–1.C4, checklist #5 |
 | ADR-009 levels 4–6 (variants, functions, platform access) | 1.C5–1.C6, checklist #6–7, rich views §3.2 |
 | ADR-009 C10 (guide), fonts | Phase 6 docs and `Xeno.SDK` |
+| ADR-010 A1–A3 (animated properties, `WithAnimation`) | 1.N3–1.N4, checklist #11 |
+| ADR-010 A4–A6 (transitions, two-phase teardown, lazy lists) | 1.N1–1.N2 (core), 1.N5–1.N6, risks |
+| ADR-010 A7–A9 (reduced motion, interruption, motion tokens) | 1.N3, 1.N7, DoD §1 #10 |
+| ADR-010 A10 (deterministic tests), level 4 (pages) | 1.N1, 1.N8 |
+| ADR-010 N9–N10 (measurements, guide) | 1.N9, phase 6 docs |
