@@ -248,10 +248,18 @@ internal sealed class IosBackend : NativeBackend
     private static UIFont Font(Modifiers? mods)
     {
         bool bold = mods?.Bold == true;
+        // The bindings annotate these factories as nullable; UIKit always returns a system font.
+        UIFont? font;
         if (mods?.FontSize is float size)
-            return bold ? UIFont.BoldSystemFontOfSize(F(size)) : UIFont.SystemFontOfSize(F(size));
-        var body = UIFont.PreferredBody;
-        return bold ? UIFont.BoldSystemFontOfSize(body.PointSize) : body;
+        {
+            font = bold ? UIFont.BoldSystemFontOfSize(F(size)) : UIFont.SystemFontOfSize(F(size));
+        }
+        else
+        {
+            var body = UIFont.PreferredBody;
+            font = bold && body != null ? UIFont.BoldSystemFontOfSize(body.PointSize) : body;
+        }
+        return font ?? throw new InvalidOperationException("UIKit returned no system font.");
     }
 
     /// <summary>Lists, scroll views, flexible spacers and weighted views give up their size first along the stack's axis.</summary>

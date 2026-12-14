@@ -212,7 +212,7 @@ numbers are written down. These are ADR-008 §5 steps 1–5; step 6 (Roslyn gene
 | # | State | Notes |
 |---|---|---|
 | 0.1, 0.2 | Done | Commits `63d3b98`, `def959c` on `experimental/feat/native-runtime-core` |
-| 0.3 | In progress | iOS backends and sample built in CI (`native-platforms`, macOS job); never run on a simulator or iPhone yet |
+| 0.3 | In progress | iOS backends build in CI (`native-platforms`, macOS job). The app needs the iOS 27.2 SDK (Xcode 27.2, error MT180); hosted runners have Xcode 26.6, so the sample build is skipped there. Needs a Mac with Xcode 27.2; never run on a simulator or iPhone yet |
 | 0.4 | Done | `native-core` (core build with warnings as errors + 37 regression tests) and `native-platforms` (Android Release trimmed build; iOS build) workflows |
 | 0.5 | Open | Needs devices / simulator automation (adb, XCUITest) |
 | 0.6 | Done | Ownership tests through `Reactive.LiveEffectCount`: page pop, `Show` false, `ForEach` remove, lazy rows |
