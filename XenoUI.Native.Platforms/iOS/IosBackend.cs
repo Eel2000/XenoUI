@@ -283,6 +283,13 @@ internal sealed class IosBackend : NativeBackend
             view.SetContentHuggingPriority(FlexiblePriority, axis);
             view.SetContentCompressionResistancePriority(FlexiblePriority, axis);
         }
+        else if (!vertical && view is UILabel label)
+        {
+            // A row with several multi-line labels gets UIStackView's text-width-disambiguation
+            // constraints, which split the width evenly between them and override Weight.
+            // An unweighted label in a row takes its natural width on one line, as in a Compose Row.
+            label.Lines = 1;
+        }
     }
 
     private static void Pin(UIView child, UIView container)
