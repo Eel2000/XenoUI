@@ -243,6 +243,9 @@ multiply, so every new primitive is born themeable and bindable and the checklis
 | 1.C5 | `ThemeScope`, Button / TextField variants, `TextStyle` | Gallery page per variant and text style |
 | 1.C6 | `.Android()` / `.iOS()` typed tweaks; hooks inside component functions | Sample `Stepper` control and a platform tweak in the Gallery |
 
+Status (2026-12-14, branch `claude/native-c0-c1`): **1.C0 and 1.C1 done** in the core and both backends
+(core tests green; Android and iOS checked by CI build only). 1.C2 onwards open.
+
 Also in track A, the **animation core** ([ADR-010](adr-010-animation-model.md) §4), prototyped on the in-memory
 backend before any platform work, because two-phase teardown changes `ShowNode` and `KeyedReconciler`:
 
