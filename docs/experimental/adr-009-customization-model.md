@@ -219,6 +219,7 @@ This is the only precedence rule developers need to know.
 
 | # | Task | Exit |
 |---|---|---|
+| C0 | DSL factories return their concrete node type (`Button(...)` → `ButtonNode`, `Text(...)` → `TextNode`…); today they return `XenoComponent` (`Compose.cs`), so `this ButtonNode` styles (level 2) and typed `.Android()` / `.iOS()` (level 6) cannot chain | `Button("Save", Save).Primary()` compiles |
 | C1 | Move remaining visual modifiers to `Bindable<T>` (M1) | `CornerRadius(() => …)`, `FontSize(() => …)` work; constants allocate no effect |
 | C2 | Modifier conformance (M2): ripple / highlight kept, touch target ≥ 48 dp / 44 pt | Tests on both platforms |
 | C3 | `Theme` record, `XenoApp.CreateTheme()`, `Theme.Current` reactive, light/dark switch (T1–T3) | Gallery toggles dark mode without rebuilding a page |

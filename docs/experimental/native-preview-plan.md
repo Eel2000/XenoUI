@@ -216,6 +216,7 @@ multiply, so every new primitive is born themeable and bindable and the checklis
 
 | # | Task | Exit |
 |---|---|---|
+| 1.C0 | DSL factories return concrete node types (`ButtonNode`, `TextNode`…), so styles and typed platform tweaks chain | `Button("Save", Save).Primary()` compiles |
 | 1.C1 | All visual modifiers accept `Bindable<T>` | `CornerRadius(() => …)` works; constants allocate no effect |
 | 1.C2 | Modifiers keep native behaviour (ripple, highlight, touch target) | Conformance tests on both platforms |
 | 1.C3 | `Theme` record, `CreateTheme()`, reactive `Theme.Current`, light / dark switch | Dark mode toggles without a page rebuild |
