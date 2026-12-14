@@ -1,32 +1,32 @@
-# XenoUI — runtime natif (branche expérimentale)
+# XenoUI — native runtime (experimental branch)
 
-> **Branche `experimental/native-runtime`.** Exploration : le DSL XenoUI est traduit en **vrais contrôles
-> natifs** (.NET for Android et UIKit) au lieu d'être dessiné avec SkiaSharp. Le XenoUI dessiné (ECS/DOD,
-> moteur de layout, Skia) reste sur `master`. Conception : [docs/experimental/native-runtime.md](docs/experimental/native-runtime.md).
+> **Branch `experimental/native-runtime`.** Exploration: the XenoUI DSL is translated into **real native
+> controls** (.NET for Android and UIKit) instead of being drawn with SkiaSharp. The drawn XenoUI (ECS/DOD,
+> layout engine, Skia) stays on `master`. Design: [docs/experimental/native-runtime.md](docs/experimental/native-runtime.md).
 
-## Ce qui est dans le dépôt
+## What is in the repository
 
-| Projet | Rôle |
+| Project | Role |
 |---|---|
-| `XenoUI.Native` | Cœur portable (`net11.0`) : DSL (`Column`, `Row`, `Text`, `Button`, `TextField`, `Show`, `ForEach`, `LazyColumn`…), état réactif fin (`State<T>`, effets, owners), réconciliateur à clés, `XenoApp` / `XenoPage`. Aucune référence plateforme. |
-| `XenoUI.Native.Platforms` | Backends : `AndroidHost` (vues Android créées en code, `LinearLayout`, `ListView`, pile de pages dans une Activity) et `IosHost` (`UILabel`, `UIStackView`, `UITableView`, `UINavigationController`, scènes). |
-| `samples/NativeSample` | Exemple : compteur et liste (LazyColumn virtualisée ou ForEach à clés). |
-| `tests/XenoUI.Native.RegressionTests` | Tests du cœur sur un backend en mémoire (réactivité, Show, diff à clés, liste recyclée, navigation). |
-| `XenoUI.Tooling` | Outil `xeno` (appareils Android, build + installation + lancement). |
+| `XenoUI.Native` | Portable core (`net11.0`): DSL (`Column`, `Row`, `Text`, `Button`, `TextField`, `Show`, `ForEach`, `LazyColumn`…), fine-grained reactive state (`State<T>`, effects, owners), keyed reconciler, `XenoApp` / `XenoPage`. No platform reference. |
+| `XenoUI.Native.Platforms` | Backends: `AndroidHost` (Android views created in code, `LinearLayout`, `ListView`, page stack in an Activity) and `IosHost` (`UILabel`, `UIStackView`, `UITableView`, `UINavigationController`, scenes). |
+| `samples/NativeSample` | Sample: counter and list (virtualized `LazyColumn` or keyed `ForEach`). |
+| `tests/XenoUI.Native.RegressionTests` | Core tests on an in-memory backend (reactivity, `Show`, keyed diff, recycled list, navigation). |
+| `XenoUI.Tooling` | The `xeno` tool (Android devices, build + install + launch). |
 
-Retirés sur cette branche, car liés au moteur dessiné : `XenoUI.Core`, `XenoUI.StandardLibrary`,
-`XenoUI.Platforms`, `XenoUI.Media*`, l'ancien `SampleApp`, les aperçus Skia (Visual Studio, VS Code),
-`Xeno.SDK`, les templates et les scripts de pack. Ils reviendront, adaptés, dans des branches de feature.
+Removed on this branch because they belong to the drawn engine: `XenoUI.Core`, `XenoUI.StandardLibrary`,
+`XenoUI.Platforms`, `XenoUI.Media*`, the old `SampleApp`, the Skia previews (Visual Studio, VS Code),
+`Xeno.SDK`, the templates and the pack scripts. They will come back, adapted, in feature branches.
 
-## Essayer
+## Try it
 
-Prérequis : SDK .NET 11, workload Android (et iOS + Xcode sur Mac pour iOS).
+Prerequisites: .NET 11 SDK, Android workload (plus the iOS workload and Xcode on a Mac for iOS).
 
 ```powershell
-# Tests du cœur (aucun appareil nécessaire)
+# Core tests (no device needed)
 dotnet run --project tests/XenoUI.Native.RegressionTests
 
-# Android : build, puis installation et lancement avec xeno
+# Android: build, then install and launch with xeno
 dotnet build samples/NativeSample -f net11.0-android -p:XenoSkipIos=true
 dotnet run --project XenoUI.Tooling -- devices
 dotnet run --project XenoUI.Tooling -- run --project samples/NativeSample/NativeSample.csproj --device <id>
@@ -35,11 +35,11 @@ dotnet run --project XenoUI.Tooling -- run --project samples/NativeSample/Native
 dotnet build samples/NativeSample -f net11.0-ios -t:Run
 ```
 
-`XenoSkipIos=true` évite d'exiger le workload iOS sur une machine sans ce workload. Pour `xeno run`, qui ne
-transmet pas de propriété MSBuild, définissez-la en variable d'environnement (`$env:XenoSkipIos = "true"`
-sous PowerShell) : MSBuild lit les variables d'environnement comme des propriétés.
+`XenoSkipIos=true` avoids requiring the iOS workload on a machine that does not have it. `xeno run` does not
+forward MSBuild properties, so set it as an environment variable instead (`$env:XenoSkipIos = "true"` in
+PowerShell): MSBuild reads environment variables as properties.
 
-## Le DSL, inchangé dans l'esprit
+## The DSL, unchanged in spirit
 
 ```csharp
 public sealed class CounterPage : XenoPage
@@ -48,16 +48,16 @@ public sealed class CounterPage : XenoPage
 
     public override XenoComponent Body() =>
         Column(
-            Text($"Compteur : {_count}", 28),
+            Text($"Count: {_count}", 28),
             Button("+", () => _count.Value++),
-            Button("Réinitialiser", () => _count.Value = 0).Visible(() => _count.Value != 0),
-            Show(() => _count.Value >= 10, () => Text("Bravo !"))
+            Button("Reset", () => _count.Value = 0).Visible(() => _count.Value != 0),
+            Show(() => _count.Value >= 10, () => Text("Well done!"))
         ).Gap(16).Padding(24);
 }
 ```
 
-`Body()` s'exécute **une fois**. Chaque `State` est lié directement aux propriétés natives qui le lisent :
-changer `_count` met à jour le texte du `TextView` / `UILabel` et la visibilité du bouton, sans arbre virtuel
-ni diff. Seules les structures (`Show`, `ForEach`) utilisent un diff, limité et à clés.
+`Body()` runs **once**. Each `State` is bound directly to the native properties that read it: changing
+`_count` updates the text of the `TextView` / `UILabel` and the button's visibility, with no virtual tree and
+no diff. Only structure (`Show`, `ForEach`) uses a diff, which is limited and keyed.
 
-Branche de travail du runtime : `experimental/feat/native-runtime-core`.
+Runtime working branch: `experimental/feat/native-runtime-core`.
