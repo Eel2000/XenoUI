@@ -1,0 +1,78 @@
+# Native runtime platforms: builds the Android and iOS backends and the sample.
+# Release builds are trimmed; trimming / AOT warnings fail the build (preview plan 0.11).
+name: native-platforms
+
+on:
+  push:
+    paths:
+      - "XenoUI.Native/**"
+      - "XenoUI.Native.Platforms/**"
+      - "samples/NativeSample/**"
+      - "Directory.Build.props"
+      - ".github/workflows/native-platforms.yml"
+  pull_request:
+    paths:
+      - "XenoUI.Native/**"
+      - "XenoUI.Native.Platforms/**"
+      - "samples/NativeSample/**"
+      - "Directory.Build.props"
+      - ".github/workflows/native-platforms.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  android:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: microsoft
+          java-version: "21"
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "11.0.x"
+          dotnet-quality: preview
+
+      - name: Install the Android workload
+        run: dotnet workload install android
+
+      - name: Install the Android SDK platform the workload targets
+        run: >
+          dotnet build samples/NativeSample -t:InstallAndroidDependencies
+          -f net11.0-android -p:XenoSkipIos=true
+          -p:AndroidSdkDirectory=$ANDROID_HOME -p:AcceptAndroidSDKLicenses=true
+
+      - name: Build the sample (Release, trimmed, warnings as errors for XenoUI)
+        run: >
+          dotnet build samples/NativeSample -c Release -f net11.0-android -p:XenoSkipIos=true
+          -p:AndroidSdkDirectory=$ANDROID_HOME
+          -p:WarningsAsErrors=IL2026%3BIL2046%3BIL2055%3BIL2057%3BIL2060%3BIL2067%3BIL2070%3BIL2072%3BIL2075%3BIL2087%3BIL2091%3BIL3050%3BIL3051
+
+  ios:
+    runs-on: macos-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "11.0.x"
+          dotnet-quality: preview
+
+      - name: Install the iOS workload
+        run: dotnet workload install ios
+
+      - name: Show Xcode
+        run: xcodebuild -version
+
+      - name: Build the iOS backends
+        run: dotnet build XenoUI.Native.Platforms -c Release -f net11.0-ios
+
+      - name: Build the sample for the simulator
+        run: dotnet build samples/NativeSample -c Release -f net11.0-ios -p:RuntimeIdentifier=iossimulator-arm64
