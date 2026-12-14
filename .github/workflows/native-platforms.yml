@@ -78,5 +78,9 @@ jobs:
       - name: Build the iOS backends
         run: dotnet build XenoUI.Native.Platforms -c Release -f net11.0-ios -p:XenoSkipAndroid=true
 
+      # Workaround: the hosted macOS image has Xcode up to 26.6, .NET 11 for iOS asks for 27.2.
+      # Remove ValidateXcodeVersion=false once the image ships Xcode 27.
       - name: Build the sample for the simulator
-        run: dotnet build samples/NativeSample -c Release -f net11.0-ios -p:XenoSkipAndroid=true -p:RuntimeIdentifier=iossimulator-arm64
+        run: >
+          dotnet build samples/NativeSample -c Release -f net11.0-ios -p:XenoSkipAndroid=true
+          -p:RuntimeIdentifier=iossimulator-arm64 -p:ValidateXcodeVersion=false
