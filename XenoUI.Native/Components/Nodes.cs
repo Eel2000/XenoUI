@@ -4,7 +4,7 @@ namespace XenoUI.Native;
 public sealed class TextNode(Bindable<string> text) : XenoComponent
 {
     public Bindable<string> Text { get; } = text;
-    protected internal override object MountWith(NativeBackend backend) => backend.CreateText(this);
+    internal override object MountWith(NativeBackend backend) => backend.CreateText(this);
 }
 
 /// <summary>Push button: <c>Button</c> on Android, system <c>UIButton</c> on iOS.</summary>
@@ -12,7 +12,7 @@ public sealed class ButtonNode(Bindable<string> label, Action? onClick) : XenoCo
 {
     public Bindable<string> Label { get; } = label;
     public Action? OnClick { get; } = onClick;
-    protected internal override object MountWith(NativeBackend backend) => backend.CreateButton(this);
+    internal override object MountWith(NativeBackend backend) => backend.CreateButton(this);
 }
 
 /// <summary>Single-line text input bound both ways to a state.</summary>
@@ -21,7 +21,7 @@ public sealed class TextFieldNode(State<string> value, string? placeholder, bool
     public State<string> Value { get; } = value;
     public string? Placeholder { get; } = placeholder;
     public bool Secure { get; } = secure;
-    protected internal override object MountWith(NativeBackend backend) => backend.CreateTextField(this);
+    internal override object MountWith(NativeBackend backend) => backend.CreateTextField(this);
 }
 
 /// <summary>Empty space. Without a size it takes the free space of its <c>Column</c>/<c>Row</c>.</summary>
@@ -29,7 +29,7 @@ public sealed class SpacerNode(float? size) : XenoComponent
 {
     public float? Size { get; } = size;
     public override bool FillsMainAxis => Size == null || base.FillsMainAxis;
-    protected internal override object MountWith(NativeBackend backend) => backend.CreateSpacer(this);
+    internal override object MountWith(NativeBackend backend) => backend.CreateSpacer(this);
 }
 
 /// <summary>
@@ -53,7 +53,7 @@ public sealed class StackNode(Axis axis, XenoComponent[] children) : XenoCompone
         }
     }
 
-    protected internal override object MountWith(NativeBackend backend)
+    internal override object MountWith(NativeBackend backend)
     {
         var container = backend.CreateStack(this, Axis);
         for (int i = 0; i < Children.Count; i++)
@@ -70,7 +70,7 @@ public sealed class BoxNode(XenoComponent[] children) : XenoComponent
 {
     public IReadOnlyList<XenoComponent> Children { get; } = children;
 
-    protected internal override object MountWith(NativeBackend backend)
+    internal override object MountWith(NativeBackend backend)
     {
         var box = backend.CreateBox(this);
         foreach (var child in Children)
@@ -79,12 +79,47 @@ public sealed class BoxNode(XenoComponent[] children) : XenoComponent
     }
 }
 
+/// <summary>
+/// A platform view the DSL does not have, created by app code (ADR-008 R8). Built through the
+/// typed <c>Native&lt;TView&gt;(…)</c> helpers of <c>XenoUI.Native.Platforms</c>, called from
+/// platform files only (ADR-012). Common modifiers apply to it like to any other node.
+/// </summary>
+public sealed class NativeViewNode : XenoComponent
+{
+    private readonly Func<object?, object> _factory;
+    private readonly Action<object>? _update;
+
+    /// <param name="factory">Creates the view from the platform context (<c>Context</c> on Android, null on iOS).</param>
+    /// <param name="update">Optional; runs once after creation and again whenever a state it reads changes.</param>
+    internal NativeViewNode(Func<object?, object> factory, Action<object>? update)
+    {
+        ArgumentNullException.ThrowIfNull(factory);
+        _factory = factory;
+        _update = update;
+    }
+
+    /// <summary>Called by a backend with its platform context.</summary>
+    internal object CreateView(object? context) =>
+        Reactive.Untrack(() => _factory(context)) ?? throw new InvalidOperationException("A Native view factory returned null.");
+
+    internal override object MountWith(NativeBackend backend)
+    {
+        var view = backend.CreateNative(this);
+        if (_update is { } update)
+        {
+            // One owner-scoped effect: stopped with the view's owner, like every binding (ADR-008 R2, R3).
+            _ = new Effect(() => update(view));
+        }
+        return view;
+    }
+}
+
 /// <summary>Vertical scrolling container: <c>ScrollView</c> / <c>UIScrollView</c>.</summary>
 public sealed class ScrollNode(XenoComponent content) : XenoComponent
 {
     public XenoComponent Content { get; } = content;
     public override bool FillsMainAxis => true;
-    protected internal override object MountWith(NativeBackend backend) =>
+    internal override object MountWith(NativeBackend backend) =>
         backend.CreateScroll(this, backend.Mount(Content));
 }
 
@@ -104,7 +139,7 @@ public sealed class ShowNode(Func<bool> when, Func<XenoComponent> content, Func<
     /// without the visibility modifier, so only the slot's content drives its native
     /// visibility and the two never fight over the same view property.
     /// </remarks>
-    protected internal override object MountWith(NativeBackend backend)
+    internal override object MountWith(NativeBackend backend)
     {
         var visible = ModifiersOrNull?.Visible;
         XenoComponent slotNode = this;
@@ -154,6 +189,6 @@ public sealed class ShowNode(Func<bool> when, Func<XenoComponent> content, Func<
 /// <summary>Carries the modifiers of a <see cref="ShowNode"/> slot; never mounted on its own.</summary>
 internal sealed class SlotNode : XenoComponent
 {
-    protected internal override object MountWith(NativeBackend backend) =>
+    internal override object MountWith(NativeBackend backend) =>
         throw new InvalidOperationException("A slot node is created by its Show and is not mounted directly.");
 }

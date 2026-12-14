@@ -1,10 +1,11 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <!-- Native backends of the experimental runtime: Android/ for net11.0-android, iOS/ for net11.0-ios.
-       XenoSkipIos=true builds Android only, on machines without the iOS workload. -->
+       XenoSkipIos=true builds Android only, XenoSkipAndroid=true iOS only, on machines without the iOS workload. -->
   <PropertyGroup>
     <Description>XenoUI native runtime hosts (experimental): maps XenoUI nodes to .NET for Android views and UIKit controls, with native navigation.</Description>
     <TargetFrameworks Condition="'$(XenoSkipIos)' == 'true'">net11.0-android</TargetFrameworks>
-    <TargetFrameworks Condition="'$(XenoSkipIos)' != 'true'">net11.0-android;net11.0-ios</TargetFrameworks>
+    <TargetFrameworks Condition="'$(XenoSkipAndroid)' == 'true'">net11.0-ios</TargetFrameworks>
+    <TargetFrameworks Condition="'$(XenoSkipIos)' != 'true' and '$(XenoSkipAndroid)' != 'true'">net11.0-android;net11.0-ios</TargetFrameworks>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
   </PropertyGroup>

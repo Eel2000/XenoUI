@@ -1,7 +1,7 @@
 namespace XenoUI.Native;
 
 /// <summary>Data side of a virtualized native list, consumed by platform adapters.</summary>
-public interface ILazyListSource
+internal interface ILazyListSource
 {
     int Count { get; }
 
@@ -19,7 +19,7 @@ public interface ILazyListSource
 }
 
 /// <summary>A recycled row: native views plus the item state they are bound to.</summary>
-public interface ILazyRow : IDisposable
+internal interface ILazyRow : IDisposable
 {
     object View { get; }
     XenoComponent Node { get; }
@@ -52,16 +52,22 @@ public sealed class LazyColumnNode<T, TKey>(
 
     public override bool FillsMainAxis => true;
 
-    public event Action? Changed;
+    private event Action? Changed;
 
-    public int Count => _snapshot.Count;
+    event Action? ILazyListSource.Changed
+    {
+        add => Changed += value;
+        remove => Changed -= value;
+    }
+
+    int ILazyListSource.Count => _snapshot.Count;
 
     /// <summary>
     /// Stable id for the key at <paramref name="position"/>. Ids come from a key-to-id table,
     /// not from hash codes, so two keys never share an id; ids of keys that left the list
     /// are dropped when the list changes.
     /// </summary>
-    public long GetItemId(int position)
+    long ILazyListSource.GetItemId(int position)
     {
         var key = Key(_snapshot[position]);
         if (!_ids.TryGetValue(key, out long id))
@@ -90,7 +96,7 @@ public sealed class LazyColumnNode<T, TKey>(
         _live.Clear();
     }
 
-    public ILazyRow CreateRow(NativeBackend backend, int position)
+    ILazyRow ILazyListSource.CreateRow(NativeBackend backend, int position)
     {
         var owner = new Owner(_owner);
         var state = new State<T>(_snapshot[position]);
@@ -102,7 +108,7 @@ public sealed class LazyColumnNode<T, TKey>(
         });
     }
 
-    protected internal override object MountWith(NativeBackend backend)
+    internal override object MountWith(NativeBackend backend)
     {
         _owner = Owner.Current;
         _ = new Effect(() =>

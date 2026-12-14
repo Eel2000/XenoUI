@@ -18,7 +18,7 @@ public sealed class ForEachNode<T, TKey>(
     public Func<State<T>, XenoComponent> Template { get; } = template;
     public Axis Axis { get; } = axis;
 
-    protected internal override object MountWith(NativeBackend backend)
+    internal override object MountWith(NativeBackend backend)
     {
         var container = backend.CreateStack(this, Axis);
         var reconciler = new KeyedReconciler<T, TKey>(backend, container, Owner.Current, Key, Template);
@@ -39,7 +39,7 @@ public readonly record struct ReconcileStats(int Created, int Removed, int Moved
 /// missing ones, then place every item at its new index with the fewest moves this
 /// simple walk can find. O(n) map lookups plus O(n·m) worst case for m moves.
 /// </summary>
-public sealed class KeyedReconciler<T, TKey>
+internal sealed class KeyedReconciler<T, TKey>
     where TKey : notnull
 {
     private sealed class Entry(TKey key, State<T> item, Owner owner, XenoComponent node, object view)

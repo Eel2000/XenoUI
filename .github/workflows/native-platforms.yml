@@ -72,7 +72,7 @@ jobs:
         run: xcodebuild -version
 
       - name: Build the iOS backends
-        run: dotnet build XenoUI.Native.Platforms -c Release -f net11.0-ios
+        run: dotnet build XenoUI.Native.Platforms -c Release -f net11.0-ios -p:XenoSkipAndroid=true
 
       - name: Build the sample for the simulator
-        run: dotnet build samples/NativeSample -c Release -f net11.0-ios -p:RuntimeIdentifier=iossimulator-arm64
+        run: dotnet build samples/NativeSample -c Release -f net11.0-ios -p:XenoSkipAndroid=true -p:RuntimeIdentifier=iossimulator-arm64

@@ -5,7 +5,7 @@ namespace XenoUI.Native;
 /// (Android main looper, iOS main queue); the default runs everything inline,
 /// which is what tests and headless previews want.
 /// </summary>
-public interface IUiDispatcher
+internal interface IUiDispatcher
 {
     /// <summary>True when the caller is on the thread that owns the native views.</summary>
     bool IsOnUiThread { get; }
@@ -65,7 +65,7 @@ public static class Reactive
     private static int s_liveEffects;
 
     /// <summary>The dispatcher installed by the platform host.</summary>
-    public static IUiDispatcher Dispatcher
+    internal static IUiDispatcher Dispatcher
     {
         get => s_dispatcher;
         set => s_dispatcher = value ?? ImmediateDispatcher.Instance;
@@ -130,7 +130,7 @@ public static class Reactive
     /// reported once the queue is drained, through <see cref="UnhandledException"/>
     /// (ADR-011 §2.5). A runaway loop is a hard failure.
     /// </remarks>
-    public static void Flush()
+    internal static void Flush()
     {
         s_flushScheduled = false;
         if (s_flushing)
@@ -175,7 +175,7 @@ public static class Reactive
     /// even while a flush is in progress. Outside a flush it is a full <see cref="Flush"/>.
     /// Used by recycled list rows, which must be up to date before they are drawn (ADR-011 §2.6).
     /// </summary>
-    public static void FlushOwner(Owner scope)
+    internal static void FlushOwner(Owner scope)
     {
         ArgumentNullException.ThrowIfNull(scope);
         if (!s_flushing)

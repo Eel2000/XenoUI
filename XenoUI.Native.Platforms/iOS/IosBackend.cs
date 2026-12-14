@@ -10,7 +10,7 @@ namespace XenoUI.Native.IosHost;
 /// Fonts follow Dynamic Type and colors follow the system (light/dark) unless a
 /// modifier sets them.
 /// </summary>
-public sealed class IosBackend : NativeBackend
+internal sealed class IosBackend : NativeBackend
 {
     private const float FlexiblePriority = 1;
 
@@ -106,6 +106,13 @@ public sealed class IosBackend : NativeBackend
     {
         var spacer = new UIView { TranslatesAutoresizingMaskIntoConstraints = false };
         return Finish(spacer, node);
+    }
+
+    public override object CreateNative(NativeViewNode node)
+    {
+        var view = (UIView)node.CreateView(null);
+        view.TranslatesAutoresizingMaskIntoConstraints = false;
+        return Finish(view, node);
     }
 
     public override object CreateScroll(ScrollNode node, object content)

@@ -41,7 +41,7 @@ public readonly struct Bindable<T>
 }
 
 /// <summary>Helpers used by platform handlers to bind values to native properties.</summary>
-public static class Binding
+internal static class Binding
 {
     /// <summary>
     /// Sets a native property from <paramref name="value"/>. A dynamic value creates an

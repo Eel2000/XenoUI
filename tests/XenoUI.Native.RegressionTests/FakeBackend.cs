@@ -63,6 +63,12 @@ internal sealed class FakeBackend : NativeBackend
 
     public override object CreateSpacer(SpacerNode node) => Common(New("Spacer"), node);
 
+    public override object CreateNative(NativeViewNode node)
+    {
+        Created++;
+        return Common((FakeView)node.CreateView(this), node);
+    }
+
     public override object CreateScroll(ScrollNode node, object content)
     {
         var view = New("Scroll");

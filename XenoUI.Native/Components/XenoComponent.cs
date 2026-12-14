@@ -82,5 +82,5 @@ public abstract class XenoComponent
     public virtual bool FillsMainAxis => (_modifiers?.Weight ?? 0) > 0;
 
     /// <summary>Creates the native view for this node (and its children) under the current owner.</summary>
-    protected internal abstract object MountWith(NativeBackend backend);
+    internal abstract object MountWith(NativeBackend backend);
 }

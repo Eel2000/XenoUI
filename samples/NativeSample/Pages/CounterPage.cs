@@ -1,3 +1,5 @@
+using NativeSample.Widgets;
+
 namespace NativeSample.Pages;
 
 /// <summary>
@@ -8,6 +10,9 @@ namespace NativeSample.Pages;
 public sealed class CounterPage : XenoPage
 {
     private readonly State<int> _count = UseState(0);
+    private readonly State<bool> _byTwo = UseState(false);
+
+    private int Step => _byTwo.Peek() ? 2 : 1;
 
     public CounterPage() => Title = "Compteur";
 
@@ -16,15 +21,18 @@ public sealed class CounterPage : XenoPage
             Text($"Compteur : {_count}", 28).Bold(),
 
             Row(
-                Button("−", () => _count.Value--)
+                Button("−", () => _count.Value -= Step)
                     .AccessibilityLabel("Diminuer"),
-                Button("+", () => _count.Value++)
+                Button("+", () => _count.Value += Step)
                     .Background(0xFF6D28D9)
                     .TextColor(0xFFFFFFFF)
                     .CornerRadius(14)
                     .Padding(18, 10)
                     .AccessibilityLabel("Augmenter")
             ).Gap(12),
+
+            // Native platform switch (Native<T>, plan 0.9), implemented per platform (ADR-012).
+            PlatformWidgets.Toggle(_byTwo, "Pas de 2"),
 
             Button("Réinitialiser", () => _count.Value = 0)
                 .Visible(() => _count.Value != 0),

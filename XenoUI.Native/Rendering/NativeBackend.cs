@@ -10,7 +10,7 @@ namespace XenoUI.Native;
 /// Structure (stacks, conditions, keyed lists) is driven by the core; a backend
 /// only creates views, sets properties and inserts, moves or removes children.
 /// </remarks>
-public abstract class NativeBackend
+internal abstract class NativeBackend
 {
     /// <summary>Creates the native view of <paramref name="node"/> under the current owner.</summary>
     public object Mount(XenoComponent node)
@@ -23,6 +23,12 @@ public abstract class NativeBackend
     public abstract object CreateButton(ButtonNode node);
     public abstract object CreateTextField(TextFieldNode node);
     public abstract object CreateSpacer(SpacerNode node);
+
+    /// <summary>
+    /// Creates an app-provided platform view: call <c>node.CreateView(context)</c>, then apply
+    /// the common modifiers. The core runs the node's update effect afterwards.
+    /// </summary>
+    public abstract object CreateNative(NativeViewNode node);
     public abstract object CreateScroll(ScrollNode node, object content);
 
     /// <summary>

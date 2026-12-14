@@ -50,6 +50,8 @@ var tests = new (string Name, Action Body)[]
     ("no live effect after Show hides its branch", NoLiveEffectAfterShowHides),
     ("no live effect after ForEach removes items", NoLiveEffectAfterForEachRemove),
     ("no live effect after lazy rows are disposed", NoLiveEffectAfterRowDispose),
+    // Plan 0.9: Native<T>
+    ("a native view gets its context, modifiers and update effect", NativeViewIsBoundAndOwned),
 };
 
 int failed = 0;
@@ -610,6 +612,35 @@ static void NoLiveEffectAfterRowDispose()
     Equal(baseline + 3, Reactive.LiveEffectCount);
     foreach (var row in rows) row.Dispose();
     Equal(baseline, Reactive.LiveEffectCount);
+}
+
+// ── Plan 0.9: Native<T> ──────────────────────────────────────────────────
+
+static void NativeViewIsBoundAndOwned()
+{
+    var backend = new FakeBackend();
+    var enabled = UseState(false);
+    object? contextSeen = null;
+    int updates = 0;
+    var node = new NativeViewNode(
+        context => { contextSeen = context; return new FakeView("Switch"); },
+        view => { ((FakeView)view).Text = enabled.Value ? "on" : "off"; updates++; })
+        .Background(0xFF112233);
+
+    var owner = new Owner();
+    var view = (FakeView)owner.Run(() => backend.Mount(node));
+    Same(backend, contextSeen!);
+    Equal("off", view.Text);
+    Equal(0xFF112233u, view.Background);
+
+    enabled.Value = true;
+    Equal("on", view.Text);
+    Equal(2, updates);
+
+    owner.Dispose();
+    enabled.Value = false;
+    Equal(2, updates);
+    Equal(0, enabled.ObserverCount);
 }
 
 static void OnWorker(Action action)

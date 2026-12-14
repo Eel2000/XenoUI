@@ -4,7 +4,7 @@ namespace XenoUI.Native;
 /// Native navigation provided by the platform host: an activity's page stack on
 /// Android, a <c>UINavigationController</c> on iOS.
 /// </summary>
-public interface INavigationHost
+internal interface INavigationHost
 {
     /// <summary>Shows <paramref name="page"/> on top of the stack.</summary>
     void Push(XenoPage page, bool animated);
@@ -41,7 +41,7 @@ public abstract class XenoApp
     public virtual void OnLowMemory() { }
 
     /// <summary>Called by the platform host before <see cref="OnStart"/>.</summary>
-    public void AttachHost(INavigationHost host)
+    internal void AttachHost(INavigationHost host)
     {
         ArgumentNullException.ThrowIfNull(host);
         if (_host != null && !ReferenceEquals(_host, host))
@@ -119,7 +119,7 @@ public abstract class XenoApp
     /// Called by the host when a page left the screen, whether through <see cref="GoBack"/>
     /// or a native gesture (iOS swipe back). Tears the page down.
     /// </summary>
-    public void NotifyPopped(XenoPage page)
+    internal void NotifyPopped(XenoPage page)
     {
         ArgumentNullException.ThrowIfNull(page);
         int index = _stack.IndexOf(page);

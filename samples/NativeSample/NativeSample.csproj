@@ -1,9 +1,10 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <!-- Native XenoUI sample (experimental runtime). No Xeno.SDK yet: plain .NET for Android / iOS
-       application referencing the runtime projects. XenoSkipIos=true builds Android only. -->
+       application referencing the runtime projects. XenoSkipIos=true builds Android only, XenoSkipAndroid=true iOS only. -->
   <PropertyGroup>
     <TargetFrameworks Condition="'$(XenoSkipIos)' == 'true'">net11.0-android</TargetFrameworks>
-    <TargetFrameworks Condition="'$(XenoSkipIos)' != 'true'">net11.0-android;net11.0-ios</TargetFrameworks>
+    <TargetFrameworks Condition="'$(XenoSkipAndroid)' == 'true'">net11.0-ios</TargetFrameworks>
+    <TargetFrameworks Condition="'$(XenoSkipIos)' != 'true' and '$(XenoSkipAndroid)' != 'true'">net11.0-android;net11.0-ios</TargetFrameworks>
     <OutputType>Exe</OutputType>
     <Nullable>enable</Nullable>
     <!-- Disabled so Android.Widget.Button / TextView never shadow the XenoUI DSL. -->

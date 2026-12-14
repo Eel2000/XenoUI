@@ -15,7 +15,7 @@ namespace XenoUI.Native.AndroidHost;
 /// Layout is the platform's: <c>LinearLayout</c>, <c>FrameLayout</c>, <c>ScrollView</c>.
 /// Text style and colors come from the activity theme unless a modifier sets them.
 /// </summary>
-public sealed class AndroidBackend : NativeBackend
+internal sealed class AndroidBackend : NativeBackend
 {
     private const int Match = ViewGroup.LayoutParams.MatchParent;
     private const int Wrap = ViewGroup.LayoutParams.WrapContent;
@@ -95,6 +95,13 @@ public sealed class AndroidBackend : NativeBackend
         var space = new Space(_context);
         ApplyCommon(space, node);
         return space;
+    }
+
+    public override object CreateNative(NativeViewNode node)
+    {
+        var view = (View)node.CreateView(_context);
+        ApplyCommon(view, node);
+        return view;
     }
 
     public override object CreateScroll(ScrollNode node, object content)

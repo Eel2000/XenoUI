@@ -33,7 +33,7 @@ public abstract class XenoPage
     /// Builds the description and mounts it with <paramref name="backend"/>. Called by
     /// the platform host; every effect created belongs to the page.
     /// </summary>
-    public object Render(NativeBackend backend)
+    internal object Render(NativeBackend backend)
     {
         ArgumentNullException.ThrowIfNull(backend);
         _owner?.Dispose();
