@@ -4,14 +4,15 @@
 
 XenoUI composes your UI in C#, runs its own layout engine, and draws with SkiaSharp on Android and iOS. Anything that must stay native — keyboard, IME, clipboard — goes through a typed bridge called `NativeTunnel`.
 
-[Français](README.fr.md) · [Install](docs/installation.md) · [MAUI → XenoUI in 15 minutes](docs/maui-to-xenoui.md) · [Roadmap](ROADMAP.md) · [Contributing](CONTRIBUTING.md)
+[Français](README.fr.md) · [V1 checklist](docs/v1-checklist.md) · [Install](docs/installation.md) · [MAUI → XenoUI in 15 minutes](docs/maui-to-xenoui.md) · [Roadmap](ROADMAP.md) · [Contributing](CONTRIBUTING.md)
 
 | Area | Status |
 |---|---|
 | Android | Works today; the best-validated path. Fine for experiments and prototypes |
 | iOS | Runtime and IME bridge exist; full validation needs macOS + Xcode |
 | Core, StandardLibrary, tooling | **Pre-V1**: APIs may change |
-| Media, VS Code extension | **Experimental**, see [EXPERIMENTAL.md](EXPERIMENTAL.md) |
+| Media, VS Code extension | Opt-in, Android-first; area branches `skia/*`, see [BRANCHES.md](BRANCHES.md) |
+| Native backend (real platform controls) | Separate research line on `experimental/*` branches. Not part of V1 |
 | NuGet | Preview `0.1.0-preview.6`, built locally for now. nuget.org publishing is next on the [roadmap](ROADMAP.md) |
 
 ## Why XenoUI (and not MAUI)?
