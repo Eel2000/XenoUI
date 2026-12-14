@@ -112,7 +112,7 @@ public sealed class AndroidBackend : NativeBackend
         var mods = node.ModifiersOrNull;
         var stack = new XenoStackLayout(_context, mods?.CrossAxis ?? CrossAxisAlignment.Start)
         {
-            Orientation = axis == Axis.Vertical ? Orientation.Vertical : Orientation.Horizontal,
+            Orientation = axis == Axis.Vertical ? Android.Widget.Orientation.Vertical : Android.Widget.Orientation.Horizontal,
         };
 
         float gap = mods?.Gap ?? 0;
@@ -123,7 +123,7 @@ public sealed class AndroidBackend : NativeBackend
             divider.SetColor(0);
             if (axis == Axis.Vertical) divider.SetSize(1, Px(gap));
             else divider.SetSize(Px(gap), 1);
-            stack.DividerDrawable = divider;
+            stack.SetDividerDrawable(divider);
             stack.ShowDividers = ShowDividers.Middle;
         }
 
@@ -211,7 +211,7 @@ public sealed class AndroidBackend : NativeBackend
 
         if (parent is XenoStackLayout stack)
         {
-            bool vertical = stack.Orientation == Orientation.Vertical;
+            bool vertical = stack.Orientation == Android.Widget.Orientation.Vertical;
             int crossSize = stack.Cross == CrossAxisAlignment.Stretch ? Match : Wrap;
             int width = vertical ? crossSize : Wrap;
             int height = vertical ? Wrap : crossSize;
