@@ -33,7 +33,7 @@ internal sealed class IosBackend : NativeBackend
             TranslatesAutoresizingMaskIntoConstraints = false,
         };
         var mods = node.ModifiersOrNull;
-        label.Font = Font(mods);
+        ApplyFont(mods, font => label.Font = font);
         if (mods?.TextColor is { } color)
             Binding.Apply(color, argb => label.TextColor = ToColor(argb));
         else
@@ -47,19 +47,19 @@ internal sealed class IosBackend : NativeBackend
         var button = UIButton.FromType(UIButtonType.System);
         button.TranslatesAutoresizingMaskIntoConstraints = false;
         var mods = node.ModifiersOrNull;
-        if (mods?.FontSize != null || mods?.Bold == true)
-            button.TitleLabel!.Font = Font(mods);
+        if (mods?.FontSize != null || mods?.Bold != null)
+            ApplyFont(mods, font => button.TitleLabel!.Font = font);
         if (mods?.TextColor is { } color)
             Binding.Apply(color, argb => button.SetTitleColor(ToColor(argb), UIControlState.Normal));
         Binding.Apply(node.Label, label => button.SetTitle(label, UIControlState.Normal));
         if (node.OnClick is { } onClick)
             button.TouchUpInside += (_, _) => onClick();
 
-        if (mods != null && !mods.Padding.IsZero)
+        if (mods != null && mods.HasPadding)
         {
-            var p = mods.Padding;
 #pragma warning disable CA1422 // UIButtonConfiguration would replace the system style; insets keep it.
-            button.ContentEdgeInsets = new UIEdgeInsets(F(p.Top), F(p.Start), F(p.Bottom), F(p.End));
+            Binding.Apply(mods.Padding, p =>
+                button.ContentEdgeInsets = new UIEdgeInsets(F(p.Top), F(p.Start), F(p.Bottom), F(p.End)));
 #pragma warning restore CA1422
         }
         return Finish(button, node, paddingHandled: true);
@@ -157,11 +157,11 @@ internal sealed class IosBackend : NativeBackend
             TranslatesAutoresizingMaskIntoConstraints = false,
         };
 
-        if (mods != null && !mods.Padding.IsZero)
+        if (mods != null && mods.HasPadding)
         {
-            var p = mods.Padding;
             stack.LayoutMarginsRelativeArrangement = true;
-            stack.DirectionalLayoutMargins = new NSDirectionalEdgeInsets(F(p.Top), F(p.Start), F(p.Bottom), F(p.End));
+            Binding.Apply(mods.Padding, p =>
+                stack.DirectionalLayoutMargins = new NSDirectionalEdgeInsets(F(p.Top), F(p.Start), F(p.Bottom), F(p.End)));
         }
 
         return Finish(stack, node, paddingHandled: true);
@@ -245,14 +245,34 @@ internal sealed class IosBackend : NativeBackend
 
     // ── Shared mapping ──────────────────────────────────────────────────
 
-    private static UIFont Font(Modifiers? mods)
+    /// <summary>
+    /// Sets the font from the size and bold modifiers: once for constants, through one
+    /// owner-scoped effect when either is a computation.
+    /// </summary>
+    private static void ApplyFont(Modifiers? mods, Action<UIFont> set)
     {
-        bool bold = mods?.Bold == true;
+        var size = mods?.FontSize;
+        var bold = mods?.Bold;
+        if (size?.IsDynamic != true && bold?.IsDynamic != true)
+        {
+            set(Font(size?.Now, bold?.Now == true));
+            return;
+        }
+
+        _ = new Effect(() =>
+        {
+            var font = Font(size?.Current, bold?.Current == true);
+            Reactive.Untrack(set, font);
+        });
+    }
+
+    private static UIFont Font(float? size, bool bold)
+    {
         // The bindings annotate these factories as nullable; UIKit always returns a system font.
         UIFont? font;
-        if (mods?.FontSize is float size)
+        if (size is float points)
         {
-            font = bold ? UIFont.BoldSystemFontOfSize(F(size)) : UIFont.SystemFontOfSize(F(size));
+            font = bold ? UIFont.BoldSystemFontOfSize(F(points)) : UIFont.SystemFontOfSize(F(points));
         }
         else
         {
@@ -316,32 +336,44 @@ internal sealed class IosBackend : NativeBackend
             return view;
 
         UIView outer = view;
-        if (!paddingHandled && !mods.Padding.IsZero)
+        if (!paddingHandled && mods.HasPadding)
         {
-            var p = mods.Padding;
             outer = new UIView { TranslatesAutoresizingMaskIntoConstraints = false };
             view.TranslatesAutoresizingMaskIntoConstraints = false;
             outer.AddSubview(view);
-            NSLayoutConstraint.ActivateConstraints(
-            [
-                view.TopAnchor.ConstraintEqualTo(outer.TopAnchor, F(p.Top)),
-                view.LeadingAnchor.ConstraintEqualTo(outer.LeadingAnchor, F(p.Start)),
-                outer.TrailingAnchor.ConstraintEqualTo(view.TrailingAnchor, F(p.End)),
-                outer.BottomAnchor.ConstraintEqualTo(view.BottomAnchor, F(p.Bottom)),
-            ]);
+            var top = view.TopAnchor.ConstraintEqualTo(outer.TopAnchor);
+            var leading = view.LeadingAnchor.ConstraintEqualTo(outer.LeadingAnchor);
+            var trailing = outer.TrailingAnchor.ConstraintEqualTo(view.TrailingAnchor);
+            var bottom = outer.BottomAnchor.ConstraintEqualTo(view.BottomAnchor);
+            NSLayoutConstraint.ActivateConstraints([top, leading, trailing, bottom]);
+            Binding.Apply(mods.Padding, p =>
+            {
+                top.Constant = F(p.Top);
+                leading.Constant = F(p.Start);
+                trailing.Constant = F(p.End);
+                bottom.Constant = F(p.Bottom);
+            });
         }
 
         if (mods.Background is { } background)
             Binding.Apply(background, argb => outer.BackgroundColor = ToColor(argb));
-        if (mods.CornerRadius is float radius)
+        if (mods.CornerRadius is { } radius)
         {
-            outer.Layer.CornerRadius = F(radius);
             outer.ClipsToBounds = true;
+            Binding.Apply(radius, value => outer.Layer.CornerRadius = F(value));
         }
-        if (mods.Width is float width)
-            outer.WidthAnchor.ConstraintEqualTo(F(width)).Active = true;
-        if (mods.Height is float height)
-            outer.HeightAnchor.ConstraintEqualTo(F(height)).Active = true;
+        if (mods.Width is { } width)
+        {
+            var constraint = outer.WidthAnchor.ConstraintEqualTo(F(0));
+            constraint.Active = true;
+            Binding.Apply(width, value => constraint.Constant = F(value));
+        }
+        if (mods.Height is { } height)
+        {
+            var constraint = outer.HeightAnchor.ConstraintEqualTo(F(0));
+            constraint.Active = true;
+            Binding.Apply(height, value => constraint.Constant = F(value));
+        }
 
         Binding.Apply(mods.Visible, visible => outer.Hidden = !visible);
         Binding.Apply(mods.Enabled, enabled =>

@@ -52,6 +52,12 @@ var tests = new (string Name, Action Body)[]
     ("no live effect after lazy rows are disposed", NoLiveEffectAfterRowDispose),
     // Plan 0.9: Native<T>
     ("a native view gets its context, modifiers and update effect", NativeViewIsBoundAndOwned),
+    // ADR-009 C0: concrete node types
+    ("styles written for one control chain off the DSL", TypedStylesChain),
+    // ADR-009 C1: bindable visual modifiers
+    ("visual modifiers accept computations", VisualModifiersAreReactive),
+    ("constant visual modifiers allocate no effect", ConstantModifiersAllocateNoEffect),
+    ("a zero constant padding is not applied", ZeroPaddingIsSkipped),
 };
 
 int failed = 0;
@@ -643,6 +649,80 @@ static void NativeViewIsBoundAndOwned()
     Equal(0, enabled.ObserverCount);
 }
 
+// ── ADR-009 C0: concrete node types ──────────────────────────────────────
+
+static void TypedStylesChain()
+{
+    var backend = new FakeBackend();
+    // Compiles only because Button(...) returns ButtonNode and Text(...) returns TextNode.
+    ButtonNode save = Button("Save", () => { }).Primary().Background(0xFFFF0000);
+    TextNode caption = Text("note").Caption();
+    StackNode column = Column(save, caption).Gap(8);
+
+    var view = (FakeView)new Owner().Run(() => backend.Mount(column));
+    var button = view.Children[0];
+    Equal(0xFFFF0000u, button.Background);   // the later modifier wins over the style
+    Equal(0xFFFFFFFFu, button.TextColor);
+    Equal(0xFF666666u, view.Children[1].TextColor);
+}
+
+// ── ADR-009 C1: bindable visual modifiers ────────────────────────────────
+
+static void VisualModifiersAreReactive()
+{
+    var backend = new FakeBackend();
+    var selected = UseState(false);
+    var size = UseState(14f);
+    var view = (FakeView)new Owner().Run(() => backend.Mount(
+        Text("x")
+            .CornerRadius(() => selected.Value ? 20 : 4)
+            .FontSize(size)
+            .Bold(selected)
+            .Padding(() => selected.Value ? 16 : 8)
+            .Width(() => selected.Value ? 200 : 100)
+            .Height(() => size.Value * 2)));
+
+    Equal(4f, view.CornerRadius);
+    Equal(14f, view.FontSize);
+    Equal(false, view.Bold);
+    Equal(Thickness.All(8), view.Padding);
+    Equal(100f, view.Width);
+    Equal(28f, view.Height);
+
+    selected.Value = true;
+    size.Value = 18;
+    Equal(20f, view.CornerRadius);
+    Equal(18f, view.FontSize);
+    Equal(true, view.Bold);
+    Equal(Thickness.All(16), view.Padding);
+    Equal(200f, view.Width);
+    Equal(36f, view.Height);
+}
+
+static void ConstantModifiersAllocateNoEffect()
+{
+    var backend = new FakeBackend();
+    int before = Reactive.LiveEffectCount;
+    var view = (FakeView)new Owner().Run(() => backend.Mount(
+        Text("x").CornerRadius(8).FontSize(16).Bold().Padding(12).Size(40, 20).Background(0xFF000000)));
+    Equal(before, Reactive.LiveEffectCount);
+    Equal(8f, view.CornerRadius);
+    Equal(16f, view.FontSize);
+    Equal(true, view.Bold);
+    Equal(Thickness.All(12), view.Padding);
+    Equal(40f, view.Width);
+    Equal(20f, view.Height);
+}
+
+static void ZeroPaddingIsSkipped()
+{
+    var backend = new FakeBackend();
+    var view = (FakeView)new Owner().Run(() => backend.Mount(Button("b", () => { }).Padding(0)));
+    Equal(null, view.Padding);
+    var dynamicZero = (FakeView)new Owner().Run(() => backend.Mount(Button("b", () => { }).Padding(() => 0f)));
+    Equal(Thickness.All(0), dynamicZero.Padding);
+}
+
 static void OnWorker(Action action)
 {
     Exception? error = null;
@@ -744,4 +824,13 @@ internal sealed class HeavyPage : XenoPage
         Show(_open, () => Text(() => $"open {_count.Value}")),
         ForEach(_items, i => i.Id, item => Text(() => item.Value.Label)),
         LazyColumn(_items, i => i.Id, item => Text(() => item.Value.Label)).Visible(() => _count.Value >= 0));
+}
+
+/// <summary>Styles as extension methods on concrete node types (ADR-009 level 2).</summary>
+internal static class TestStyles
+{
+    public static ButtonNode Primary(this ButtonNode button) =>
+        button.Background(0xFF6D28D9).TextColor(0xFFFFFFFF);
+
+    public static TextNode Caption(this TextNode text) => text.TextColor(0xFF666666);
 }

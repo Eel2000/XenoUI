@@ -27,25 +27,39 @@ public readonly record struct Thickness(float Start, float Top, float End, float
 /// Optional properties shared by every component. Allocated only when a modifier
 /// is used. Sizes are in dp (Android) / points (iOS).
 /// </summary>
+/// <remarks>
+/// Visual properties are <see cref="Bindable{T}"/> (ADR-009 M1): a constant is applied once
+/// at mount and costs nothing afterwards; a computation becomes one owner-scoped effect.
+/// Layout structure (<see cref="Gap"/>, <see cref="Weight"/>, <see cref="CrossAxis"/>) stays constant.
+/// </remarks>
 public sealed class Modifiers
 {
-    public Thickness Padding { get; set; }
+    public Bindable<Thickness>? Padding { get; set; }
     public Bindable<uint>? Background { get; set; }
-    public float? CornerRadius { get; set; }
+    public Bindable<float>? CornerRadius { get; set; }
     public Bindable<uint>? TextColor { get; set; }
-    public float? FontSize { get; set; }
-    public bool Bold { get; set; }
+    public Bindable<float>? FontSize { get; set; }
+    public Bindable<bool>? Bold { get; set; }
     public float Gap { get; set; }
     public CrossAxisAlignment? CrossAxis { get; set; }
     /// <summary>Share of the free space along the parent's axis (0 = size to content).</summary>
     public float Weight { get; set; }
-    public float? Width { get; set; }
-    public float? Height { get; set; }
+    public Bindable<float>? Width { get; set; }
+    public Bindable<float>? Height { get; set; }
     public Bindable<bool>? Visible { get; set; }
     public Bindable<bool>? Enabled { get; set; }
     public Action? OnClick { get; set; }
     /// <summary>Label read by TalkBack / VoiceOver.</summary>
     public string? AccessibilityLabel { get; set; }
+
+    /// <summary>
+    /// True when padding must be applied: a computation, or a non-zero constant. A zero
+    /// constant is skipped so platform default padding (buttons) is kept.
+    /// </summary>
+    internal bool HasPadding => Padding is { } padding && (padding.IsDynamic || !padding.Current.IsZero);
+
+    /// <summary>True when text is bold now or may become bold.</summary>
+    internal bool MayBeBold => Bold is { } bold && (bold.IsDynamic || bold.Current);
 
     /// <summary>A copy of these modifiers without <see cref="Visible"/>.</summary>
     internal Modifiers CloneWithoutVisible()

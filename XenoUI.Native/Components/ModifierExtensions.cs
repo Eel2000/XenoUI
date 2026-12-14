@@ -24,6 +24,21 @@ public static class ModifierExtensions
         return node;
     }
 
+    /// <summary>Padding computed from states: re-applied when they change.</summary>
+    public static T Padding<T>(this T node, Func<Thickness> padding) where T : XenoComponent
+    {
+        node.Mods.Padding = new Bindable<Thickness>(padding);
+        return node;
+    }
+
+    /// <summary>Same padding on every side, computed from states.</summary>
+    public static T Padding<T>(this T node, Func<float> all) where T : XenoComponent
+    {
+        ArgumentNullException.ThrowIfNull(all);
+        node.Mods.Padding = new Bindable<Thickness>(() => Thickness.All(all()));
+        return node;
+    }
+
     /// <summary>Space between the children of a <c>Column</c>, <c>Row</c> or <c>ForEach</c>.</summary>
     public static T Gap<T>(this T node, float gap) where T : XenoComponent
     {
@@ -56,6 +71,18 @@ public static class ModifierExtensions
         return node;
     }
 
+    public static T CornerRadius<T>(this T node, State<float> radius) where T : XenoComponent
+    {
+        node.Mods.CornerRadius = Track(radius);
+        return node;
+    }
+
+    public static T CornerRadius<T>(this T node, Func<float> radius) where T : XenoComponent
+    {
+        node.Mods.CornerRadius = new Bindable<float>(radius);
+        return node;
+    }
+
     /// <summary>Text color, ARGB. Without it the platform theme decides.</summary>
     public static T TextColor<T>(this T node, uint argb) where T : XenoComponent
     {
@@ -81,9 +108,33 @@ public static class ModifierExtensions
         return node;
     }
 
+    public static T FontSize<T>(this T node, State<float> size) where T : XenoComponent
+    {
+        node.Mods.FontSize = Track(size);
+        return node;
+    }
+
+    public static T FontSize<T>(this T node, Func<float> size) where T : XenoComponent
+    {
+        node.Mods.FontSize = new Bindable<float>(size);
+        return node;
+    }
+
     public static T Bold<T>(this T node) where T : XenoComponent
     {
         node.Mods.Bold = true;
+        return node;
+    }
+
+    public static T Bold<T>(this T node, State<bool> bold) where T : XenoComponent
+    {
+        node.Mods.Bold = Track(bold);
+        return node;
+    }
+
+    public static T Bold<T>(this T node, Func<bool> bold) where T : XenoComponent
+    {
+        node.Mods.Bold = new Bindable<bool>(bold);
         return node;
     }
 
@@ -111,9 +162,33 @@ public static class ModifierExtensions
         return node;
     }
 
+    public static T Width<T>(this T node, State<float> width) where T : XenoComponent
+    {
+        node.Mods.Width = Track(width);
+        return node;
+    }
+
+    public static T Width<T>(this T node, Func<float> width) where T : XenoComponent
+    {
+        node.Mods.Width = new Bindable<float>(width);
+        return node;
+    }
+
     public static T Height<T>(this T node, float height) where T : XenoComponent
     {
         node.Mods.Height = height;
+        return node;
+    }
+
+    public static T Height<T>(this T node, State<float> height) where T : XenoComponent
+    {
+        node.Mods.Height = Track(height);
+        return node;
+    }
+
+    public static T Height<T>(this T node, Func<float> height) where T : XenoComponent
+    {
+        node.Mods.Height = new Bindable<float>(height);
         return node;
     }
 

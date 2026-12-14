@@ -223,8 +223,9 @@ internal sealed class AndroidBackend : NativeBackend
             int width = vertical ? crossSize : Wrap;
             int height = vertical ? Wrap : crossSize;
 
-            if (mods?.Width is float w) width = Px(w);
-            if (mods?.Height is float h) height = Px(h);
+            // Initial sizes; computed sizes are kept up to date by ApplyCommon's effects.
+            if (mods?.Width is { } w) width = Px(w.Now);
+            if (mods?.Height is { } h) height = Px(h.Now);
             if (fixedMain is float main)
             {
                 if (vertical) height = Px(main);
@@ -252,8 +253,8 @@ internal sealed class AndroidBackend : NativeBackend
         }
 
         return new FrameLayout.LayoutParams(
-            mods?.Width is float fw ? Px(fw) : Match,
-            mods?.Height is float fh ? Px(fh) : Match);
+            mods?.Width is { } fw ? Px(fw.Now) : Match,
+            mods?.Height is { } fh ? Px(fh.Now) : Match);
     }
 
     private void ApplyTextStyle(TextView view, XenoComponent node)
@@ -261,10 +262,13 @@ internal sealed class AndroidBackend : NativeBackend
         var mods = node.ModifiersOrNull;
         if (mods == null)
             return;
-        if (mods.FontSize is float size)
-            view.SetTextSize(ComplexUnitType.Sp, size);
-        if (mods.Bold)
-            view.SetTypeface(view.Typeface, TypefaceStyle.Bold);
+        Binding.Apply(mods.FontSize, size => view.SetTextSize(ComplexUnitType.Sp, size));
+        if (mods.Bold is { } bold)
+        {
+            // The theme's typeface, bolded or not: a computed Bold can switch back and forth.
+            var typeface = view.Typeface;
+            Binding.Apply(bold, isBold => view.SetTypeface(typeface, isBold ? TypefaceStyle.Bold : TypefaceStyle.Normal));
+        }
         if (mods.TextColor is { } color)
             Binding.Apply(color, argb => view.SetTextColor(new Color(unchecked((int)argb))));
     }
@@ -275,9 +279,16 @@ internal sealed class AndroidBackend : NativeBackend
         if (mods == null)
             return;
 
-        var padding = mods.Padding;
-        if (!padding.IsZero)
-            view.SetPaddingRelative(Px(padding.Start), Px(padding.Top), Px(padding.End), Px(padding.Bottom));
+        // A zero constant keeps the platform's default padding (buttons); see Modifiers.HasPadding.
+        if (mods.HasPadding)
+            Binding.Apply(mods.Padding, padding =>
+                view.SetPaddingRelative(Px(padding.Start), Px(padding.Top), Px(padding.End), Px(padding.Bottom)));
+
+        // Constant sizes are set once in CreateLayoutParams; computed ones update the params in place.
+        if (mods.Width is { IsDynamic: true } width)
+            Binding.Apply(width, value => ResizeLayoutParams(view, Px(value), horizontal: true));
+        if (mods.Height is { IsDynamic: true } height)
+            Binding.Apply(height, value => ResizeLayoutParams(view, Px(value), horizontal: false));
 
         if (mods.Background.HasValue || mods.CornerRadius.HasValue)
             ApplyBackground(view, ripple: node is ButtonNode || mods.OnClick != null, mods);
@@ -295,13 +306,35 @@ internal sealed class AndroidBackend : NativeBackend
             view.ContentDescription = label;
     }
 
+    /// <summary>
+    /// Applies a computed width or height to a view already in its parent. Before insertion
+    /// there are no params yet and CreateLayoutParams reads the current value. A weighted
+    /// child keeps 0 along its parent's axis: the weight decides that size.
+    /// </summary>
+    private static void ResizeLayoutParams(View view, int px, bool horizontal)
+    {
+        if (view.LayoutParameters is not { } layout)
+            return;
+        if (layout is LinearLayout.LayoutParams { Weight: > 0 } && view.Parent is LinearLayout parent &&
+            (parent.Orientation == Android.Widget.Orientation.Horizontal) == horizontal)
+            return;
+
+        if (horizontal) layout.Width = px;
+        else layout.Height = px;
+        view.LayoutParameters = layout;
+    }
+
     private void ApplyBackground(View view, bool ripple, Modifiers mods)
     {
         var shape = new GradientDrawable();
-        if (mods.CornerRadius is float radius)
+        if (mods.CornerRadius is { } radius)
         {
-            shape.SetCornerRadius(radius * _density);
             view.ClipToOutline = true;
+            Binding.Apply(radius, value =>
+            {
+                shape.SetCornerRadius(value * _density);
+                view.InvalidateOutline();
+            });
         }
 
         if (mods.Background is { } background)

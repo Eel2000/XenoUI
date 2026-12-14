@@ -10,6 +10,12 @@ internal sealed class FakeView(string kind)
     public uint? Background { get; set; }
     public uint? TextColor { get; set; }
     public bool Visible { get; set; } = true;
+    public Thickness? Padding { get; set; }
+    public float? CornerRadius { get; set; }
+    public float? FontSize { get; set; }
+    public bool Bold { get; set; }
+    public float? Width { get; set; }
+    public float? Height { get; set; }
     public bool Enabled { get; set; } = true;
     public Action? Click { get; set; }
     public List<FakeView> Children { get; } = new();
@@ -127,6 +133,13 @@ internal sealed class FakeBackend : NativeBackend
         var mods = node.ModifiersOrNull;
         if (mods == null)
             return view;
+        if (mods.HasPadding)
+            Binding.Apply(mods.Padding, padding => view.Padding = padding);
+        Binding.Apply(mods.CornerRadius, radius => view.CornerRadius = radius);
+        Binding.Apply(mods.FontSize, size => view.FontSize = size);
+        Binding.Apply(mods.Bold, bold => view.Bold = bold);
+        Binding.Apply(mods.Width, width => view.Width = width);
+        Binding.Apply(mods.Height, height => view.Height = height);
         Binding.Apply(mods.Background, argb => view.Background = argb);
         Binding.Apply(mods.TextColor, argb => view.TextColor = argb);
         Binding.Apply(mods.Visible, visible => view.Visible = visible);

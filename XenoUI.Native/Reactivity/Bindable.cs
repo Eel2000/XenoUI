@@ -31,6 +31,12 @@ public readonly struct Bindable<T>
     /// <summary>Current value (tracked when dynamic and read inside an effect).</summary>
     public T Current => _compute != null ? _compute() : _value;
 
+    /// <summary>
+    /// Current value read without tracking: for decisions taken once while a view is
+    /// created (the initial size of layout params, whether a wrapper view is needed).
+    /// </summary>
+    public T Now => _compute != null ? Reactive.Untrack(_compute) : _value;
+
     public static implicit operator Bindable<T>(T value) => new(value);
 
     public static implicit operator Bindable<T>(State<T> state)
