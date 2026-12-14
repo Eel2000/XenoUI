@@ -1,0 +1,90 @@
+# Native runtime platforms: builds the Android and iOS backends and the sample.
+# Release builds are trimmed; trimming / AOT warnings fail the build (preview plan 0.11).
+name: native-platforms
+
+on:
+  push:
+    paths:
+      - "XenoUI.Native/**"
+      - "XenoUI.Native.Platforms/**"
+      - "samples/NativeSample/**"
+      - "Directory.Build.props"
+      - ".github/workflows/native-platforms.yml"
+  pull_request:
+    paths:
+      - "XenoUI.Native/**"
+      - "XenoUI.Native.Platforms/**"
+      - "samples/NativeSample/**"
+      - "Directory.Build.props"
+      - ".github/workflows/native-platforms.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  android:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: microsoft
+          java-version: "21"
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "11.0.x"
+          dotnet-quality: preview
+
+      - name: Install the Android workload
+        run: dotnet workload install android
+
+      - name: Install the Android SDK platform the workload targets
+        run: >
+          dotnet build samples/NativeSample -t:InstallAndroidDependencies
+          -f net11.0-android -p:XenoSkipIos=true
+          -p:AndroidSdkDirectory=$ANDROID_HOME -p:AcceptAndroidSDKLicenses=true
+
+      - name: Build the sample (Release, trimmed, warnings as errors for XenoUI)
+        run: >
+          dotnet build samples/NativeSample -c Release -f net11.0-android -p:XenoSkipIos=true
+          -p:AndroidSdkDirectory=$ANDROID_HOME
+          -p:WarningsAsErrors=IL2026%3BIL2046%3BIL2055%3BIL2057%3BIL2060%3BIL2067%3BIL2070%3BIL2072%3BIL2075%3BIL2087%3BIL2091%3BIL3050%3BIL3051
+
+  ios:
+    runs-on: macos-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "11.0.x"
+          dotnet-quality: preview
+
+      - name: Install the iOS workload
+        run: dotnet workload install ios
+
+      - name: Select the newest installed Xcode (.NET for iOS pins a minimum Xcode)
+        run: |
+          ls -d /Applications/Xcode*.app
+          newest=$(ls -d /Applications/Xcode_*.app | sort -V | tail -1)
+          sudo xcode-select -s "$newest"
+          xcodebuild -version
+
+      - name: Build the iOS backends
+        run: dotnet build XenoUI.Native.Platforms -c Release -f net11.0-ios -p:XenoSkipAndroid=true
+
+      # .NET 11 for iOS needs the iOS SDK of Xcode 27.2 to build an app (error MT180). The hosted
+      # macOS image has Xcode up to 26.6 today: the backends above still build, the app is
+      # skipped with a warning until an Xcode 27 is installed on the runner.
+      - name: Build the sample for the simulator
+        run: |
+          if ! ls -d /Applications/Xcode_27*.app >/dev/null 2>&1; then
+            echo "::warning::iOS sample build skipped: needs Xcode 27.2 (runner has $(xcodebuild -version | head -1))."
+            exit 0
+          fi
+          dotnet build samples/NativeSample -c Release -f net11.0-ios -p:XenoSkipAndroid=true -p:RuntimeIdentifier=iossimulator-arm64

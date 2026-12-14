@@ -1,7 +1,0 @@
-{
-  "configProperties": {
-    "System.GC.HeapHardLimit": 805306368,
-    "System.GC.RetainVM": false,
-    "System.GC.ConserveMemory": 7
-  }
-}
