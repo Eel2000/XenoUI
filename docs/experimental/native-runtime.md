@@ -1,166 +1,163 @@
-# Expérimentation : runtime natif XenoUI
+# Experiment: XenoUI native runtime
 
-> **Statut : exploration, branche `experimental/native-runtime`.** Rien ici n'engage le XenoUI principal
-> (rendu Skia, ECS/DOD, `Body()` reconstruit). Cette branche part de `feat/dotnet11-coreclr-android`
-> (.NET 11, CoreCLR sur Android) et conserve tout le code existant.
+> **Status: exploration, branch `experimental/native-runtime`.** Nothing here commits the main XenoUI
+> (Skia rendering, ECS/DOD, rebuilt `Body()`). This branch starts from `feat/dotnet11-coreclr-android`
+> (.NET 11, CoreCLR on Android).
 
-## 1. L'idée
+## 1. The idea
 
-Garder le DSL XenoUI que le développeur connaît (`Column`, `Text`, `Button`, `State<T>`…), mais au lieu de
-dessiner chaque pixel avec SkiaSharp, **le traduire en vrais contrôles natifs** :
+Keep the XenoUI DSL developers already know (`Column`, `Text`, `Button`, `State<T>`…), but instead of
+drawing every pixel with SkiaSharp, **translate it into real native controls**:
 
-- Android : `TextView`, `Button`, `EditText`… via les bindings **.NET for Android**, créés en code (pas de XML) ;
-- iOS : `UILabel`, `UIButton`, `UITextField`… via **.NET for iOS** (UIKit).
+- Android: `TextView`, `Button`, `EditText`… through the **.NET for Android** bindings, created in code (no XML);
+- iOS: `UILabel`, `UIButton`, `UITextField`… through **.NET for iOS** (UIKit).
 
-Le développeur n'écrit ni XML ni UIKit : il écrit du XenoUI. Le runtime joue le rôle du traducteur, comme
-Entity Framework traduit `FirstOrDefault()` en `SELECT … LIMIT 1`.
+Developers write neither XML nor UIKit: they write XenoUI. The runtime acts as the translator, the way
+Entity Framework translates `FirstOrDefault()` into `SELECT … LIMIT 1`.
 
-On s'appuie sur ce que Microsoft maintient déjà (runtime .NET/CoreCLR, bindings Android et iOS, outillage)
-pour ne maintenir que le DSL et le traducteur.
+We build on what Microsoft already maintains (the .NET/CoreCLR runtime, the Android and iOS bindings,
+the tooling) so that we only maintain the DSL and the translator.
 
-## 2. Ce que ça change par rapport au XenoUI actuel
+## 2. What changes compared to the current XenoUI
 
-| | XenoUI actuel | Runtime natif (expérimental) |
+| | Current XenoUI | Native runtime (experimental) |
 |---|---|---|
-| Rendu | SkiaSharp, moteur propre | Vues natives de la plateforme |
-| Modèle interne | ECS / DOD, scènes | Runtime léger : arbre de nœuds + liaisons |
-| Mise à jour | `Body()` reconstruit, scène remplacée | Mises à jour fines + diff à clés limité au structurel |
-| Accessibilité | Absente (P0) | Fournie par les vues natives (TalkBack, VoiceOver) |
-| Apparence | Identique sur toutes les plateformes | Native, donc différente selon la plateforme |
-| Effets sur mesure (ombres, transitions, overlays) | Dessinés par Skia | À refaire avec les API natives |
+| Rendering | SkiaSharp, own engine | The platform's native views |
+| Internal model | ECS / DOD, scenes | Lightweight runtime: node tree + bindings |
+| Updates | `Body()` rebuilt, scene replaced | Fine-grained updates + keyed diff for structure only |
+| Accessibility | Missing (P0) | Provided by native views (TalkBack, VoiceOver) |
+| Look | Identical on every platform | Native, so it differs per platform |
+| Custom effects (shadows, transitions, overlays) | Drawn by Skia | To be rebuilt with native APIs |
 
-Ce n'est **pas** le modèle de Jetpack Compose : Compose dessine lui-même sur le Canvas Android, comme le
-XenoUI actuel. Le modèle visé est plus proche de React Native (Fabric) ou des handlers .NET MAUI, mais sans
-dépendre de MAUI.
+This is **not** the Jetpack Compose model: Compose draws on the Android Canvas itself, like the current
+XenoUI. The target model is closer to React Native (Fabric) or .NET MAUI handlers, without depending on MAUI.
 
-## 3. Architecture en couches
+## 3. Layered architecture
 
 ```text
 ┌──────────────────────────────────────────────┐
-│ 1. DSL XenoUI (inchangé pour le développeur)  │  Column, Row, Text, Button, State<T>
+│ 1. XenoUI DSL (unchanged for developers)      │  Column, Row, Text, Button, State<T>
 ├──────────────────────────────────────────────┤
-│ 2. Générateur Roslyn (compilation)            │  templates de création + liaisons, sans réflexion
+│ 2. Roslyn generator (compile time)            │  mount templates + bindings, no reflection
 ├──────────────────────────────────────────────┤
-│ 3. Runtime XenoUI (.NET)                      │  nœuds, liaisons fines, diff à clés, layout
+│ 3. XenoUI runtime (.NET)                      │  nodes, fine-grained bindings, keyed diff
 ├───────────────────────┬──────────────────────┤
-│ 4a. Mount Android     │ 4b. Mount iOS        │  un "mapper" par contrôle
+│ 4a. Android mount     │ 4b. iOS mount        │  one "mapper" per control
 │ .NET for Android      │ .NET for iOS (UIKit) │
 └───────────────────────┴──────────────────────┘
 ```
 
 ### 3.1 DSL
 
-Le DSL reste le contrat public. Une description d'écran (aujourd'hui `Body()`, le nom pourra changer)
-reste nécessaire : un diff ou une liaison a toujours besoin d'une description de départ. La différence est
-qu'elle n'est **plus réexécutée** à chaque changement d'état.
+The DSL remains the public contract. A screen description (today `Body()`, the name may change) is still
+needed: a diff or a binding always needs a starting description. The difference is that it is **no longer
+re-run** on every state change.
 
-### 3.2 Runtime : modèle hybride
+### 3.2 Runtime: hybrid model
 
-Direction retenue : **fin pour les propriétés, diff à clés pour le structurel.**
+Chosen direction: **fine-grained for properties, keyed diff for structure.**
 
-- **Propriétés (modèle SolidJS)** : la description s'exécute une fois. Chaque `State<T>` est lié à une seule
-  propriété native (`textView.Text`, `label.Text`, couleur, visibilité…). Un changement d'état = une
-  affectation, sans arbre ni diff.
-- **Structure (modèle React/Fabulous, localisé)** : conditions (`If`), listes (`ForEach`) et changements de
-  page produisent un petit sous-arbre comparé par clé à l'ancien ; seules les vues ajoutées, déplacées ou
-  supprimées sont touchées.
+- **Properties (SolidJS model)**: the description runs once. Each `State<T>` is bound to a single native
+  property (`textView.Text`, `label.Text`, color, visibility…). A state change is one assignment, with no
+  tree and no diff.
+- **Structure (React/Fabulous model, localized)**: conditions (`Show`), lists (`ForEach`) and page changes
+  produce a small subtree compared by key with the previous one; only added, moved or removed views are touched.
 
-Pas d'ECS ni de tables DOD dans ce runtime.
+No ECS and no DOD tables in this runtime.
 
-### 3.3 Layout : natif (décidé)
+### 3.3 Layout: native (decided)
 
-Le layout est **natif** : `LinearLayout`, `FrameLayout` ou `ConstraintLayout` sur Android ; `UIStackView` et
-Auto Layout sur iOS. Le moteur de layout XenoUI n'est pas utilisé dans cette expérimentation. On accepte
-que le rendu diffère légèrement d'une plateforme à l'autre : c'est le prix du natif.
+Layout is **native**: `LinearLayout`, `FrameLayout` or `ConstraintLayout` on Android; `UIStackView` and
+Auto Layout on iOS. The XenoUI layout engine is not used in this experiment. We accept that rendering
+differs slightly between platforms: that is the price of native.
 
-### 3.4 Mount : mappers par contrôle
+### 3.4 Mount: one mapper per control
 
-Pour chaque contrôle du DSL, un mapper par plateforme : création de la vue native, liste des propriétés
-liables et leur setter, abonnement aux événements (clic, saisie). Exemple : `Text` → `TextView` / `UILabel`.
+For each DSL control, one mapper per platform: creation of the native view, the list of bindable properties
+and their setters, event subscriptions (click, input). Example: `Text` → `TextView` / `UILabel`.
 
-### 3.5 Générateur Roslyn
+### 3.5 Roslyn generator
 
-Un générateur source ne peut qu'**ajouter** du code ; il ne réécrit pas une méthode existante. Deux leviers :
+A source generator can only **add** code; it does not rewrite an existing method. Two levers:
 
-- générer, pour chaque page, le code de création des vues et le câblage des `State` (pas de réflexion,
-  compatible AOT/trimming) ;
-- utiliser les **interceptors** (API stable depuis Roslyn 4.12 / SDK .NET 9) pour remplacer les appels
-  `Column(...)`, `Text(...)` par des versions spécialisées.
+- generate, for each page, the code that creates the views and wires the `State`s (no reflection,
+  AOT/trimming compatible);
+- use **interceptors** (stable API since Roslyn 4.12 / .NET 9 SDK) to replace `Column(...)`, `Text(...)`
+  calls with specialized versions.
 
-Le générateur est un optimiseur : le runtime doit fonctionner sans lui (mode interprété) pour le débogage
-et les aperçus.
+The generator is an optimizer: the runtime must work without it (interpreted mode) for debugging and previews.
 
-## 4. Coûts et contraintes
+## 4. Costs and constraints
 
-### 4.1 JNI sur Android
+### 4.1 JNI on Android
 
-Les API .NET for Android (`TextView`, `Button`…) sont elles-mêmes des wrappers JNI : chaque
-`textView.Text = …` traverse JNI. Réutiliser .NET for Android **cache** JNI, il ne le supprime pas. C'est le
-même coût que toute application .NET for Android classique, donc acceptable, à condition de :
+The .NET for Android APIs (`TextView`, `Button`…) are themselves JNI wrappers: every `textView.Text = …`
+crosses JNI. Reusing .NET for Android **hides** JNI, it does not remove it. It is the same cost as any
+regular .NET for Android app, so it is acceptable, provided that we:
 
-- ne toucher une vue que si la valeur change réellement ;
-- regrouper les mises à jour par frame ;
-- créer les vues en code (pas d'inflation XML).
+- only touch a view when the value actually changes;
+- batch updates per frame;
+- create views in code (no XML inflation).
 
-Sur iOS, les appels Objective-C directs sont nettement moins chers.
+On iOS, direct Objective-C calls are significantly cheaper.
 
 ### 4.2 GC
 
-- jamais de reconstruction de l'arbre DSL à chaque changement d'état ;
-- `State<T>` générique, pas de boxing ni d'`object` dans les chemins chauds, closures évitées ;
-- Android : chaque vue native a un objet pair côté .NET, et le GC coordonne les deux machines virtuelles.
-  Garder peu de pairs, les réutiliser (listes recyclées) et les libérer (`Dispose`) proprement.
+- never rebuild the DSL tree on a state change;
+- generic `State<T>`, no boxing or `object` on hot paths, avoid closures;
+- Android: every native view has a peer object on the .NET side, and the GC coordinates both virtual
+  machines. Keep few peers, reuse them (recycled lists) and release them (`Dispose`) properly.
 
-### 4.3 SDK tiers (Firebase, etc.)
+### 4.3 Third-party SDKs (Firebase, etc.)
 
-- bindings NuGet existants quand ils sont maintenus ;
-- sinon **Native Library Interop** (slim bindings) : une fine couche Kotlin/Swift qui n'expose que le
-  nécessaire avec des types simples, liée à .NET.
+- existing NuGet bindings when they are maintained;
+- otherwise **Native Library Interop** (slim bindings): a thin Kotlin/Swift layer that exposes only what is
+  needed with simple types, bound to .NET.
 
-## 5. Travaux comparables
+## 5. Related work
 
-- **Comet** (Microsoft, maui-labs) : DSL C# fluide, signals, générateurs Roslyn ; repose sur les handlers MAUI.
-- **MauiReactor** : composants MVU au-dessus de .NET MAUI.
-- **Fabulous** : MVU en F# (modèle Elm), diff d'arbre appliqué aux contrôles MAUI / Avalonia.
-- **React Native (Fabric)** : arbre d'ombre, layout Yoga, montage sur vues natives.
-- **SolidJS** : pas de DOM virtuel, templates compilés et réactions fines.
+- **Comet** (Microsoft, maui-labs): fluent C# DSL, signals, Roslyn generators; built on MAUI handlers.
+- **MauiReactor**: MVU components on top of .NET MAUI.
+- **Fabulous**: MVU in F# (Elm model), tree diff applied to MAUI / Avalonia controls.
+- **React Native (Fabric)**: shadow tree, Yoga layout, mounting onto native views.
+- **SolidJS**: no virtual DOM, compiled templates and fine-grained reactions.
 
-Différence visée par XenoUI : pas de dépendance à MAUI, liaisons fines par défaut, générateur au centre.
+What sets XenoUI apart: no MAUI dependency, fine-grained bindings by default, the generator at the center.
 
-## 6. Prototype proposé (étape 1)
+## 6. Proposed prototype (step 1)
 
-Android uniquement :
+Android only:
 
-1. Compteur : `Column`, `Text` lié à un `State<int>`, `Button`.
-2. Mappers écrits à la main (`TextView`, `Button`, `LinearLayout`).
-3. Liaison fine `State<T>` → propriété native.
-4. Mesures : nombre d'appels JNI par changement d'état, allocations par mise à jour.
-5. Puis : `If` et `ForEach` avec diff à clés, et un premier générateur.
+1. Counter: `Column`, `Text` bound to a `State<int>`, `Button`.
+2. Hand-written mappers (`TextView`, `Button`, `LinearLayout`).
+3. Fine-grained `State<T>` → native property binding.
+4. Measurements: JNI calls per state change, allocations per update.
+5. Then: `Show` and `ForEach` with a keyed diff, and a first generator.
 
-## 7. Décisions
+## 7. Decisions
 
-Principe directeur : **tout reste natif.**
+Guiding principle: **everything stays native.**
 
-| Sujet | Décision |
+| Topic | Decision |
 |---|---|
-| Layout | Natif (conteneurs Android, `UIStackView` / Auto Layout sur iOS) |
-| Navigation | Native : Activity/Fragment sur Android, `UINavigationController` et équivalents sur iOS |
-| Thèmes et styles | Natifs : thèmes Material/AppCompat sur Android, apparence UIKit sur iOS |
-| Mise à jour | Hybride : liaisons fines pour les propriétés, diff à clés pour le structurel |
-| Aperçus `[Preview]` | Rendu headless **avec de vraies vues natives**, à partir de la description produite par le runtime (à concevoir, § 8) |
+| Layout | Native (Android containers, `UIStackView` / Auto Layout on iOS) |
+| Navigation | Native: Activity/Fragment on Android, `UINavigationController` and equivalents on iOS |
+| Themes and styles | Native: Material/AppCompat themes on Android, UIKit appearance on iOS |
+| Updates | Hybrid: fine-grained bindings for properties, keyed diff for structure |
+| `[Preview]` previews | Headless rendering **with real native views**, from the description produced by the runtime (to be designed, § 8) |
 
-## 8. Aperçus : piste à étudier
+## 8. Previews: an avenue to explore
 
-Le runtime produit une description de la vue (arbre de nœuds et propriétés) indépendante de la
-plateforme. C'est un gros avantage pour les aperçus : la description peut être produite sans appareil,
-puis rendue par de vraies vues natives dans un environnement headless.
+The runtime produces a platform-independent view description (a tree of nodes and properties). That is a
+big advantage for previews: the description can be produced without a device, then rendered by real
+native views in a headless environment.
 
-Pistes à évaluer :
+Options to evaluate:
 
-- **Android** : rendre la description sur la JVM de bureau avec layoutlib, la bibliothèque de rendu
-  utilisée par Android Studio (et par Paparazzi pour les captures sans émulateur). La description serait
-  sérialisée côté .NET, puis rejouée par un petit hôte Kotlin qui crée les vues Android correspondantes.
-- **iOS** : rendu dans le simulateur (capture d'écran d'une vue UIKit hors écran), ce qui exige un Mac.
+- **Android**: render the description on the desktop JVM with layoutlib, the rendering library used by
+  Android Studio (and by Paparazzi for emulator-free snapshots). The description would be serialized on the
+  .NET side, then replayed by a small Kotlin host that creates the matching Android views.
+- **iOS**: render in the simulator (snapshot of an offscreen UIKit view), which requires a Mac.
 
-Questions : format de sérialisation de la description, fidélité des thèmes natifs dans le rendu headless,
-délai de rafraîchissement acceptable dans l'IDE.
+Open questions: serialization format of the description, fidelity of native themes in headless rendering,
+acceptable refresh latency in the IDE.
