@@ -38,7 +38,7 @@ public abstract class XenoActivity : Activity
         Reactive.Dispatcher = new AndroidDispatcher();
 
         var root = new FrameLayout(this);
-        root.SetOnApplyWindowInsetsListener(new SystemBarsInsetsListener(this));
+        root.SetOnApplyWindowInsetsListener(new SystemBarsInsetsListener());
         SetContentView(root);
 
         var app = CreateApp();
@@ -133,11 +133,12 @@ public abstract class XenoActivity : Activity
     }
 
     /// <summary>
-    /// Edge-to-edge (enforced from Android 15): pads the page area so content stays clear
-    /// of the navigation bar and the keyboard. The status bar is left to the action bar
-    /// when the theme has one.
+    /// Edge-to-edge (enforced for apps targeting API 35+ on Android 15+): pads the page area
+    /// so content stays clear of the status bar, the action bar, the navigation bar and the
+    /// keyboard. With an action bar, the framework's action bar container already adds the
+    /// bar's height to the top inset it passes down, so the insets are applied as given.
     /// </summary>
-    private sealed class SystemBarsInsetsListener(Activity activity) : Java.Lang.Object, View.IOnApplyWindowInsetsListener
+    private sealed class SystemBarsInsetsListener : Java.Lang.Object, View.IOnApplyWindowInsetsListener
     {
         public WindowInsets OnApplyWindowInsets(View view, WindowInsets insets)
         {
@@ -155,8 +156,7 @@ public abstract class XenoActivity : Activity
 #pragma warning restore CA1422
             }
 
-            bool actionBarShown = activity.ActionBar?.IsShowing == true;
-            view.SetPadding(left, actionBarShown ? 0 : top, right, bottom);
+            view.SetPadding(left, top, right, bottom);
             return insets;
         }
     }
