@@ -166,3 +166,24 @@ internal sealed class QueuedDispatcher : IUiDispatcher
             _queue.Dequeue()();
     }
 }
+
+/// <summary>
+/// Dispatcher whose UI thread is the thread that created it: work posted from other
+/// threads waits until <see cref="RunPending"/> runs it on that thread.
+/// </summary>
+internal sealed class ThreadedDispatcher : IUiDispatcher
+{
+    private readonly int _uiThread = Environment.CurrentManagedThreadId;
+    private readonly System.Collections.Concurrent.ConcurrentQueue<Action> _queue = new();
+    public bool IsOnUiThread => Environment.CurrentManagedThreadId == _uiThread;
+    public void Post(Action action) => _queue.Enqueue(action);
+    public void ScheduleFlush() => _queue.Enqueue(Reactive.Flush);
+
+    public void RunPending()
+    {
+        if (!IsOnUiThread)
+            throw new InvalidOperationException("RunPending must run on the UI thread.");
+        while (_queue.TryDequeue(out var action))
+            action();
+    }
+}

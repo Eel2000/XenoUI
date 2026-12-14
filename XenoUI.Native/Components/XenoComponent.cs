@@ -46,6 +46,14 @@ public sealed class Modifiers
     public Action? OnClick { get; set; }
     /// <summary>Label read by TalkBack / VoiceOver.</summary>
     public string? AccessibilityLabel { get; set; }
+
+    /// <summary>A copy of these modifiers without <see cref="Visible"/>.</summary>
+    internal Modifiers CloneWithoutVisible()
+    {
+        var copy = (Modifiers)MemberwiseClone();
+        copy.Visible = null;
+        return copy;
+    }
 }
 
 /// <summary>
@@ -62,6 +70,9 @@ public abstract class XenoComponent
 
     /// <summary>Modifiers if any were set; never allocates.</summary>
     public Modifiers? ModifiersOrNull => _modifiers;
+
+    /// <summary>Replaces the modifiers (runtime-built helper nodes only).</summary>
+    internal void UseModifiers(Modifiers? modifiers) => _modifiers = modifiers;
 
     /// <summary>
     /// True when the component wants to take the free space of its page or parent

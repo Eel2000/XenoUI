@@ -26,6 +26,30 @@ var tests = new (string Name, Action Body)[]
     ("LazyColumn re-binds recycled rows", LazyColumnRebindsRows),
     ("navigation renders pages and disposes popped ones", NavigationLifecycle),
     ("an effect that loops is reported", RunawayLoopIsReported),
+    // ADR-011 §2.5: effect failures
+    ("a throwing effect does not block the others", ThrowingEffectDoesNotBlockOthers),
+    ("a failed effect retries on the next change", FailedEffectRetries),
+    ("effect failures go to the unhandled-exception handler", FailuresGoToHandler),
+    ("a runaway loop leaves effects re-runnable", RunawayLoopRecovers),
+    ("an effect keeps one subscription per state across runs", EffectSubscriptionsAreStable),
+    // ADR-011 §2.2: off-thread writes
+    ("off-thread writes are applied on the UI thread in order", OffThreadWritesArePosted),
+    ("concurrent off-thread updates are not lost", ConcurrentUpdatesAreNotLost),
+    ("equality is checked when an off-thread write is applied", EqualityCheckedAtApply),
+    ("SetAsync completes once the value is applied", SetAsyncCompletesAfterApply),
+    ("an off-thread batch runs on the UI thread", OffThreadBatchIsPosted),
+    // ADR-011 §2.6: rows bound during a flush
+    ("a row bound during a flush is up to date", RowBoundDuringFlushIsUpToDate),
+    // Lists
+    ("lazy list ids are unique for colliding string keys", LazyIdsAreUniqueForStrings),
+    ("a duplicate key leaves the list untouched", DuplicateKeyLeavesListUntouched),
+    // Plan 0.10: Show + Visible
+    ("Visible on a Show folds into its condition", VisibleOnShowFoldsIntoCondition),
+    // Plan 0.6: ownership
+    ("no live effect after a page is popped", NoLiveEffectAfterPagePop),
+    ("no live effect after Show hides its branch", NoLiveEffectAfterShowHides),
+    ("no live effect after ForEach removes items", NoLiveEffectAfterForEachRemove),
+    ("no live effect after lazy rows are disposed", NoLiveEffectAfterRowDispose),
 };
 
 int failed = 0;
@@ -272,7 +296,9 @@ static void LazyColumnRebindsRows()
         backend.Mount(LazyColumn(items, i => i.Id, item => Text(() => item.Value.Label))));
     var source = view.Source!;
     Equal(1000, source.Count);
-    Equal(42L, source.GetItemId(42));
+    long id42 = source.GetItemId(42);
+    Equal(id42, source.GetItemId(42));
+    True(source.GetItemId(43) != id42, "different keys share an id");
 
     var row = source.CreateRow(backend, 0);
     var rowView = (FakeView)row.View;
@@ -288,6 +314,311 @@ static void LazyColumnRebindsRows()
     Equal(1, source.Count);
     row.Bind(0);
     Equal("seul", rowView.Text);
+}
+
+// ── ADR-011: effect failures ─────────────────────────────────────────────
+
+static void ThrowingEffectDoesNotBlockOthers()
+{
+    var dispatcher = new QueuedDispatcher();
+    Reactive.Dispatcher = dispatcher;
+    var s = UseState(0);
+    int before = 0, after = 0;
+    _ = new Effect(() => { _ = s.Value; before++; });
+    _ = new Effect(() => { if (s.Value == 1) throw new InvalidOperationException("boom"); });
+    _ = new Effect(() => { _ = s.Value; after++; });
+
+    s.Value = 1;
+    Throws<InvalidOperationException>(dispatcher.RunPending);
+    Equal(2, before);
+    Equal(2, after);
+
+    // Nothing is stuck dirty: the next change runs everyone again.
+    s.Value = 2;
+    dispatcher.RunPending();
+    Equal(3, before);
+    Equal(3, after);
+}
+
+static void FailedEffectRetries()
+{
+    Reactive.UnhandledException = _ => { };
+    var a = UseState(0);
+    var b = UseState(0);
+    int runs = 0, seen = -1;
+    _ = new Effect(() =>
+    {
+        runs++;
+        if (a.Value == 1) throw new InvalidOperationException("fails before reading b");
+        seen = b.Value;
+    });
+    Equal(2, a.ObserverCount + b.ObserverCount);
+
+    a.Value = 1;               // fails before reading b: b is still observed
+    Equal(2, runs);
+    Equal(1, b.ObserverCount);
+    b.Value = 5;               // retried through the kept dependency
+    Equal(3, runs);
+    a.Value = 0;
+    Equal(5, seen);
+}
+
+static void FailuresGoToHandler()
+{
+    var errors = new List<Exception>();
+    Reactive.UnhandledException = errors.Add;
+    var s = UseState(0);
+    _ = new Effect(() => { if (s.Value > 0) throw new FormatException("one"); });
+    _ = new Effect(() => { if (s.Value > 0) throw new FormatException("two"); });
+    s.Value = 1;
+    Equal(2, errors.Count);
+}
+
+static void RunawayLoopRecovers()
+{
+    var s = UseState(0);
+    var stop = UseState(false);
+    var other = UseState(0);
+    int otherRuns = 0, loopRuns = 0;
+    _ = new Effect(() => { _ = other.Value; otherRuns++; });
+
+    Throws<InvalidOperationException>(() =>
+        _ = new Effect(() => { loopRuns++; if (!stop.Value) s.Value = s.Value + 1; }));
+
+    // The dropped queue left nothing dirty: both effects react to later changes.
+    int before = loopRuns;
+    stop.Value = true;
+    Equal(before + 1, loopRuns);
+    other.Value = 1;
+    Equal(2, otherRuns);
+}
+
+static void EffectSubscriptionsAreStable()
+{
+    var s = UseState(0);
+    _ = new Effect(() => { _ = s.Value; _ = s.Value; });
+    for (int i = 1; i <= 5; i++) s.Value = i;
+    Equal(1, s.ObserverCount);
+}
+
+// ── ADR-011: off-thread writes ───────────────────────────────────────────
+
+static void OffThreadWritesArePosted()
+{
+    var ui = new ThreadedDispatcher();
+    Reactive.Dispatcher = ui;
+    var s = UseState(0);
+    var seen = new List<int>();
+    _ = new Effect(() => seen.Add(s.Value));
+
+    OnWorker(() => { s.Value = 1; s.Value = 2; s.Value = 3; });
+    Equal(0, s.Peek());        // not applied before the UI thread runs
+    ui.RunPending();
+    Equal(3, s.Peek());
+    Equal("0,3", string.Join(",", seen));
+}
+
+static void ConcurrentUpdatesAreNotLost()
+{
+    var ui = new ThreadedDispatcher();
+    Reactive.Dispatcher = ui;
+    var s = UseState(0);
+    var workers = Enumerable.Range(0, 8)
+        .Select(_ => new Thread(() => { for (int i = 0; i < 10_000; i++) s.Update(x => x + 1); }))
+        .ToArray();
+    foreach (var w in workers) w.Start();
+    foreach (var w in workers) w.Join();
+    ui.RunPending();
+    Equal(80_000, s.Peek());
+}
+
+static void EqualityCheckedAtApply()
+{
+    var ui = new ThreadedDispatcher();
+    Reactive.Dispatcher = ui;
+    var s = UseState("A");
+    OnWorker(() => { s.Value = "B"; s.Value = "A"; });
+    ui.RunPending();
+    Equal("A", s.Peek());
+}
+
+static void SetAsyncCompletesAfterApply()
+{
+    var ui = new ThreadedDispatcher();
+    Reactive.Dispatcher = ui;
+    var s = UseState(0);
+    Task? task = null;
+    OnWorker(() => task = s.SetAsync(7));
+    True(!task!.IsCompleted, "completed before the UI thread applied it");
+    ui.RunPending();
+    True(task.Wait(TimeSpan.FromSeconds(5)), "never completed");
+    Equal(7, s.Peek());
+}
+
+static void OffThreadBatchIsPosted()
+{
+    var ui = new ThreadedDispatcher();
+    Reactive.Dispatcher = ui;
+    var a = UseState(0);
+    var b = UseState(0);
+    int runs = 0;
+    _ = new Effect(() => { _ = a.Value + b.Value; runs++; });
+    OnWorker(() => Reactive.Batch(() => { a.Value = 1; b.Value = 2; }));
+    ui.RunPending();
+    Equal(2, runs);
+    Equal(3, a.Peek() + b.Peek());
+}
+
+// ── ADR-011: rows bound during a flush ───────────────────────────────────
+
+static void RowBoundDuringFlushIsUpToDate()
+{
+    var dispatcher = new QueuedDispatcher();
+    Reactive.Dispatcher = dispatcher;
+    var backend = new FakeBackend();
+    var items = UseList(Enumerable.Range(0, 10).Select(i => new Item(i, $"item {i}")));
+    var view = (FakeView)new Owner().Run(() =>
+        backend.Mount(LazyColumn(items, i => i.Id, item => Text(() => item.Value.Label))));
+    var source = view.Source!;
+    var row = source.CreateRow(backend, 0);
+    var rowView = (FakeView)row.View;
+
+    // A platform that lays out synchronously asks for the row inside a flush (iOS LayoutIfNeeded).
+    var trigger = UseState(0);
+    string? textAtBind = null;
+    _ = new Effect(() =>
+    {
+        if (trigger.Value == 0) return;
+        row.Bind(7);
+        textAtBind = rowView.Text;
+    });
+    trigger.Value = 1;
+    dispatcher.RunPending();
+    Equal("item 7", textAtBind);
+}
+
+// ── Lists ────────────────────────────────────────────────────────────────
+
+static void LazyIdsAreUniqueForStrings()
+{
+    // "Aa" and "BB" have the same string hash code in .NET's non-randomized hashing;
+    // ids must not depend on hash codes at all.
+    var backend = new FakeBackend();
+    var keys = new[] { "Aa", "BB", "AaAa", "BBBB", "AaBB", "BBAa" };
+    var items = UseList(keys);
+    var view = (FakeView)new Owner().Run(() =>
+        backend.Mount(LazyColumn(items, k => k, k => Text(() => k.Value))));
+    var source = view.Source!;
+    var ids = Enumerable.Range(0, keys.Length).Select(source.GetItemId).ToHashSet();
+    Equal(keys.Length, ids.Count);
+
+    long kept = source.GetItemId(1);
+    items.Value = new[] { "BB", "new" };
+    Equal(kept, source.GetItemId(0));
+    True(source.GetItemId(1) != kept, "new key reused an id");
+}
+
+static void DuplicateKeyLeavesListUntouched()
+{
+    var backend = new FakeBackend();
+    var items = UseList(new Item(1, "a"), new Item(2, "b"));
+    var column = (FakeView)new Owner().Run(() =>
+        backend.Mount(ForEach(items, i => i.Id, item => Text(() => item.Value.Label))));
+    var before = string.Join(",", column.Children.Select(c => c.Text));
+
+    Throws<InvalidOperationException>(() =>
+        items.Value = new[] { new Item(1, "changed"), new Item(3, "c"), new Item(1, "dup") });
+    Equal(before, string.Join(",", column.Children.Select(c => c.Text)));
+    Equal(0, backend.Inserts - 2);
+
+    items.Value = new[] { new Item(2, "b"), new Item(3, "c") };
+    Equal("b,c", string.Join(",", column.Children.Select(c => c.Text)));
+}
+
+// ── Plan 0.10: Show + Visible ────────────────────────────────────────────
+
+static void VisibleOnShowFoldsIntoCondition()
+{
+    var backend = new FakeBackend();
+    var when = UseState(true);
+    var visible = UseState(false);
+    var slot = (FakeView)new Owner().Run(() =>
+        backend.Mount(Show(when, () => Text("content")).Visible(visible).Background(0xFF00FF00)));
+
+    // The slot does not carry the visibility modifier; other modifiers still apply.
+    Equal(0xFF00FF00u, slot.Background);
+    True(slot.Visible, "slot visibility driven by the modifier");
+    Equal(0, slot.Children.Count);
+
+    visible.Value = true;
+    Equal(1, slot.Children.Count);
+    when.Value = false;
+    Equal(0, slot.Children.Count);
+    when.Value = true;
+    visible.Value = false;
+    Equal(0, slot.Children.Count);
+}
+
+// ── Plan 0.6: ownership ──────────────────────────────────────────────────
+
+static void NoLiveEffectAfterPagePop()
+{
+    var backend = new FakeBackend();
+    var app = new TestApp();
+    var host = new FakeHost(app, backend);
+    app.AttachHost(host);
+    app.Navigate(new HomeTestPage());
+    int baseline = Reactive.LiveEffectCount;
+
+    app.Navigate(new HeavyPage());
+    True(Reactive.LiveEffectCount > baseline, "the page created no effects");
+    app.GoBack();
+    Equal(baseline, Reactive.LiveEffectCount);
+}
+
+static void NoLiveEffectAfterShowHides()
+{
+    var backend = new FakeBackend();
+    var when = UseState(true);
+    var count = UseState(0);
+    new Owner().Run(() => backend.Mount(
+        Show(when, () => Column(Text(() => $"{count.Value}"), Text(() => $"{count.Value * 2}")))));
+    int shown = Reactive.LiveEffectCount;
+    when.Value = false;
+    Equal(shown - 2, Reactive.LiveEffectCount);
+    Equal(0, count.ObserverCount);
+}
+
+static void NoLiveEffectAfterForEachRemove()
+{
+    var backend = new FakeBackend();
+    var items = UseList(new Item(1, "a"), new Item(2, "b"), new Item(3, "c"));
+    new Owner().Run(() => backend.Mount(ForEach(items, i => i.Id, item => Text(() => item.Value.Label))));
+    int full = Reactive.LiveEffectCount;
+    items.Value = new[] { new Item(2, "b") };
+    Equal(full - 2, Reactive.LiveEffectCount);
+}
+
+static void NoLiveEffectAfterRowDispose()
+{
+    var backend = new FakeBackend();
+    var items = UseList(Enumerable.Range(0, 5).Select(i => new Item(i, $"item {i}")));
+    var view = (FakeView)new Owner().Run(() =>
+        backend.Mount(LazyColumn(items, i => i.Id, item => Text(() => item.Value.Label))));
+    int baseline = Reactive.LiveEffectCount;
+    var rows = Enumerable.Range(0, 3).Select(i => view.Source!.CreateRow(backend, i)).ToList();
+    Equal(baseline + 3, Reactive.LiveEffectCount);
+    foreach (var row in rows) row.Dispose();
+    Equal(baseline, Reactive.LiveEffectCount);
+}
+
+static void OnWorker(Action action)
+{
+    Exception? error = null;
+    var thread = new Thread(() => { try { action(); } catch (Exception ex) { error = ex; } });
+    thread.Start();
+    thread.Join();
+    if (error != null) throw error;
 }
 
 // ── App and navigation ──────────────────────────────────────────────────
@@ -325,6 +656,25 @@ static void Equal<T>(T expected, T actual)
         throw new InvalidOperationException($"Expected '{expected}', got '{actual}'.");
 }
 
+static void True(bool condition, string message)
+{
+    if (!condition)
+        throw new InvalidOperationException(message);
+}
+
+static void Throws<TException>(Action action) where TException : Exception
+{
+    try
+    {
+        action();
+    }
+    catch (TException)
+    {
+        return;
+    }
+    throw new InvalidOperationException($"Expected {typeof(TException).Name}.");
+}
+
 static void Same(object expected, object actual)
 {
     if (!ReferenceEquals(expected, actual))
@@ -349,4 +699,18 @@ internal sealed class DetailPage : XenoPage
     public bool Destroyed { get; private set; }
     public override XenoComponent Body() => Column(Text($"{Clicks} clics"), Button("+", () => Clicks.Value++));
     public override void OnDestroy() => Destroyed = true;
+}
+
+/// <summary>A page with reactive text, a condition, a keyed list and a lazy list.</summary>
+internal sealed class HeavyPage : XenoPage
+{
+    private readonly State<int> _count = UseState(0);
+    private readonly State<bool> _open = UseState(true);
+    private readonly State<IReadOnlyList<Item>> _items = UseList(new Item(1, "a"), new Item(2, "b"));
+
+    public override XenoComponent Body() => Column(
+        Text(() => $"{_count.Value}"),
+        Show(_open, () => Text(() => $"open {_count.Value}")),
+        ForEach(_items, i => i.Id, item => Text(() => item.Value.Label)),
+        LazyColumn(_items, i => i.Id, item => Text(() => item.Value.Label)).Visible(() => _count.Value >= 0));
 }

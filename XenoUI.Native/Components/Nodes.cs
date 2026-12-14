@@ -98,16 +98,31 @@ public sealed class ShowNode(Func<bool> when, Func<XenoComponent> content, Func<
     public Func<XenoComponent> Content { get; } = content;
     public Func<XenoComponent>? Otherwise { get; } = otherwise;
 
+    /// <remarks>
+    /// <c>.Visible()</c> on a <c>Show</c> is folded into its condition: the branch is shown
+    /// when the condition and the visibility are both true. The slot itself is created
+    /// without the visibility modifier, so only the slot's content drives its native
+    /// visibility and the two never fight over the same view property.
+    /// </remarks>
     protected internal override object MountWith(NativeBackend backend)
     {
-        var slot = backend.CreateSlot(this);
+        var visible = ModifiersOrNull?.Visible;
+        XenoComponent slotNode = this;
+        if (visible.HasValue)
+        {
+            var plain = new SlotNode();
+            plain.UseModifiers(ModifiersOrNull!.CloneWithoutVisible());
+            slotNode = plain;
+        }
+
+        var slot = backend.CreateSlot(slotNode);
         var parentOwner = Owner.Current;
         Owner? branchOwner = null;
         int shown = -1;
 
         _ = new Effect(() =>
         {
-            int next = When() ? 1 : 0;
+            int next = When() && (visible?.Current ?? true) ? 1 : 0;
             if (next == shown)
                 return;
             shown = next;
@@ -134,4 +149,11 @@ public sealed class ShowNode(Func<bool> when, Func<XenoComponent> content, Func<
 
         return slot;
     }
+}
+
+/// <summary>Carries the modifiers of a <see cref="ShowNode"/> slot; never mounted on its own.</summary>
+internal sealed class SlotNode : XenoComponent
+{
+    protected internal override object MountWith(NativeBackend backend) =>
+        throw new InvalidOperationException("A slot node is created by its Show and is not mounted directly.");
 }

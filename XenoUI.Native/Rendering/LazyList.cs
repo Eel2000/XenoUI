@@ -41,6 +41,10 @@ public sealed class LazyColumnNode<T, TKey>(
 {
     private IReadOnlyList<T> _snapshot = Array.Empty<T>();
     private Owner? _owner;
+    private readonly Dictionary<TKey, long> _ids = new();
+    private readonly HashSet<TKey> _live = new();
+    private readonly List<TKey> _stale = new();
+    private long _lastId;
 
     public State<IReadOnlyList<T>> Items { get; } = items;
     public Func<T, TKey> Key { get; } = key;
@@ -52,18 +56,38 @@ public sealed class LazyColumnNode<T, TKey>(
 
     public int Count => _snapshot.Count;
 
+    /// <summary>
+    /// Stable id for the key at <paramref name="position"/>. Ids come from a key-to-id table,
+    /// not from hash codes, so two keys never share an id; ids of keys that left the list
+    /// are dropped when the list changes.
+    /// </summary>
     public long GetItemId(int position)
     {
-        var k = Key(_snapshot[position]);
-        return k switch
+        var key = Key(_snapshot[position]);
+        if (!_ids.TryGetValue(key, out long id))
         {
-            int i => i,
-            long l => l,
-            uint u => u,
-            short s => s,
-            Guid g => BitConverter.ToInt64(g.ToByteArray(), 0) ^ BitConverter.ToInt64(g.ToByteArray(), 8),
-            _ => k.GetHashCode(),
-        };
+            id = ++_lastId;
+            _ids.Add(key, id);
+        }
+        return id;
+    }
+
+    private void PruneIds(IReadOnlyList<T> list)
+    {
+        if (_ids.Count == 0)
+            return;
+        _live.Clear();
+        for (int i = 0; i < list.Count; i++)
+            _live.Add(Key(list[i]));
+        foreach (var key in _ids.Keys)
+        {
+            if (!_live.Contains(key))
+                _stale.Add(key);
+        }
+        foreach (var key in _stale)
+            _ids.Remove(key);
+        _stale.Clear();
+        _live.Clear();
     }
 
     public ILazyRow CreateRow(NativeBackend backend, int position)
@@ -87,6 +111,7 @@ public sealed class LazyColumnNode<T, TKey>(
             Reactive.Untrack(() =>
             {
                 _snapshot = list;
+                PruneIds(list);
                 Changed?.Invoke();
             });
         });
@@ -101,8 +126,9 @@ public sealed class LazyColumnNode<T, TKey>(
         public void Bind(int position)
         {
             item.Value = list._snapshot[position];
-            // A recycled row is drawn right after binding: apply pending property updates now.
-            Reactive.Flush();
+            // A recycled row is drawn right after binding: apply its pending property updates
+            // now, even when the platform asks for the row in the middle of a flush (ADR-011 §2.6).
+            Reactive.FlushOwner(owner);
         }
 
         public void Dispose() => owner.Dispose();

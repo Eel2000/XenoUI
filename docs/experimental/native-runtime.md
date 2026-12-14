@@ -193,11 +193,14 @@ authoring environment had no .NET SDK). The core tests are ready to run:
 ### Known limitations of v0
 
 - **Not compiled**: a few .NET for Android / iOS API names may need adjusting on the first build.
+  Update: Android built and ran on a Galaxy A15 (ADR-008 §1.3); the core and its 36 regression tests
+  build and pass (checked with the .NET 10 SDK; CI uses .NET 11). iOS has still never been built.
 - Android: pages are views inside a single Activity, not yet AndroidX Fragments; `ListView` rather than
   `RecyclerView` (no AndroidX dependency for now). List insertions are not animated.
 - iOS: `UITableView` reloads the whole list on every change (no batched updates yet).
 - On Android 15+ edge-to-edge, the top of the screen is left to the action bar: to be checked on a device.
-- `Show` and `.Visible()` on the same node conflict (both drive visibility).
+- ~~`Show` and `.Visible()` on the same node conflict~~: fixed, `.Visible()` on a `Show` is folded into its
+  condition (plan 0.10).
 - No Roslyn generator yet: the runtime works in "interpreted" mode, without reflection.
 - No `Xeno.SDK`: the sample is a plain .NET for Android / iOS project with its own entry points.
 

@@ -24,6 +24,9 @@ public sealed class Owner : IDisposable
 
     public bool IsDisposed => _disposed;
 
+    /// <summary>The enclosing owner, or null for a root.</summary>
+    internal Owner? Parent => _parent;
+
     /// <summary>Disposes <paramref name="resource"/> with this owner (at once if already disposed).</summary>
     public void Add(IDisposable resource)
     {

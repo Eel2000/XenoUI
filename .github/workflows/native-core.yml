@@ -1,0 +1,39 @@
+# Native runtime core: build with trimming/AOT analyzers as errors and run the regression tests.
+# Android and iOS builds need the platform workloads (and a macOS runner for iOS); they are
+# added once the first iOS build exists (preview plan 0.3 / 0.4).
+name: native-core
+
+on:
+  push:
+    paths:
+      - "XenoUI.Native/**"
+      - "tests/XenoUI.Native.RegressionTests/**"
+      - "Directory.Build.props"
+      - ".github/workflows/native-core.yml"
+  pull_request:
+    paths:
+      - "XenoUI.Native/**"
+      - "tests/XenoUI.Native.RegressionTests/**"
+      - "Directory.Build.props"
+      - ".github/workflows/native-core.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  core:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "11.0.x"
+          dotnet-quality: preview
+
+      - name: Build core (warnings as errors, trimming and AOT analyzers on)
+        run: dotnet build XenoUI.Native -c Release -warnaserror
+
+      - name: Regression tests
+        run: dotnet run --project tests/XenoUI.Native.RegressionTests -c Release

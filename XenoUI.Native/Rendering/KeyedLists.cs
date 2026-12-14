@@ -58,6 +58,7 @@ public sealed class KeyedReconciler<T, TKey>
     private readonly Func<T, TKey> _key;
     private readonly Func<State<T>, XenoComponent> _template;
     private readonly Dictionary<TKey, Entry> _entries = new();
+    private readonly HashSet<TKey> _seen = new();
     private List<Entry> _order = new();
     private List<Entry> _next = new();
     private int _pass;
@@ -87,6 +88,20 @@ public sealed class KeyedReconciler<T, TKey>
     public void Reconcile(IReadOnlyList<T> items)
     {
         ArgumentNullException.ThrowIfNull(items);
+        // Validate every key before touching any entry or view: a rejected list leaves
+        // the native children and the item states exactly as they were.
+        _seen.Clear();
+        for (int i = 0; i < items.Count; i++)
+        {
+            var key = _key(items[i]);
+            if (!_seen.Add(key))
+            {
+                _seen.Clear();
+                throw new InvalidOperationException($"Duplicate key '{key}' in a keyed list.");
+            }
+        }
+        _seen.Clear();
+
         int pass = ++_pass;
         int created = 0, removed = 0, moved = 0, kept = 0;
 
@@ -97,8 +112,6 @@ public sealed class KeyedReconciler<T, TKey>
             var key = _key(item);
             if (_entries.TryGetValue(key, out var entry))
             {
-                if (entry.Pass == pass)
-                    throw new InvalidOperationException($"Duplicate key '{key}' in a keyed list.");
                 entry.Item.Value = item;
                 kept++;
             }
