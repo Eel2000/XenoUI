@@ -48,6 +48,17 @@ public abstract class XenoPage
         }));
     }
 
+    /// <summary>
+    /// Keeps the page background on the theme (ADR-009 C4). The host passes a setter for its container;
+    /// without an app theme the platform's window background is left alone.
+    /// </summary>
+    internal void BindBackground(Action<uint> apply)
+    {
+        if (_owner == null || !Theme.IsCustomized)
+            return;
+        _owner.Run(() => new Effect(() => apply(Theme.Current.Background)));
+    }
+
     internal void Destroy()
     {
         OnDestroy();

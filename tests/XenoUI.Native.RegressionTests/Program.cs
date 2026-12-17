@@ -65,6 +65,13 @@ var tests = new (string Name, Action Body)[]
     ("without CreateTheme the platform theme is kept", NoCreateThemeKeepsPlatformTheme),
     ("a theme override changes the tokens of both schemes", ThemeWithOverridesWorks),
     ("modifiers can read theme tokens", ModifiersReadThemeTokens),
+    // ADR-009 C4 / C5
+    ("untouched controls keep platform defaults without an app theme", NoThemeNoDefaults),
+    ("untouched controls follow the app theme live", ControlsFollowAppTheme),
+    ("explicit modifiers beat theme defaults", ExplicitModifiersWin),
+    ("text styles come from the typography", TextStylesUseTypography),
+    ("button variants follow the theme", ButtonVariantsFollowTheme),
+    ("the page background follows the theme", PageBackgroundFollowsTheme),
 };
 
 int failed = 0;
@@ -836,6 +843,89 @@ static void ModifiersReadThemeTokens()
     Equal(ColorScheme.Dark.SurfaceVariant, view.Background);
     Equal(ColorScheme.Dark.OnSurfaceVariant, view.TextColor);
     Equal(12f, view.CornerRadius);
+}
+
+// ── ADR-009 C4 / C5 ──────────────────────────────────────────────────────
+
+static FakeView MountFresh(XenoComponent node) =>
+    (FakeView)new Owner().Run(() => new FakeBackend().Mount(node));
+
+static void NoThemeNoDefaults()
+{
+    var text = MountFresh(Text("x"));
+    var button = MountFresh(Button("b", () => { }));
+    Equal(null, text.TextColor);
+    Equal(null, text.FontSize);
+    Equal(null, button.Background);
+}
+
+static void ControlsFollowAppTheme()
+{
+    var app = new ThemedApp();
+    app.AttachHost(new FakeHost(app, new FakeBackend()));
+    var text = MountFresh(Text("x"));
+    var button = MountFresh(Button("b", () => { }));
+    Equal(ColorScheme.Light.OnSurface, text.TextColor);
+    Equal(16f, text.FontSize);
+    Equal(0xFF6D28D9u, button.Background);
+    Equal(ColorScheme.Light.OnPrimary, button.TextColor);
+    Equal(20f, button.CornerRadius);
+    app.SetColorMode(ColorMode.Dark);
+    Equal(ColorScheme.Dark.OnSurface, text.TextColor);
+    Equal(0xFFA78BFAu, button.Background);
+}
+
+static void ExplicitModifiersWin()
+{
+    var app = new ThemedApp();
+    app.AttachHost(new FakeHost(app, new FakeBackend()));
+    var text = MountFresh(Text("x", 30).TextColor(0xFF123456));
+    var button = MountFresh(Button("b", () => { }).Background(0xFF00FF00));
+    Equal(0xFF123456u, text.TextColor);
+    Equal(30f, text.FontSize);
+    Equal(0xFF00FF00u, button.Background);
+    Equal(null, button.TextColor);   // the app took over the look: no variant mixed in
+}
+
+static void TextStylesUseTypography()
+{
+    var app = new ThemedApp();
+    app.AttachHost(new FakeHost(app, new FakeBackend()));
+    var title = MountFresh(Text("t").Style(TextStyle.Title));
+    var label = MountFresh(Text("l").Style(TextStyle.Label));
+    Equal(22f, title.FontSize);
+    Equal(true, title.Bold);
+    Equal(14f, label.FontSize);
+    Equal(false, label.Bold);
+}
+
+static void ButtonVariantsFollowTheme()
+{
+    var app = new TestApp();
+    var tonal = MountFresh(Button("a", () => { }).Tonal());
+    var danger = MountFresh(Button("b", () => { }).Danger());
+    var plain = MountFresh(Button("c", () => { }).Plain());
+    Equal(ColorScheme.Light.SurfaceVariant, tonal.Background);
+    Equal(ColorScheme.Light.Error, danger.Background);
+    Equal(ColorScheme.Light.OnError, danger.TextColor);
+    Equal(ColorScheme.Light.Primary, plain.TextColor);
+    app.SetColorMode(ColorMode.Dark);
+    Equal(ColorScheme.Dark.Error, danger.Background);
+    Equal(ColorScheme.Dark.SurfaceVariant, tonal.Background);
+}
+
+static void PageBackgroundFollowsTheme()
+{
+    var app = new ThemedApp();
+    var host = new FakeHost(app, new FakeBackend());
+    app.AttachHost(host);
+    var page = new ThemedPage();
+    page.Render(new FakeBackend());
+    uint seen = 0;
+    page.BindBackground(argb => seen = argb);
+    Equal(ColorScheme.Light.Background, seen);
+    app.SetColorMode(ColorMode.Dark);
+    Equal(ColorScheme.Dark.Background, seen);
 }
 
 static void OnWorker(Action action)

@@ -43,6 +43,7 @@ internal sealed class AndroidNavigationHost : INavigationHost
         };
         ApplyWindowBackground(container);
         var content = (View)page.Render(_backend);
+        page.BindBackground(argb => container.SetBackgroundColor(new Color(unchecked((int)argb))));
         container.AddView(content, new FrameLayout.LayoutParams(Match, Match));
 
         View? previous = _pages.Count > 0 ? _pages[^1].View : null;

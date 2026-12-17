@@ -4,7 +4,11 @@ namespace XenoUI.Native;
 public sealed class TextNode(Bindable<string> text) : XenoComponent
 {
     public Bindable<string> Text { get; } = text;
-    internal override object MountWith(NativeBackend backend) => backend.CreateText(this);
+    internal override object MountWith(NativeBackend backend)
+    {
+        ThemeStyles.ApplyDefaults(this);
+        return backend.CreateText(this);
+    }
 }
 
 /// <summary>Push button: <c>Button</c> on Android, system <c>UIButton</c> on iOS.</summary>
@@ -12,7 +16,11 @@ public sealed class ButtonNode(Bindable<string> label, Action? onClick) : XenoCo
 {
     public Bindable<string> Label { get; } = label;
     public Action? OnClick { get; } = onClick;
-    internal override object MountWith(NativeBackend backend) => backend.CreateButton(this);
+    internal override object MountWith(NativeBackend backend)
+    {
+        ThemeStyles.ApplyDefaults(this);
+        return backend.CreateButton(this);
+    }
 }
 
 /// <summary>Single-line text input bound both ways to a state.</summary>

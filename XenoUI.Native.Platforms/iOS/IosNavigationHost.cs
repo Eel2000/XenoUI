@@ -56,6 +56,7 @@ internal sealed class XenoPageViewController : UIViewController
         root.BackgroundColor = UIColor.SystemBackground;
 
         var content = (UIView)_page.Render(_backend);
+        _page.BindBackground(argb => root.BackgroundColor = IosBackend.ToColor(argb));
         content.TranslatesAutoresizingMaskIntoConstraints = false;
         root.AddSubview(content);
 
