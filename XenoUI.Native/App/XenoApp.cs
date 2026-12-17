@@ -34,6 +34,15 @@ public abstract class XenoApp
     /// <summary>Raised when <see cref="CanGoBack"/> changes (Android back callback).</summary>
     public event Action<bool>? CanGoBackChanged;
 
+    /// <summary>
+    /// The app's design tokens. Return null (the default) to keep the platform's own theme
+    /// untouched (ADR-009 T3). Called once, before <see cref="OnStart"/>.
+    /// </summary>
+    public virtual Theme? CreateTheme() => null;
+
+    /// <summary>Chooses light, dark or the system scheme; effects that read a token re-run.</summary>
+    public void SetColorMode(ColorMode mode) => Theme.SetMode(mode);
+
     /// <summary>Called once the host is ready: navigate to the first page here.</summary>
     public virtual void OnStart() { }
     public virtual void OnForeground() { }
@@ -47,6 +56,7 @@ public abstract class XenoApp
         if (_host != null && !ReferenceEquals(_host, host))
             throw new InvalidOperationException("This XenoApp is already attached to a host.");
         _host = host;
+        Theme.Install(CreateTheme());
     }
 
     /// <summary>Registers how <typeparamref name="TPage"/> is created (optional with a parameterless constructor).</summary>

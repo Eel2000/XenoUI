@@ -58,12 +58,20 @@ var tests = new (string Name, Action Body)[]
     ("visual modifiers accept computations", VisualModifiersAreReactive),
     ("constant visual modifiers allocate no effect", ConstantModifiersAllocateNoEffect),
     ("a zero constant padding is not applied", ZeroPaddingIsSkipped),
+    // ADR-009 C3: theme tokens
+    ("theme tokens follow the color mode and re-run only their readers", ThemeTokensAreReactive),
+    ("the system scheme drives System mode only", SystemSchemeDrivesSystemMode),
+    ("an app theme is installed when the host attaches", AppThemeIsInstalled),
+    ("without CreateTheme the platform theme is kept", NoCreateThemeKeepsPlatformTheme),
+    ("a theme override changes the tokens of both schemes", ThemeWithOverridesWorks),
+    ("modifiers can read theme tokens", ModifiersReadThemeTokens),
 };
 
 int failed = 0;
 foreach (var (name, body) in tests)
 {
     Reactive.ResetForTests();
+    Theme.ResetForTests();
     try
     {
         body();
@@ -723,6 +731,113 @@ static void ZeroPaddingIsSkipped()
     Equal(Thickness.All(0), dynamicZero.Padding);
 }
 
+// ── ADR-009 C3: theme tokens ─────────────────────────────────────────────
+
+static void ThemeTokensAreReactive()
+{
+    var app = new TestApp();
+    int tokenRuns = 0, otherRuns = 0;
+    uint primary = 0;
+    var other = UseState(0);
+    _ = new Effect(() => { primary = Theme.Current.Primary; tokenRuns++; });
+    _ = new Effect(() => { _ = other.Value; otherRuns++; });
+    Equal(ColorScheme.Light.Primary, Theme.Current.Primary);   // System mode, system is light
+
+    app.SetColorMode(ColorMode.Dark);
+    Equal(ColorScheme.Dark.Primary, primary);
+    Equal(2, tokenRuns);
+    Equal(1, otherRuns);
+
+    app.SetColorMode(ColorMode.Dark);   // same mode: nothing re-runs
+    Equal(2, tokenRuns);
+
+    app.SetColorMode(ColorMode.Light);
+    Equal(ColorScheme.Light.Primary, primary);
+    Equal(3, tokenRuns);
+}
+
+static void SystemSchemeDrivesSystemMode()
+{
+    var app = new TestApp();
+    uint surface = 0;
+    int runs = 0;
+    _ = new Effect(() => { surface = Theme.Current.Surface; runs++; });
+
+    Theme.SetSystemDark(true);
+    Equal(ColorScheme.Dark.Surface, surface);
+    Equal(true, Theme.IsDark);
+
+    app.SetColorMode(ColorMode.Light);
+    Equal(ColorScheme.Light.Surface, surface);
+    int before = runs;
+    Theme.SetSystemDark(false);          // forced Light: the system scheme is ignored
+    Theme.SetSystemDark(true);
+    Equal(before, runs);
+}
+
+static void AppThemeIsInstalled()
+{
+    var backend = new FakeBackend();
+    var app = new ThemedApp();
+    var host = new FakeHost(app, backend);
+    app.AttachHost(host);
+    app.OnStart();
+
+    Equal(true, Theme.IsCustomized);
+    Equal(0xFF6D28D9u, Theme.Current.Primary);
+    Equal(ColorScheme.Light.Error, Theme.Current.Error);   // untouched role keeps its default
+    Equal(20f, Theme.Current.Shapes.Medium);
+
+    // The page's tokens are bound to modifiers and follow the mode.
+    var page = (FakeView)host.Pages[0].View;
+    Equal(0xFF6D28D9u, page.Children[0].Background);
+    app.SetColorMode(ColorMode.Dark);
+    Equal(0xFFA78BFAu, page.Children[0].Background);
+}
+
+static void NoCreateThemeKeepsPlatformTheme()
+{
+    var backend = new FakeBackend();
+    var app = new TestApp();
+    var host = new FakeHost(app, backend);
+    app.AttachHost(host);
+    app.OnStart();
+    Equal(false, Theme.IsCustomized);
+    Equal(ColorScheme.Light.Primary, Theme.Current.Primary);   // tokens still resolve, to the defaults
+}
+
+static void ThemeWithOverridesWorks()
+{
+    var theme = Theme.Default with
+    {
+        Light = ColorScheme.Light with { Primary = 0xFF111111 },
+        Typography = Typography.Default with { FontFamily = "Inter", Body = 18 },
+    };
+    Equal(0xFF111111u, theme.Light.Primary);
+    Equal(ColorScheme.Dark.Primary, theme.Dark.Primary);
+    Equal("Inter", theme.Typography.FontFamily);
+    Equal(36f, theme.Typography.Display);
+    Equal(ColorScheme.Light.Primary, Theme.Default.Light.Primary);   // the default is untouched
+}
+
+static void ModifiersReadThemeTokens()
+{
+    var backend = new FakeBackend();
+    var app = new TestApp();
+    int before = Reactive.LiveEffectCount;
+    var view = (FakeView)new Owner().Run(() => backend.Mount(
+        Text("x")
+            .Background(() => Theme.Current.SurfaceVariant)
+            .TextColor(() => Theme.Current.OnSurfaceVariant)
+            .CornerRadius(() => Theme.Current.Shapes.Medium)));
+    Equal(3, Reactive.LiveEffectCount - before);
+    Equal(ColorScheme.Light.SurfaceVariant, view.Background);
+    app.SetColorMode(ColorMode.Dark);
+    Equal(ColorScheme.Dark.SurfaceVariant, view.Background);
+    Equal(ColorScheme.Dark.OnSurfaceVariant, view.TextColor);
+    Equal(12f, view.CornerRadius);
+}
+
 static void OnWorker(Action action)
 {
     Exception? error = null;
@@ -833,4 +948,22 @@ internal static class TestStyles
         button.Background(0xFF6D28D9).TextColor(0xFFFFFFFF);
 
     public static TextNode Caption(this TextNode text) => text.TextColor(0xFF666666);
+}
+
+/// <summary>An app with its own theme and a page whose background reads a token.</summary>
+internal sealed class ThemedApp : XenoApp
+{
+    public override Theme? CreateTheme() => Theme.Default with
+    {
+        Light = ColorScheme.Light with { Primary = 0xFF6D28D9 },
+        Dark = ColorScheme.Dark with { Primary = 0xFFA78BFA },
+        Shapes = Shapes.Default with { Medium = 20 },
+    };
+
+    public override void OnStart() => Navigate<ThemedPage>();
+}
+
+internal sealed class ThemedPage : XenoPage
+{
+    public override XenoComponent Body() => Column(Text("themed").Background(() => Theme.Current.Primary));
 }

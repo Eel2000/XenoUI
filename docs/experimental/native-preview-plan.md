@@ -238,7 +238,7 @@ multiply, so every new primitive is born themeable and bindable and the checklis
 | 1.C0 | DSL factories return concrete node types (`ButtonNode`, `TextNode`…), so styles and typed platform tweaks chain | `Button("Save", Save).Primary()` compiles |
 | 1.C1 | All visual modifiers accept `Bindable<T>` | `CornerRadius(() => …)` works; constants allocate no effect |
 | 1.C2 | Modifiers keep native behaviour (ripple, highlight, touch target) | Conformance tests on both platforms |
-| 1.C3 | `Theme` record, `CreateTheme()`, reactive `Theme.Current`, light / dark switch | Dark mode toggles without a page rebuild |
+| 1.C3 | `Theme` record, `CreateTheme()`, reactive `Theme.Current`, light / dark switch | Dark mode toggles without a page rebuild. ✅ core (tokens, `SetColorMode`, system scheme input; 6 tests). Open: platform feed of the system scheme into `Theme.SetSystemDark`, Activity recreate (ADR-013) |
 | 1.C4 | Tokens mapped to the native theme (Material 3 / UIKit configuration, `UIFontMetrics`) | Untouched controls follow the theme |
 | 1.C5 | `ThemeScope`, Button / TextField variants, `TextStyle` | Gallery page per variant and text style |
 | 1.C6 | `.Android()` / `.iOS()` typed tweaks; hooks inside component functions | Sample `Stepper` control and a platform tweak in the Gallery |
