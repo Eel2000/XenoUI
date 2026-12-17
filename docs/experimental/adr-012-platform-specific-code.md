@@ -72,8 +72,9 @@ Rules:
 - Revisit: a generator could emit the shared wrapper from the platform files.
 
 ## 5. Action items
-1. [ ] Typed `.Android()` / `.iOS()` per node type on their target frameworks (depends on ADR-009 C0: factories return concrete node types).
+1. [x] `Native<TView>(factory, update)` helpers for both platforms (plan 0.9), used by the sample through this pattern.
+1b. [ ] Typed `.Android()` / `.iOS()` per node type on their target frameworks (unblocked: ADR-009 C0 is done).
 2. [ ] `Xeno.SDK` platform-folder compilation rules.
 3. [ ] Template and a Gallery page using the pattern.
 4. [ ] Reword DoD #5 to "no `#if` in pages or shared code; platform code only in `Platforms/<os>/`".
-5. [ ] Compile check of the snippet above on a multi-targeted project (not yet built).
+5. [x] Compile check: the optional partial-method pattern compiles with and without the platform file (checked on .NET 10; the sample's `PlatformWidgets` uses it on Android and iOS, built in CI).

@@ -4,6 +4,7 @@
 
 **Status:** Proposed
 **Date:** 2026-12-14
+**Amended by:** [ADR-011](adr-011-reactive-threading-and-flush.md) (A3: `WithAnimation` flushes synchronously inside the native transaction; nested calls join the outer batch)
 **Scope:** `XenoUI.Native` (animation specs, batching, structural teardown), `XenoUI.Native.Platforms` (native animators)
 **Builds on:** ADR-008 (effects, owners, backend contract), ADR-009 (modifiers, theme tokens)
 

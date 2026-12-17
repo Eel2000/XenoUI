@@ -71,9 +71,9 @@ Each `Effect` records its `Owner`. `Reactive.FlushOwner(owner)` runs the dirty e
 - Revisit: multi-window (needs a per-UI-thread runtime, so `Reactive` becoming an instance).
 
 ## 5. Action items
-1. [ ] `State<T>`: posted write and update operations; UI-thread equality; safe off-thread read; `SetAsync`.
-2. [ ] `Reactive.Batch` off-thread posting; `FlushNow`; `FlushOwner`; `Effect.Owner`.
-3. [ ] Effect failure isolation; `Reactive.UnhandledException`.
+1. [x] `State<T>`: posted write and update operations; UI-thread equality; safe off-thread read; `SetAsync`.
+2. [x] `Reactive.Batch` off-thread posting; `FlushOwner`; `Effect.Owner`. (`FlushNow` waits for `WithAnimation`, item 4.)
+3. [x] Effect failure isolation; `Reactive.UnhandledException`.
 4. [ ] `WithAnimation` per §2.4, with in-memory backend tests (ADR-010 A10), including the nested case.
-5. [ ] Regression tests: concurrent `Update` from 8 threads × 10 000; throw in the middle of a flush then recover; `Row.Bind` during a flush.
-6. [ ] Separate fixes found in the same review: `GetItemId` through a key→id table instead of `GetHashCode()`; `KeyedReconciler` checks duplicate keys before mutating anything.
+5. [x] Regression tests: concurrent `Update` from 8 threads × 10 000; throw in the middle of a flush then recover; `Row.Bind` during a flush.
+6. [x] Separate fixes found in the same review: `GetItemId` through a key→id table instead of `GetHashCode()`; `KeyedReconciler` checks duplicate keys before mutating anything.

@@ -4,6 +4,7 @@
 
 **Status:** Proposed
 **Date:** 2026-12-14
+**Amended by:** [ADR-011](adr-011-reactive-threading-and-flush.md) (R10: threading and flush), [ADR-012](adr-012-platform-specific-code.md) (platform code behind R8), [ADR-013](adr-013-live-theme-switching.md) (`Body()` runs once per mount, not once per page)
 **Scope:** `XenoUI.Native`, `XenoUI.Native.Platforms` (branch `experimental/feat/native-runtime-core`)
 **Builds on:** [native-runtime.md](native-runtime.md) §3 (layers), §7 (decisions), §9 (v0)
 
@@ -220,6 +221,8 @@ State writes from any thread are accepted; notifications and effects run on the 
    and `UIStackView` cannot honour the same `Weight`/`Stretch` semantics, do we keep native containers
    with workarounds, or add one custom native container per platform (own measure/arrange, native leaf
    views)? Revisit after step 2; this ADR keeps §7's decision until then.
-2. **Android lists:** `ListView` (no AndroidX) vs `RecyclerView` (animated keyed diff, needs AndroidX).
+2. ~~**Android lists:** `ListView` (no AndroidX) vs `RecyclerView` (animated keyed diff, needs AndroidX).~~
+   **Decided:** AndroidX is mandatory for the preview ([preview plan](native-preview-plan.md) §3.4: media, maps and
+   navigation need it), so lists move to `RecyclerView` + `DiffUtil` in plan item 0.7.
 3. **Relation to the drawn XenoUI:** separate product line, or a second backend under the same DSL? The
    DSL is close but not identical today (`Bindable`, `Show`). Decide before `Xeno.SDK` is brought back.

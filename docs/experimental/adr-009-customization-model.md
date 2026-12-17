@@ -4,6 +4,7 @@
 
 **Status:** Proposed
 **Date:** 2026-12-14
+**Amended by:** [ADR-012](adr-012-platform-specific-code.md) (level 6: platform tweaks live in `Platforms/<os>/`), [ADR-013](adr-013-live-theme-switching.md) (T1 to T3: how a light/dark switch reaches native defaults)
 **Scope:** `XenoUI.Native` (modifiers, theme), `XenoUI.Native.Platforms` (native mapping)
 **Builds on:** ADR-008 (no handlers, closed backend contract, `Native<T>` escape hatch)
 
@@ -219,8 +220,8 @@ This is the only precedence rule developers need to know.
 
 | # | Task | Exit |
 |---|---|---|
-| C0 | DSL factories return their concrete node type (`Button(...)` → `ButtonNode`, `Text(...)` → `TextNode`…); today they return `XenoComponent` (`Compose.cs`), so `this ButtonNode` styles (level 2) and typed `.Android()` / `.iOS()` (level 6) cannot chain | `Button("Save", Save).Primary()` compiles |
-| C1 | Move remaining visual modifiers to `Bindable<T>` (M1) | `CornerRadius(() => …)`, `FontSize(() => …)` work; constants allocate no effect |
+| C0 ✅ | DSL factories return their concrete node type (`Button(...)` → `ButtonNode`, `Text(...)` → `TextNode`…); today they return `XenoComponent` (`Compose.cs`), so `this ButtonNode` styles (level 2) and typed `.Android()` / `.iOS()` (level 6) cannot chain | `Button("Save", Save).Primary()` compiles |
+| C1 ✅ | Move remaining visual modifiers to `Bindable<T>` (M1) | `CornerRadius(() => …)`, `FontSize(() => …)` work; constants allocate no effect |
 | C2 | Modifier conformance (M2): ripple / highlight kept, touch target ≥ 48 dp / 44 pt | Tests on both platforms |
 | C3 | `Theme` record, `XenoApp.CreateTheme()`, `Theme.Current` reactive, light/dark switch (T1–T3) | Gallery toggles dark mode without rebuilding a page |
 | C4 | Native theme mapping: Material 3 colours/shapes/text on Android, tint / configuration / `UIFontMetrics` on iOS | Untouched controls change with the theme |
