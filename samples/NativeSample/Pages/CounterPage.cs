@@ -46,6 +46,7 @@ public sealed class CounterPage : XenoPage
                     .Background(0xFFDCFCE7)
                     .CornerRadius(8)
                     .Padding(12))
+                .Transition(Transition.Scale(0.7f) + Transition.Fade)
         )
         .Gap(16)
         .Padding(24)

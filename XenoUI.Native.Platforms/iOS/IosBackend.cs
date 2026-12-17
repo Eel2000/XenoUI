@@ -167,11 +167,29 @@ internal sealed class IosBackend : NativeBackend
         return Finish(stack, node, paddingHandled: true);
     }
 
+    // Views playing their exit stay in the stack but do not count in indices (ADR-010 A5).
+    private readonly HashSet<UIView> _leaving = new();
+
+    private nuint NativeIndex(UIStackView stack, int index)
+    {
+        var views = stack.ArrangedSubviews;
+        int seen = 0;
+        for (int i = 0; i < views.Length; i++)
+        {
+            if (_leaving.Contains(views[i]))
+                continue;
+            if (seen == index)
+                return (nuint)i;
+            seen++;
+        }
+        return (nuint)views.Length;
+    }
+
     public override void InsertChild(object container, object child, XenoComponent childNode, int index)
     {
         var stack = (UIStackView)container;
         var view = (UIView)child;
-        stack.InsertArrangedSubview(view, (nuint)index);
+        stack.InsertArrangedSubview(view, NativeIndex(stack, index));
         ApplyFlex(stack, view, childNode);
     }
 
@@ -180,8 +198,38 @@ internal sealed class IosBackend : NativeBackend
         var stack = (UIStackView)container;
         var view = (UIView)child;
         stack.RemoveArrangedSubview(view);
-        stack.InsertArrangedSubview(view, (nuint)index);
+        stack.InsertArrangedSubview(view, NativeIndex(stack, index));
     }
+
+    public override void AnimateIn(object view, Transition transition) =>
+        Motion.In((UIView)view, transition);
+
+    public override void ExitChild(object container, object child, Transition transition)
+    {
+        var view = (UIView)child;
+        _leaving.Add(view);
+        Motion.Out(view, transition, () =>
+        {
+            _leaving.Remove(view);
+            if (container is UIStackView stack)
+                stack.RemoveArrangedSubview(view);
+            view.RemoveFromSuperview();
+            if (container is UIView { Tag: SlotTag } slot && slot.Subviews.Length == 0)
+                slot.Hidden = true;
+        });
+    }
+
+    public override void ExitSlotContent(object slot, Transition transition)
+    {
+        var container = (UIView)slot;
+        foreach (var subview in container.Subviews.ToArray())
+        {
+            if (!_leaving.Contains(subview))
+                ExitChild(container, subview, transition);
+        }
+    }
+
+    private const int SlotTag = 0x584E;
 
     public override void RemoveChild(object container, object child)
     {
@@ -202,7 +250,7 @@ internal sealed class IosBackend : NativeBackend
 
     public override object CreateSlot(XenoComponent node)
     {
-        var slot = new UIView { TranslatesAutoresizingMaskIntoConstraints = false, Hidden = true };
+        var slot = new UIView { TranslatesAutoresizingMaskIntoConstraints = false, Hidden = true, Tag = SlotTag };
         return Finish(slot, node);
     }
 
@@ -210,11 +258,15 @@ internal sealed class IosBackend : NativeBackend
     {
         var container = (UIView)slot;
         foreach (var subview in container.Subviews)
-            subview.RemoveFromSuperview();
+        {
+            // Views still playing their exit stay until the animator removes them.
+            if (!_leaving.Contains(subview))
+                subview.RemoveFromSuperview();
+        }
 
         if (content == null)
         {
-            container.Hidden = true;
+            container.Hidden = container.Subviews.Length == 0;
             return;
         }
         Pin((UIView)content, container);
@@ -377,22 +429,33 @@ internal sealed class IosBackend : NativeBackend
 
         Binding.Apply(mods.Visible, visible => outer.Hidden = !visible);
 
-        // ADR-010 N3: written directly for now; UIViewPropertyAnimator for .Animate() comes next.
-        Binding.Apply(mods.Alpha, alpha => outer.Alpha = F(alpha));
+        // ADR-010 N3: the first write is direct, later ones animate with the node's spec (A1).
+        bool mounted = false;
+        void Write(Action change)
+        {
+            if (mounted && mods.Animation is { IsInstant: false } spec)
+                Motion.Run(spec, change);
+            else
+                change();
+        }
+
+        Binding.Apply(mods.Alpha, alpha => Write(() => outer.Alpha = F(alpha)));
         if (mods.Scale != null || mods.Rotation != null || mods.TranslationX != null || mods.TranslationY != null)
         {
-            Action update = () =>
+            void ApplyTransform()
             {
                 var transform = CGAffineTransform.MakeTranslation(F(mods.TranslationX?.Now ?? 0), F(mods.TranslationY?.Now ?? 0));
                 transform = CGAffineTransform.Rotate(transform, F((float)((mods.Rotation?.Now ?? 0) * Math.PI / 180)));
                 float scale = mods.Scale?.Now ?? 1;
                 outer.Transform = CGAffineTransform.Scale(transform, F(scale), F(scale));
-            };
-            Binding.Apply(mods.Scale, _ => update());
-            Binding.Apply(mods.Rotation, _ => update());
-            Binding.Apply(mods.TranslationX, _ => update());
-            Binding.Apply(mods.TranslationY, _ => update());
+            }
+
+            Binding.Apply(mods.Scale, _ => Write(ApplyTransform));
+            Binding.Apply(mods.Rotation, _ => Write(ApplyTransform));
+            Binding.Apply(mods.TranslationX, _ => Write(ApplyTransform));
+            Binding.Apply(mods.TranslationY, _ => Write(ApplyTransform));
         }
+        mounted = true;
         Binding.Apply(mods.Enabled, enabled =>
         {
             if (view is UIControl control) control.Enabled = enabled;

@@ -14,6 +14,11 @@ public static partial class PlatformWidgets
                 toggle.CheckedChange += (_, e) => on.Value = e.IsChecked;
                 return toggle;
             },
-            update: toggle => toggle.Checked = on.Value);
+            update: toggle =>
+            {
+                toggle.Checked = on.Value;
+                // Read inside the update effect: the label follows light / dark live.
+                toggle.SetTextColor(new global::Android.Graphics.Color(unchecked((int)Theme.Current.OnSurface)));
+            });
     }
 }

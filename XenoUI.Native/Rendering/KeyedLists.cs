@@ -65,6 +65,7 @@ internal sealed class KeyedReconciler<T, TKey>
     private List<Entry> _order = new();
     private List<Entry> _next = new();
     private int _pass;
+    private bool _reconciled;
 
     /// <summary>Exit transition for removed rows: owner disposed now, view removed by the backend later (A4, A5).</summary>
     public Transition? Transition { get; init; }
@@ -159,6 +160,8 @@ internal sealed class KeyedReconciler<T, TKey>
             {
                 _backend.InsertChild(_container, entry.View, entry.Node, i);
                 _order.Insert(i, entry);
+                if (_reconciled && Transition is { } enter)
+                    _backend.AnimateIn(entry.View, enter);
             }
             else
             {
@@ -169,6 +172,7 @@ internal sealed class KeyedReconciler<T, TKey>
             }
         }
 
+        _reconciled = true;
         (_order, _next) = (_next, _order);
         _next.Clear();
         LastStats = new ReconcileStats(created, removed, moved, kept - moved);

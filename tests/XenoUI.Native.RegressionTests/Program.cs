@@ -79,6 +79,8 @@ var tests = new (string Name, Action Body)[]
     ("indices skip leaving rows", IndicesSkipLeaving),
     ("without a transition rows are removed at once", NoTransitionRemovesAtOnce),
     ("a Show branch leaves after its exit and is not touched by effects", ShowBranchLeaves),
+    ("enter transitions play for later insertions only", EnterTransitionsSkipFirstBuild),
+    ("every gallery page mounts, survives every button and light / dark, and leaks no effect", GallerySmoke.Run),
     ("animatable modifiers write directly first, then with their spec", AnimatedModifiers),
 };
 
@@ -1066,6 +1068,23 @@ static void AnimatedModifiers()
     Equal(true, ReferenceEquals(a.AnimatedWrites[0], spring));
     Equal(0, p.AnimatedWrites.Count);                // no .Animate(): instant
     Equal(1f, p.Alpha);
+}
+
+static void EnterTransitionsSkipFirstBuild()
+{
+    var (backend, container, items, _) = MountList(Transition.Fade);
+    Equal(0, backend.Entered.Count);                 // the first build does not animate
+    items.Value = [1, 2, 3, 4];
+    Equal(1, backend.Entered.Count);
+    Equal(true, ReferenceEquals(backend.Entered[0].View, container.Children[3]));
+
+    var on = UseState(false);
+    var node = Show(() => on.Value, () => Text("x")).Transition(Transition.Scale());
+    int before = backend.Entered.Count;
+    new Owner().Run(() => backend.Mount(node));
+    Equal(before, backend.Entered.Count);
+    on.Value = true;
+    Equal(before + 1, backend.Entered.Count);
 }
 
 static void OnWorker(Action action)

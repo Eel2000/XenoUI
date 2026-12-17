@@ -165,6 +165,7 @@ public sealed class ShowNode(Func<bool> when, Func<XenoComponent> content, Func<
         var parentOwner = Owner.Current;
         Owner? branchOwner = null;
         int shown = -1;
+        bool built = false;
 
         _ = new Effect(() =>
         {
@@ -187,6 +188,7 @@ public sealed class ShowNode(Func<bool> when, Func<XenoComponent> content, Func<
                 {
                     if (!hadBranch || Transition == null)
                         backend.SetSlotContent(slot, null, null);
+                    built = true;
                     return;
                 }
 
@@ -195,6 +197,9 @@ public sealed class ShowNode(Func<bool> when, Func<XenoComponent> content, Func<
                 var child = owner.Run(factory);
                 var view = owner.Run(() => backend.Mount(child));
                 backend.SetSlotContent(slot, view, child);
+                if (built && Transition is { } enter)
+                    backend.AnimateIn(view, enter);
+                built = true;
             });
         });
 

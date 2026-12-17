@@ -46,6 +46,14 @@ internal abstract class NativeBackend
     public abstract void RemoveChild(object container, object child);
 
     /// <summary>
+    /// Enter effect (ADR-010 A4) for a view just inserted by a <c>Show</c> or <c>ForEach</c> that has a
+    /// transition. Not called for the first build of a page. Default: nothing (the view just appears).
+    /// </summary>
+    public virtual void AnimateIn(object view, Transition transition)
+    {
+    }
+
+    /// <summary>
     /// Two-phase removal (ADR-010 A4): the child's owner is already disposed, so nothing writes to it
     /// any more. The backend plays <paramref name="transition"/>, then removes the view. While it
     /// leaves, the view ignores input, is hidden from accessibility, and does not count in the indices

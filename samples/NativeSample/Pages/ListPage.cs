@@ -50,6 +50,7 @@ public sealed class ListPage : XenoPage
                 () => LazyColumn(_items, fruit => fruit.Id, FruitRow),
                 () => Scroll(
                     ForEach(_items, fruit => fruit.Id, FruitRow)
+                        .Transition(Transition.Fade + Transition.Slide(Edge.Start))
                         .Gap(4)
                         .CrossAxis(CrossAxisAlignment.Stretch)))
                 .Weight(1)

@@ -125,6 +125,10 @@ internal sealed class FakeBackend : NativeBackend
         parent.Children.Insert(NativeIndex(parent, index), (FakeView)child);
     }
 
+    public List<(FakeView View, Transition Transition)> Entered { get; } = new();
+
+    public override void AnimateIn(object view, Transition transition) => Entered.Add(((FakeView)view, transition));
+
     /// <summary>Views whose exit has started and not finished.</summary>
     public List<(FakeView Container, FakeView View)> PendingExits { get; } = new();
 

@@ -8,12 +8,14 @@ on:
     paths:
       - "XenoUI.Native/**"
       - "tests/XenoUI.Native.RegressionTests/**"
+      - "samples/NativeSample/**"
       - "Directory.Build.props"
       - ".github/workflows/native-core.yml"
   pull_request:
     paths:
       - "XenoUI.Native/**"
       - "tests/XenoUI.Native.RegressionTests/**"
+      - "samples/NativeSample/**"
       - "Directory.Build.props"
       - ".github/workflows/native-core.yml"
 

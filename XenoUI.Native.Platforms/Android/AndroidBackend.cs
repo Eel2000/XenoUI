@@ -138,10 +138,28 @@ internal sealed class AndroidBackend : NativeBackend
         return stack;
     }
 
+    // Views playing their exit stay in the parent but do not count in indices (ADR-010 A5).
+    private readonly HashSet<View> _leaving = new();
+
+    private int NativeIndex(ViewGroup parent, int index)
+    {
+        int seen = 0;
+        for (int i = 0; i < parent.ChildCount; i++)
+        {
+            var child = parent.GetChildAt(i);
+            if (child != null && _leaving.Contains(child))
+                continue;
+            if (seen == index)
+                return i;
+            seen++;
+        }
+        return parent.ChildCount;
+    }
+
     public override void InsertChild(object container, object child, XenoComponent childNode, int index)
     {
         var parent = (ViewGroup)container;
-        parent.AddView((View)child, index, CreateLayoutParams(parent, childNode));
+        parent.AddView((View)child, NativeIndex(parent, index), CreateLayoutParams(parent, childNode));
     }
 
     public override void MoveChild(object container, object child, XenoComponent childNode, int index)
@@ -149,11 +167,41 @@ internal sealed class AndroidBackend : NativeBackend
         var parent = (ViewGroup)container;
         var view = (View)child;
         parent.RemoveView(view);
-        parent.AddView(view, index, CreateLayoutParams(parent, childNode));
+        parent.AddView(view, NativeIndex(parent, index), CreateLayoutParams(parent, childNode));
     }
 
     public override void RemoveChild(object container, object child) =>
         ((ViewGroup)container).RemoveView((View)child);
+
+    public override void AnimateIn(object view, Transition transition) =>
+        Motion.In((View)view, transition, _density);
+
+    public override void ExitChild(object container, object child, Transition transition)
+    {
+        var parent = (ViewGroup)container;
+        var view = (View)child;
+        _leaving.Add(view);
+        Motion.Out(view, transition, _density, () =>
+        {
+            _leaving.Remove(view);
+            parent.RemoveView(view);
+            if (parent is FrameLayout && parent.ChildCount == 0 && parent.Tag?.ToString() == SlotTag)
+                parent.Visibility = ViewStates.Gone;
+        });
+    }
+
+    public override void ExitSlotContent(object slot, Transition transition)
+    {
+        var frame = (FrameLayout)slot;
+        for (int i = frame.ChildCount - 1; i >= 0; i--)
+        {
+            var child = frame.GetChildAt(i);
+            if (child != null && !_leaving.Contains(child))
+                ExitChild(frame, child, transition);
+        }
+    }
+
+    private const string SlotTag = "xeno-slot";
 
     public override object CreateBox(XenoComponent node)
     {
@@ -171,6 +219,7 @@ internal sealed class AndroidBackend : NativeBackend
     public override object CreateSlot(XenoComponent node)
     {
         var slot = new FrameLayout(_context) { Visibility = ViewStates.Gone };
+        slot.Tag = SlotTag;
         ApplyCommon(slot, node);
         return slot;
     }
@@ -178,10 +227,17 @@ internal sealed class AndroidBackend : NativeBackend
     public override void SetSlotContent(object slot, object? content, XenoComponent? contentNode)
     {
         var frame = (FrameLayout)slot;
-        frame.RemoveAllViews();
+        // Views still playing their exit stay until the animator removes them.
+        for (int i = frame.ChildCount - 1; i >= 0; i--)
+        {
+            var child = frame.GetChildAt(i);
+            if (child != null && !_leaving.Contains(child))
+                frame.RemoveViewAt(i);
+        }
         if (content == null || contentNode == null)
         {
-            frame.Visibility = ViewStates.Gone;
+            if (frame.ChildCount == 0)
+                frame.Visibility = ViewStates.Gone;
             return;
         }
         frame.AddView((View)content, new FrameLayout.LayoutParams(Match, contentNode.FillsMainAxis ? Match : Wrap));
@@ -273,6 +329,29 @@ internal sealed class AndroidBackend : NativeBackend
             Binding.Apply(color, argb => view.SetTextColor(new Color(unchecked((int)argb))));
     }
 
+    private static void ApplyAnimated(
+        View view,
+        Modifiers mods,
+        Bindable<float>? value,
+        Action<View, float> set,
+        Action<ViewPropertyAnimator, float> animate)
+    {
+        bool first = true;
+        Binding.Apply(value, v =>
+        {
+            if (!first && mods.Animation is { IsInstant: false } spec && Motion.Begin(view, spec) is { } animator)
+            {
+                animate(animator, v);
+                animator.Start();
+            }
+            else
+            {
+                set(view, v);
+            }
+            first = false;
+        });
+    }
+
     private void ApplyCommon(View view, XenoComponent node)
     {
         var mods = node.ModifiersOrNull;
@@ -296,12 +375,12 @@ internal sealed class AndroidBackend : NativeBackend
         Binding.Apply(mods.Visible, visible => view.Visibility = visible ? ViewStates.Visible : ViewStates.Gone);
         Binding.Apply(mods.Enabled, enabled => view.Enabled = enabled);
 
-        // ADR-010 N3: written directly for now; the native animators for .Animate() come next.
-        Binding.Apply(mods.Alpha, alpha => view.Alpha = alpha);
-        Binding.Apply(mods.Scale, scale => { view.ScaleX = scale; view.ScaleY = scale; });
-        Binding.Apply(mods.Rotation, degrees => view.Rotation = degrees);
-        Binding.Apply(mods.TranslationX, x => view.TranslationX = Px(x));
-        Binding.Apply(mods.TranslationY, y => view.TranslationY = Px(y));
+        // ADR-010 N3: the first write is direct, later ones animate with the node's spec (A1).
+        ApplyAnimated(view, mods, mods.Alpha, (v, value) => v.Alpha = value, (a, value) => { a.Alpha(value); });
+        ApplyAnimated(view, mods, mods.Scale, (v, value) => { v.ScaleX = value; v.ScaleY = value; }, (a, value) => { a.ScaleX(value); a.ScaleY(value); });
+        ApplyAnimated(view, mods, mods.Rotation, (v, value) => v.Rotation = value, (a, value) => { a.Rotation(value); });
+        ApplyAnimated(view, mods, mods.TranslationX, (v, value) => v.TranslationX = Px(value), (a, value) => { a.TranslationX(Px(value)); });
+        ApplyAnimated(view, mods, mods.TranslationY, (v, value) => v.TranslationY = Px(value), (a, value) => { a.TranslationY(Px(value)); });
 
         if (mods.OnClick is { } onClick)
         {

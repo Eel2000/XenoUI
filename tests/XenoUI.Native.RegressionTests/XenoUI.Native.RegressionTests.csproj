@@ -6,6 +6,18 @@
     <Nullable>enable</Nullable>
   </PropertyGroup>
   <ItemGroup>
+    <Using Include="XenoUI.Native" />
+    <Using Include="XenoUI.Native.Compose" Static="true" />
+    <Using Include="XenoUI.Native.Hooks" Static="true" />
+  </ItemGroup>
+  <ItemGroup>
+    <!-- The gallery sample is compiled here (without its platform folders) so every page is mounted and clicked through in CI. -->
+    <Compile Include="../../samples/NativeSample/App.cs" Link="Sample/App.cs" />
+    <Compile Include="../../samples/NativeSample/Gallery/**/*.cs" Link="Sample/Gallery/%(Filename)%(Extension)" />
+    <Compile Include="../../samples/NativeSample/Pages/**/*.cs" Link="Sample/Pages/%(Filename)%(Extension)" />
+    <Compile Include="../../samples/NativeSample/Widgets/**/*.cs" Link="Sample/Widgets/%(Filename)%(Extension)" />
+  </ItemGroup>
+  <ItemGroup>
     <ProjectReference Include="../../XenoUI.Native/XenoUI.Native.csproj" />
   </ItemGroup>
 </Project>
