@@ -15,7 +15,11 @@
     <Compile Include="../../samples/NativeSample/App.cs" Link="Sample/App.cs" />
     <Compile Include="../../samples/NativeSample/Gallery/**/*.cs" Link="Sample/Gallery/%(Filename)%(Extension)" />
     <Compile Include="../../samples/NativeSample/Pages/**/*.cs" Link="Sample/Pages/%(Filename)%(Extension)" />
+    <Compile Include="../../samples/NativeSample/Services/**/*.cs" Link="Sample/Services/%(Filename)%(Extension)" />
     <Compile Include="../../samples/NativeSample/Widgets/**/*.cs" Link="Sample/Widgets/%(Filename)%(Extension)" />
+  </ItemGroup>
+  <ItemGroup>
+    <PackageReference Include="Microsoft.Data.Sqlite" Version="10.0.16" />
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="../../XenoUI.Native/XenoUI.Native.csproj" />

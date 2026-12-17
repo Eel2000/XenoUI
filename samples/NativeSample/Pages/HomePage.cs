@@ -17,8 +17,8 @@ public sealed class HomePage : XenoPage
         Page(
             Column(
                 Text("XenoUI", 40).Bold().TextColor(() => Theme.Current.OnPrimary),
-                Text("Galerie du runtime natif").Style(TextStyle.Title).TextColor(() => Theme.Current.OnPrimary),
-                Text("Du C# déclaratif, de vraies vues Android et UIKit. Pas de rendu Skia.")
+                Text("Native runtime gallery").Style(TextStyle.Title).TextColor(() => Theme.Current.OnPrimary),
+                Text("Declarative C#, real Android and UIKit views. No Skia drawing.")
                     .TextColor(() => Theme.Current.OnPrimary))
                 .Gap(6)
                 .Padding(22)
@@ -28,21 +28,23 @@ public sealed class HomePage : XenoPage
                 .Enter(_entered, 0),
 
             Card(
-                CardTitle("Apparence"),
+                CardTitle("Appearance"),
                 Row(
-                    Chip("Système", () => _mode.Value == ColorMode.System, () => SetMode(ColorMode.System)),
-                    Chip("Clair", () => _mode.Value == ColorMode.Light, () => SetMode(ColorMode.Light)),
-                    Chip("Sombre", () => _mode.Value == ColorMode.Dark, () => SetMode(ColorMode.Dark))
+                    Chip("System", () => _mode.Value == ColorMode.System, () => SetMode(ColorMode.System)),
+                    Chip("Light", () => _mode.Value == ColorMode.Light, () => SetMode(ColorMode.Light)),
+                    Chip("Dark", () => _mode.Value == ColorMode.Dark, () => SetMode(ColorMode.Dark))
                 ).Gap(8),
-                Caption("Bascule en direct : aucune page n'est reconstruite."))
+                Caption("Switches live: no page is rebuilt."))
                 .Enter(_entered, 1),
 
-            NavCard("Aa", "Texte et boutons", "Styles typographiques, variantes, états", 2, App.Navigate<TypographyPage>),
-            NavCard("⌨", "Saisie", "Champs, validation, interrupteur natif", 3, App.Navigate<InputsPage>),
-            NavCard("▦", "Mise en page", "Row, Column, Box, poids, modifieurs réactifs", 4, App.Navigate<LayoutPage>),
-            NavCard("✦", "Mouvement", "Propriétés animées, transitions, cartes extensibles", 5, App.Navigate<MotionPage>),
-            NavCard("☰", "Listes", "LazyColumn recyclée et ForEach animé, 200 lignes", 6, App.Navigate<ListPage>),
-            NavCard("±", "Réactivité", "Un état, un effet : le compteur", 7, App.Navigate<CounterPage>));
+            NavCard("Aa", "Text and buttons", "Type styles, variants, states", 2, App.Navigate<TypographyPage>),
+            NavCard("⌨", "Inputs", "Fields, validation, native switch", 3, App.Navigate<InputsPage>),
+            NavCard("▦", "Layout", "Row, Column, Box, weights, reactive modifiers", 4, App.Navigate<LayoutPage>),
+            NavCard("✦", "Motion", "Animated properties, transitions, expandable cards", 5, App.Navigate<MotionPage>),
+            NavCard("☰", "Lists", "Recycling LazyColumn and animated ForEach, 200 rows", 6, App.Navigate<ListPage>),
+            NavCard("⇅", "Network", "HttpClient, JSON, loading and error states", 7, App.Navigate<NetworkPage>),
+            NavCard("▤", "Database", "SQLite: notes that survive restarts", 8, App.Navigate<DatabasePage>),
+            NavCard("±", "Reactivity", "One state, one effect: the counter", 9, App.Navigate<CounterPage>));
 
     private void SetMode(ColorMode mode)
     {

@@ -81,6 +81,8 @@ var tests = new (string Name, Action Body)[]
     ("a Show branch leaves after its exit and is not touched by effects", ShowBranchLeaves),
     ("enter transitions play for later insertions only", EnterTransitionsSkipFirstBuild),
     ("every gallery page mounts, survives every button and light / dark, and leaks no effect", GallerySmoke.Run),
+    ("the notes store keeps rows in SQLite and uses parameters", GallerySmoke.NoteStoreWorks),
+    ("the posts API sends and parses JSON over HttpClient", GallerySmoke.PostsApiParsesAndSends),
     ("animatable modifiers write directly first, then with their spec", AnimatedModifiers),
 };
 
