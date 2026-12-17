@@ -141,6 +141,9 @@ public sealed class ShowNode(Func<bool> when, Func<XenoComponent> content, Func<
     public Func<XenoComponent> Content { get; } = content;
     public Func<XenoComponent>? Otherwise { get; } = otherwise;
 
+    /// <summary>Plays when the branch changes (set with <c>.Transition()</c>).</summary>
+    public Transition? Transition { get; internal set; }
+
     /// <remarks>
     /// <c>.Visible()</c> on a <c>Show</c> is folded into its condition: the branch is shown
     /// when the condition and the visibility are both true. The slot itself is created
@@ -172,13 +175,18 @@ public sealed class ShowNode(Func<bool> when, Func<XenoComponent> content, Func<
 
             Reactive.Untrack(() =>
             {
+                // A4: effects stop now; the view leaves later when there is an exit transition.
+                bool hadBranch = branchOwner != null;
                 branchOwner?.Dispose();
                 branchOwner = null;
+                if (hadBranch && Transition is { } exit)
+                    backend.ExitSlotContent(slot, exit);
 
                 var factory = next == 1 ? Content : Otherwise;
                 if (factory == null)
                 {
-                    backend.SetSlotContent(slot, null, null);
+                    if (!hadBranch || Transition == null)
+                        backend.SetSlotContent(slot, null, null);
                     return;
                 }
 

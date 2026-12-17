@@ -376,6 +376,23 @@ internal sealed class IosBackend : NativeBackend
         }
 
         Binding.Apply(mods.Visible, visible => outer.Hidden = !visible);
+
+        // ADR-010 N3: written directly for now; UIViewPropertyAnimator for .Animate() comes next.
+        Binding.Apply(mods.Alpha, alpha => outer.Alpha = F(alpha));
+        if (mods.Scale != null || mods.Rotation != null || mods.TranslationX != null || mods.TranslationY != null)
+        {
+            Action update = () =>
+            {
+                var transform = CGAffineTransform.MakeTranslation(F(mods.TranslationX?.Now ?? 0), F(mods.TranslationY?.Now ?? 0));
+                transform = CGAffineTransform.Rotate(transform, F((float)((mods.Rotation?.Now ?? 0) * Math.PI / 180)));
+                float scale = mods.Scale?.Now ?? 1;
+                outer.Transform = CGAffineTransform.Scale(transform, F(scale), F(scale));
+            };
+            Binding.Apply(mods.Scale, _ => update());
+            Binding.Apply(mods.Rotation, _ => update());
+            Binding.Apply(mods.TranslationX, _ => update());
+            Binding.Apply(mods.TranslationY, _ => update());
+        }
         Binding.Apply(mods.Enabled, enabled =>
         {
             if (view is UIControl control) control.Enabled = enabled;

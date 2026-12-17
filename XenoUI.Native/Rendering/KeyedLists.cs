@@ -18,10 +18,13 @@ public sealed class ForEachNode<T, TKey>(
     public Func<State<T>, XenoComponent> Template { get; } = template;
     public Axis Axis { get; } = axis;
 
+    /// <summary>Plays when rows leave (set with <c>.Transition()</c>).</summary>
+    public Transition? Transition { get; internal set; }
+
     internal override object MountWith(NativeBackend backend)
     {
         var container = backend.CreateStack(this, Axis);
-        var reconciler = new KeyedReconciler<T, TKey>(backend, container, Owner.Current, Key, Template);
+        var reconciler = new KeyedReconciler<T, TKey>(backend, container, Owner.Current, Key, Template) { Transition = Transition };
         _ = new Effect(() =>
         {
             var list = Items.Value;
@@ -62,6 +65,9 @@ internal sealed class KeyedReconciler<T, TKey>
     private List<Entry> _order = new();
     private List<Entry> _next = new();
     private int _pass;
+
+    /// <summary>Exit transition for removed rows: owner disposed now, view removed by the backend later (A4, A5).</summary>
+    public Transition? Transition { get; init; }
 
     public KeyedReconciler(
         NativeBackend backend,
@@ -131,7 +137,10 @@ internal sealed class KeyedReconciler<T, TKey>
             var entry = _order[i];
             if (entry.Pass == pass)
                 continue;
-            _backend.RemoveChild(_container, entry.View);
+            if (Transition is { } exit)
+                _backend.ExitChild(_container, entry.View, exit);
+            else
+                _backend.RemoveChild(_container, entry.View);
             _entries.Remove(entry.Key);
             _order.RemoveAt(i);
             entry.Owner.Dispose();

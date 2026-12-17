@@ -72,6 +72,14 @@ var tests = new (string Name, Action Body)[]
     ("text styles come from the typography", TextStylesUseTypography),
     ("button variants follow the theme", ButtonVariantsFollowTheme),
     ("the page background follows the theme", PageBackgroundFollowsTheme),
+    // ADR-010 N1 / N2 / N3 (core)
+    ("animation specs and transitions compose", AnimTypes),
+    ("a leaving row stops reacting at once and leaves after its exit", RowLeavesAfterExit),
+    ("a key re-added while leaving gets a new entry", ReAddedKeyGetsNewEntry),
+    ("indices skip leaving rows", IndicesSkipLeaving),
+    ("without a transition rows are removed at once", NoTransitionRemovesAtOnce),
+    ("a Show branch leaves after its exit and is not touched by effects", ShowBranchLeaves),
+    ("animatable modifiers write directly first, then with their spec", AnimatedModifiers),
 };
 
 int failed = 0;
@@ -926,6 +934,138 @@ static void PageBackgroundFollowsTheme()
     Equal(ColorScheme.Light.Background, seen);
     app.SetColorMode(ColorMode.Dark);
     Equal(ColorScheme.Dark.Background, seen);
+}
+
+// ── ADR-010 N1 / N2 / N3 ─────────────────────────────────────────────────
+
+static void AnimTypes()
+{
+    var t = Transition.Fade + Transition.Slide(Edge.Top) + Transition.Scale(0.5f);
+    Equal(true, t.Fades);
+    Equal(Edge.Top, t.SlideFrom!.Value);
+    Equal(0.5f, t.ScaleFrom!.Value);
+    Equal(false, t.Expands);
+    Equal(true, Anim.None.IsInstant);
+    Equal(true, Anim.Tween(0).IsInstant);
+    Equal(false, Anim.Spring().IsInstant);
+    Equal(300, Anim.Default.DurationMs);
+    Throws<ArgumentOutOfRangeException>(() => Anim.Tween(-1));
+    Throws<ArgumentOutOfRangeException>(() => Anim.Spring(0));
+}
+
+static (FakeBackend Backend, FakeView Container, State<IReadOnlyList<int>> Items, List<State<int>> Rows) MountList(Transition? transition)
+{
+    var backend = new FakeBackend();
+    var items = UseState<IReadOnlyList<int>>([1, 2, 3]);
+    var rows = new List<State<int>>();
+    var node = ForEach(items, i => i, row =>
+    {
+        rows.Add(row);
+        return Text(() => $"row {row.Value}");
+    });
+    if (transition != null)
+        node = node.Transition(transition);
+    var container = (FakeView)new Owner().Run(() => backend.Mount(node));
+    return (backend, container, items, rows);
+}
+
+static void RowLeavesAfterExit()
+{
+    var (backend, container, items, rows) = MountList(Transition.Fade);
+    var leaving = container.Children[1];
+    var state = rows[1];
+    int effects = Reactive.LiveEffectCount;
+
+    items.Value = [1, 3];
+    Equal(3, container.Children.Count);              // still there, playing its exit
+    Equal(true, leaving.Leaving);
+    Equal(effects - 1, Reactive.LiveEffectCount);    // its text effect is already gone
+    state.Value = 99;                                // nothing writes to a leaving view
+    Equal("row 2", leaving.Text);
+
+    backend.FinishExits();
+    Equal(2, container.Children.Count);
+    Equal(false, container.Children.Contains(leaving));
+}
+
+static void ReAddedKeyGetsNewEntry()
+{
+    var (backend, container, items, _) = MountList(Transition.Fade);
+    var old = container.Children[1];
+
+    items.Value = [1, 3];
+    items.Value = [1, 2, 3];                         // key 2 comes back while the old view leaves
+    Equal(4, container.Children.Count);
+    Equal(true, old.Leaving);
+    var fresh = container.Children.Single(c => c.Text == "row 2" && !c.Leaving);
+    Equal(false, ReferenceEquals(fresh, old));
+
+    backend.FinishExits();
+    Equal(3, container.Children.Count);
+    Equal(true, container.Children.Contains(fresh));
+}
+
+static void IndicesSkipLeaving()
+{
+    var (backend, container, items, _) = MountList(Transition.Fade);
+    items.Value = [1, 3];                            // 2 leaves
+    items.Value = [4, 1, 3];                         // new row goes first
+    var order = container.Children.Where(c => !c.Leaving).Select(c => c.Text).ToArray();
+    Equal("row 4,row 1,row 3", string.Join(",", order));
+    backend.FinishExits();
+    Equal(3, container.Children.Count);
+}
+
+static void NoTransitionRemovesAtOnce()
+{
+    var (backend, container, items, _) = MountList(null);
+    items.Value = [1, 3];
+    Equal(2, container.Children.Count);
+    Equal(0, backend.PendingExits.Count);
+}
+
+static void ShowBranchLeaves()
+{
+    var backend = new FakeBackend();
+    var on = UseState(true);
+    var inner = UseState("a");
+    var node = Show(() => on.Value, () => Text(() => inner.Value)).Transition(Transition.Fade);
+    var slot = (FakeView)new Owner().Run(() => backend.Mount(node));
+    var branch = slot.Children[0];
+    int effects = Reactive.LiveEffectCount;
+
+    on.Value = false;
+    Equal(true, branch.Leaving);
+    Equal(effects - 1, Reactive.LiveEffectCount);
+    inner.Value = "b";
+    Equal("a", branch.Text);                         // no write to a leaving view
+    on.Value = true;                                 // back while the old one still leaves
+    Equal(2, slot.Children.Count);
+    backend.FinishExits();
+    Equal(1, slot.Children.Count);
+    Equal("b", slot.Children[0].Text);
+}
+
+static void AnimatedModifiers()
+{
+    var backend = new FakeBackend();
+    var open = UseState(false);
+    var spring = Anim.Spring();
+    var animated = Text("x").Alpha(() => open.Value ? 1f : 0f).Scale(() => open.Value ? 1f : 0.5f).Animate(spring);
+    var plain = Text("y").Alpha(() => open.Value ? 1f : 0f);
+    var views = new Owner().Run(() => (backend.Mount(animated), backend.Mount(plain)));
+    var a = (FakeView)views.Item1;
+    var p = (FakeView)views.Item2;
+    Equal(0f, a.Alpha);
+    Equal(0, a.AnimatedWrites.Count);                // mount write is direct
+
+    open.Value = true;
+    Equal(1f, a.Alpha);
+    Equal(0.5f + 0.5f, a.Scale);
+    Equal(2, a.AnimatedWrites.Count);
+    Equal(true, ReferenceEquals(a.AnimatedWrites[0], spring));
+    Equal(0, p.AnimatedWrites.Count);                // no .Animate(): instant
+    Equal(1f, p.Alpha);
 }
 
 static void OnWorker(Action action)

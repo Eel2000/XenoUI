@@ -23,6 +23,16 @@ internal sealed class FakeView(string kind)
     public ILazyListSource? Source { get; set; }
     public List<ILazyRow> Rows { get; } = new();
     public int Reloads { get; set; }
+    public float? Alpha { get; set; }
+    public float? Scale { get; set; }
+    public float? Rotation { get; set; }
+    public float? TranslationX { get; set; }
+    public float? TranslationY { get; set; }
+    /// <summary>Spec of every write after the first one, for nodes with <c>.Animate()</c>.</summary>
+    public List<Anim> AnimatedWrites { get; } = new();
+    /// <summary>True while the exit transition plays: the view is still a child but ignores input.</summary>
+    public bool Leaving { get; set; }
+    public Transition? ExitTransition { get; set; }
 
     public override string ToString() => Text != null ? $"{Kind}({Text})" : Kind;
 }
@@ -85,10 +95,26 @@ internal sealed class FakeBackend : NativeBackend
     public override object CreateStack(XenoComponent node, Axis axis) =>
         Common(New(axis == Axis.Vertical ? "Column" : "Row"), node);
 
+    // Indices count the children that are not leaving (ADR-010 A5).
+    private static int NativeIndex(FakeView parent, int index)
+    {
+        int seen = 0;
+        for (int i = 0; i < parent.Children.Count; i++)
+        {
+            if (parent.Children[i].Leaving)
+                continue;
+            if (seen == index)
+                return i;
+            seen++;
+        }
+        return parent.Children.Count;
+    }
+
     public override void InsertChild(object container, object child, XenoComponent childNode, int index)
     {
         Inserts++;
-        ((FakeView)container).Children.Insert(index, (FakeView)child);
+        var parent = (FakeView)container;
+        parent.Children.Insert(NativeIndex(parent, index), (FakeView)child);
     }
 
     public override void MoveChild(object container, object child, XenoComponent childNode, int index)
@@ -96,7 +122,35 @@ internal sealed class FakeBackend : NativeBackend
         Moves++;
         var parent = (FakeView)container;
         parent.Children.Remove((FakeView)child);
-        parent.Children.Insert(index, (FakeView)child);
+        parent.Children.Insert(NativeIndex(parent, index), (FakeView)child);
+    }
+
+    /// <summary>Views whose exit has started and not finished.</summary>
+    public List<(FakeView Container, FakeView View)> PendingExits { get; } = new();
+
+    public override void ExitChild(object container, object child, Transition transition)
+    {
+        var view = (FakeView)child;
+        view.Leaving = true;
+        view.ExitTransition = transition;
+        PendingExits.Add(((FakeView)container, view));
+    }
+
+    public override void ExitSlotContent(object slot, Transition transition)
+    {
+        foreach (var child in ((FakeView)slot).Children.Where(c => !c.Leaving))
+            ExitChild(slot, child, transition);
+    }
+
+    /// <summary>Completes every running exit: the backend removes the views (A4).</summary>
+    public void FinishExits()
+    {
+        foreach (var (container, view) in PendingExits)
+        {
+            Removes++;
+            container.Children.Remove(view);
+        }
+        PendingExits.Clear();
     }
 
     public override void RemoveChild(object container, object child)
@@ -115,7 +169,7 @@ internal sealed class FakeBackend : NativeBackend
     public override void SetSlotContent(object slot, object? content, XenoComponent? contentNode)
     {
         var view = (FakeView)slot;
-        view.Children.Clear();
+        view.Children.RemoveAll(c => !c.Leaving);
         if (content != null)
             view.Children.Add((FakeView)content);
     }
@@ -126,6 +180,19 @@ internal sealed class FakeBackend : NativeBackend
         view.Source = source;
         source.Changed += () => view.Reloads++;
         return Common(view, node);
+    }
+
+    // First write direct, later writes animated with the node's spec (A1). The fake completes at once (A10).
+    private static void ApplyAnimated(FakeView view, Modifiers mods, Bindable<float>? value, Action<float> set)
+    {
+        bool first = true;
+        Binding.Apply(value, v =>
+        {
+            set(v);
+            if (!first && mods.Animation is { } spec)
+                view.AnimatedWrites.Add(spec);
+            first = false;
+        });
     }
 
     private static FakeView Common(FakeView view, XenoComponent node)
@@ -144,6 +211,11 @@ internal sealed class FakeBackend : NativeBackend
         Binding.Apply(mods.TextColor, argb => view.TextColor = argb);
         Binding.Apply(mods.Visible, visible => view.Visible = visible);
         Binding.Apply(mods.Enabled, enabled => view.Enabled = enabled);
+        ApplyAnimated(view, mods, mods.Alpha, v => view.Alpha = v);
+        ApplyAnimated(view, mods, mods.Scale, v => view.Scale = v);
+        ApplyAnimated(view, mods, mods.Rotation, v => view.Rotation = v);
+        ApplyAnimated(view, mods, mods.TranslationX, v => view.TranslationX = v);
+        ApplyAnimated(view, mods, mods.TranslationY, v => view.TranslationY = v);
         if (mods.OnClick != null)
             view.Click = mods.OnClick;
         return view;

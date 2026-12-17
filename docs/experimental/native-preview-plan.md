@@ -251,8 +251,8 @@ backend before any platform work, because two-phase teardown changes `ShowNode` 
 
 | # | Task | Exit |
 |---|---|---|
-| 1.N1 | `Anim`, `Easing`, `Transition` types; in-memory backend completes instantly (A10) | Core tests compile against the API |
-| 1.N2 | Two-phase teardown: owner disposed at once, view removed after its exit animation (A4, A5) | Tests: no effect writes to a leaving view; re-added key gets a new entry; indices skip leaving views |
+| 1.N1 | `Anim`, `Easing`, `Transition` types; in-memory backend completes instantly (A10) | Core tests compile against the API. ✅ |
+| 1.N2 | Two-phase teardown: owner disposed at once, view removed after its exit animation (A4, A5) | Tests: no effect writes to a leaving view; re-added key gets a new entry; indices skip leaving views. ✅ in the core (`ExitChild` / `ExitSlotContent` backend hooks, default removes at once; 6 tests). Open: real exit animations on both platforms (1.N5) |
 
 **Track B — Primitives, overlays and navigation** from §2, each passing the §3.3 checklist: primitives,
 overlays, Dynamic Type, RTL, gestures, tabs and modal navigation, deep links. New `NativeBackend` members
@@ -262,7 +262,7 @@ are reviewed against ADR-008 R4 (composition first).
 
 | # | Task | Exit |
 |---|---|---|
-| 1.N3 | Animated properties: `Alpha`, `Translation`, `Scale`, `Rotation` modifiers + `.Animate()` on native animators | Tween and spring per property, interrupted mid-way without a jump (A8) |
+| 1.N3 | Animated properties: `Alpha`, `Translation`, `Scale`, `Rotation` modifiers + `.Animate()` on native animators | Tween and spring per property, interrupted mid-way without a jump (A8). Core ✅: `Alpha/Scale/Rotation/TranslationX/Y` modifiers, `.Animate(Anim)`, written directly by both backends. Open: native animators (A1, A8) |
 | 1.N4 | `WithAnimation` transaction (A3) | Expand / collapse card animates size and content on both platforms |
 | 1.N5 | Enter / exit transitions (`Fade`, `Slide`, `Scale`, `Expand`) | `Show` and `ForEach` demo on both platforms |
 | 1.N6 | Lazy list animations via `DiffUtil` / diffable data source (A6; needs 0.7) | Insert, remove, move, shuffle animate in a 200-row list |

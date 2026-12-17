@@ -45,6 +45,22 @@ internal abstract class NativeBackend
 
     public abstract void RemoveChild(object container, object child);
 
+    /// <summary>
+    /// Two-phase removal (ADR-010 A4): the child's owner is already disposed, so nothing writes to it
+    /// any more. The backend plays <paramref name="transition"/>, then removes the view. While it
+    /// leaves, the view ignores input, is hidden from accessibility, and does not count in the indices
+    /// of <see cref="InsertChild"/> / <see cref="MoveChild"/> (A5). The default removes at once.
+    /// </summary>
+    public virtual void ExitChild(object container, object child, Transition transition) =>
+        RemoveChild(container, child);
+
+    /// <summary>
+    /// Like <see cref="ExitChild"/> for a slot's content: afterwards the slot has no current content,
+    /// and a following <see cref="SetSlotContent"/> must not remove the leaving view. Default: empties at once.
+    /// </summary>
+    public virtual void ExitSlotContent(object slot, Transition transition) =>
+        SetSlotContent(slot, null, null);
+
     public abstract object CreateBox(XenoComponent node);
     public abstract void AddToBox(object box, object child, XenoComponent childNode);
 

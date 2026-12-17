@@ -296,6 +296,13 @@ internal sealed class AndroidBackend : NativeBackend
         Binding.Apply(mods.Visible, visible => view.Visibility = visible ? ViewStates.Visible : ViewStates.Gone);
         Binding.Apply(mods.Enabled, enabled => view.Enabled = enabled);
 
+        // ADR-010 N3: written directly for now; the native animators for .Animate() come next.
+        Binding.Apply(mods.Alpha, alpha => view.Alpha = alpha);
+        Binding.Apply(mods.Scale, scale => { view.ScaleX = scale; view.ScaleY = scale; });
+        Binding.Apply(mods.Rotation, degrees => view.Rotation = degrees);
+        Binding.Apply(mods.TranslationX, x => view.TranslationX = Px(x));
+        Binding.Apply(mods.TranslationY, y => view.TranslationY = Px(y));
+
         if (mods.OnClick is { } onClick)
         {
             view.Clickable = true;

@@ -48,6 +48,13 @@ public sealed class Modifiers
     public Bindable<float>? Height { get; set; }
     public Bindable<bool>? Visible { get; set; }
     public Bindable<bool>? Enabled { get; set; }
+    public Bindable<float>? Alpha { get; set; }
+    public Bindable<float>? Scale { get; set; }
+    public Bindable<float>? Rotation { get; set; }
+    public Bindable<float>? TranslationX { get; set; }
+    public Bindable<float>? TranslationY { get; set; }
+    /// <summary>How later writes of the animatable properties are performed (ADR-010 A1); null = instant.</summary>
+    public Anim? Animation { get; set; }
     public Action? OnClick { get; set; }
     /// <summary>Label read by TalkBack / VoiceOver.</summary>
     public string? AccessibilityLabel { get; set; }
