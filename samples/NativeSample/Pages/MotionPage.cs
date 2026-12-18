@@ -9,9 +9,9 @@ public sealed record Tag(int Id, string Label);
 /// Animation described in C#, run by the platform: animated properties, enter / exit transitions,
 /// an animated keyed list and an expandable card.
 /// </summary>
-public sealed class MotionPage : XenoPage
+public sealed class MotionPage : GalleryPage
 {
-    private static readonly string[] Labels = ["Aurore", "Brume", "Cobalt", "Dune", "Écume", "Flamme", "Givre", "Houle"];
+    private static readonly string[] Labels = ["Dawn", "Mist", "Cobalt", "Dune", "Foam", "Flame", "Frost", "Swell"];
 
     private readonly State<bool> _entered = UseState(false);
 
@@ -26,20 +26,20 @@ public sealed class MotionPage : XenoPage
     private readonly State<int> _kind = UseState(0);
 
     // List
-    private readonly State<IReadOnlyList<Tag>> _tags = UseList(new Tag(1, "Aurore"), new Tag(2, "Brume"), new Tag(3, "Cobalt"));
+    private readonly State<IReadOnlyList<Tag>> _tags = UseList(new Tag(1, "Dawn"), new Tag(2, "Mist"), new Tag(3, "Cobalt"));
     private int _nextTag = 4;
 
     // Expandable card
     private readonly State<bool> _expanded = UseState(false);
 
-    public MotionPage() => Title = "Mouvement";
+    public MotionPage() => Title = "Motion";
 
     public override void OnActivated() => _entered.Value = true;
 
-    public override XenoComponent Body() =>
+    protected override XenoComponent Content() =>
         Page(
             Card(
-                CardTitle("Propriétés animées"),
+                CardTitle("Animated properties"),
                 Box(
                     Text("★", 44)
                         .TextColor(() => Theme.Current.OnPrimary)
@@ -55,25 +55,25 @@ public sealed class MotionPage : XenoPage
                     .Height(130)
                     .Padding(16, 16),
                 Row(
-                    Button("Pulser", () => _scale.Value = _scale.Value > 1f ? 1f : 1.35f).Tonal(),
-                    Button("Tourner", () => _rotation.Value += 90).Tonal(),
-                    Button("Glisser", () => _slide.Value = _slide.Value == 0 ? 90 : 0).Tonal())
+                    Button("Pulse", () => _scale.Value = _scale.Value > 1f ? 1f : 1.35f).Tonal(),
+                    Button("Rotate", () => _rotation.Value += 90).Tonal(),
+                    Button("Slide", () => _slide.Value = _slide.Value == 0 ? 90 : 0).Tonal())
                     .Gap(8),
                 Row(
-                    Button("Fondu", () => _alpha.Value = _alpha.Value > 0.5f ? 0.2f : 1f).Tonal(),
-                    Button("Réinitialiser", Reset).Plain())
+                    Button("Fade", () => _alpha.Value = _alpha.Value > 0.5f ? 0.2f : 1f).Tonal(),
+                    Button("Reset", Reset).Plain())
                     .Gap(8),
-                Caption("Ressort natif : une nouvelle cible repart de la position à l'écran, sans saut."))
+                Caption("Native spring: a new target starts from the on-screen position, with no jump."))
                 .Enter(_entered, 0),
 
             Card(
-                CardTitle("Entrées et sorties"),
+                CardTitle("Enters and exits"),
                 Row(
-                    Chip("Fondu", () => _kind.Value == 0, () => _kind.Value = 0),
-                    Chip("Glisse", () => _kind.Value == 1, () => _kind.Value = 1),
+                    Chip("Fade", () => _kind.Value == 0, () => _kind.Value = 0),
+                    Chip("Slide", () => _kind.Value == 1, () => _kind.Value = 1),
                     Chip("Zoom", () => _kind.Value == 2, () => _kind.Value = 2),
-                    Chip("Déplier", () => _kind.Value == 3, () => _kind.Value = 3)).Gap(6),
-                Button(() => _open.Value ? "Masquer" : "Afficher", () => _open.Value = !_open.Value),
+                    Chip("Expand", () => _kind.Value == 3, () => _kind.Value = 3)).Gap(6),
+                Button(() => _open.Value ? "Hide" : "Show", () => _open.Value = !_open.Value),
                 Column(
                     Demo(0, Transition.Fade),
                     Demo(1, Transition.Fade + Transition.Slide(Edge.Bottom)),
@@ -83,36 +83,36 @@ public sealed class MotionPage : XenoPage
                 .Enter(_entered, 1),
 
             Card(
-                CardTitle("Liste animée"),
+                CardTitle("Animated list"),
                 Row(
-                    Button("Ajouter", AddTag).Tonal(),
-                    Button("Mélanger", Shuffle).Tonal(),
-                    Button("Inverser", () => _tags.Value = _tags.Value.Reverse().ToArray()).Tonal()).Gap(8),
+                    Button("Add", AddTag).Tonal(),
+                    Button("Shuffle", Shuffle).Tonal(),
+                    Button("Reverse", () => _tags.Value = _tags.Value.Reverse().ToArray()).Tonal()).Gap(8),
                 ForEach(_tags, tag => tag.Id, TagRow)
                     .Transition(Transition.Fade + Transition.Slide(Edge.Start))
                     .Gap(8)
                     .CrossAxis(CrossAxisAlignment.Stretch),
-                Caption("Seules les lignes concernées entrent, sortent ou bougent."))
+                Caption("Only the affected rows enter, leave or move."))
                 .Enter(_entered, 2),
 
             Card(
-                CardTitle("Carte extensible"),
+                CardTitle("Expandable card"),
                 Row(
                     Column(
-                        Text("Détails du voyage").Style(TextStyle.Title),
-                        Caption("Touchez pour déplier")).Gap(2).Weight(1),
+                        Text("Trip details").Style(TextStyle.Title),
+                        Caption("Tap to expand")).Gap(2).Weight(1),
                     Text("›", 28)
                         .TextColor(() => Theme.Current.Primary)
                         .Rotation(() => _expanded.Value ? 90f : 0f)
                         .Animate(Anim.Tween(260, Easing.Emphasized)))
                     .CrossAxis(CrossAxisAlignment.Center)
                     .OnClick(() => _expanded.Value = !_expanded.Value)
-                    .AccessibilityLabel("Détails du voyage"),
+                    .AccessibilityLabel("Trip details"),
                 Show(_expanded,
                     () => Column(
-                        Text("Départ  08:40  Brazzaville"),
-                        Text("Arrivée  11:15  Pointe-Noire"),
-                        Caption("Le bloc apparaît avec un fondu et un déploiement."))
+                        Text("Departure  08:40  Brazzaville"),
+                        Text("Arrival  11:15  Pointe-Noire"),
+                        Caption("The block appears with a fade and an expansion."))
                         .Gap(6)
                         .Padding(14)
                         .CornerRadius(() => Theme.Current.Shapes.Medium)
@@ -124,10 +124,10 @@ public sealed class MotionPage : XenoPage
         Show(() => _open.Value && _kind.Value == kind,
             () => Text(kind switch
                 {
-                    0 => "Fondu",
-                    1 => "Glisse depuis le bas",
+                    0 => "Fade",
+                    1 => "Slides up from the bottom",
                     2 => "Zoom",
-                    _ => "Déploiement",
+                    _ => "Expansion",
                 })
                 .Bold()
                 .TextColor(() => Theme.Current.OnPrimary)
@@ -140,7 +140,7 @@ public sealed class MotionPage : XenoPage
         Row(
             Text(() => tag.Value.Label).Weight(1),
             Button("✕", () => _tags.Value = _tags.Value.Where(t => t.Id != tag.Peek().Id).ToArray()).Plain()
-                .AccessibilityLabel("Supprimer"))
+                .AccessibilityLabel("Remove"))
             .CrossAxis(CrossAxisAlignment.Center)
             .Padding(12, 4)
             .CornerRadius(() => Theme.Current.Shapes.Medium)

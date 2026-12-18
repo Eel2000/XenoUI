@@ -5,7 +5,7 @@ using static NativeSample.Gallery.Ui;
 namespace NativeSample.Pages;
 
 /// <summary>Text fields, live validation, a native switch and a submit flow.</summary>
-public sealed class InputsPage : XenoPage
+public sealed class InputsPage : GalleryPage
 {
     private readonly State<bool> _entered = UseState(false);
     private readonly State<string> _name = UseState("");
@@ -14,7 +14,7 @@ public sealed class InputsPage : XenoPage
     private readonly State<bool> _news = UseState(false);
     private readonly State<bool> _sent = UseState(false);
 
-    public InputsPage() => Title = "Saisie";
+    public InputsPage() => Title = "Input";
 
     public override void OnActivated() => _entered.Value = true;
 
@@ -26,31 +26,31 @@ public sealed class InputsPage : XenoPage
         (_password.Value.Any(char.IsUpper) ? 1 : 0) +
         (_password.Value.Any(c => !char.IsLetterOrDigit(c)) ? 1 : 0);
 
-    public override XenoComponent Body() =>
+    protected override XenoComponent Content() =>
         Page(
             Card(
-                CardTitle("Champ texte"),
-                Field(TextField(_name, "Votre prénom")),
-                Text(() => _name.Value.Trim().Length == 0 ? "Bonjour !" : $"Bonjour {_name.Value.Trim()} !")
+                CardTitle("Text field"),
+                Field(TextField(_name, "Your first name")),
+                Text(() => _name.Value.Trim().Length == 0 ? "Hello!" : $"Hello {_name.Value.Trim()}!")
                     .Style(TextStyle.Title),
-                Caption(() => $"{_name.Value.Length} caractères"))
+                Caption(() => $"{_name.Value.Length} characters"))
                 .Enter(_entered, 0),
 
             Card(
-                CardTitle("Validation en direct"),
-                Field(TextField(_email, "Adresse e-mail")),
+                CardTitle("Live validation"),
+                Field(TextField(_email, "Email address")),
                 Show(() => _email.Value.Length > 0 && !EmailOk,
-                    () => Text("Adresse e-mail incomplète")
+                    () => Text("Incomplete email address")
                         .TextColor(() => Theme.Current.Error))
                     .Transition(Transition.Fade + Transition.Slide(Edge.Top)),
-                Field(SecureField(_password, "Mot de passe (8 caractères minimum)")),
+                Field(SecureField(_password, "Password (8 characters minimum)")),
                 Row(Meter(1), Meter(2), Meter(3), Meter(4)).Gap(6),
-                Caption(() => _password.Value.Length == 0 ? "Force du mot de passe" :
-                    Strength switch { <= 1 => "Faible", 2 => "Moyen", 3 => "Bon", _ => "Excellent" }),
-                Button("Créer le compte", Submit)
+                Caption(() => _password.Value.Length == 0 ? "Password strength" :
+                    Strength switch { <= 1 => "Weak", 2 => "Medium", 3 => "Good", _ => "Excellent" }),
+                Button("Create account", Submit)
                     .Enabled(() => EmailOk && PasswordOk && !_sent.Value),
                 Show(_sent,
-                    () => Text("✓  Compte créé")
+                    () => Text("✓  Account created")
                         .Bold()
                         .TextColor(() => Theme.Current.OnPrimary)
                         .Background(() => Theme.Current.Primary)
@@ -60,18 +60,18 @@ public sealed class InputsPage : XenoPage
                 .Enter(_entered, 1),
 
             Card(
-                CardTitle("Interrupteur natif"),
-                PlatformWidgets.Toggle(_news, "Recevoir les nouveautés"),
+                CardTitle("Native switch"),
+                PlatformWidgets.Toggle(_news, "Receive news"),
                 Show(_news,
                     () => Column(
-                        Text("Parfait, une lettre par mois."),
-                        Caption("Désactivez l'interrupteur pour replier ce bloc."))
+                        Text("Great, one newsletter a month."),
+                        Caption("Turn the switch off to collapse this block."))
                         .Gap(4)
                         .Padding(12)
                         .CornerRadius(() => Theme.Current.Shapes.Medium)
                         .Background(() => Theme.Current.SurfaceVariant))
                     .Transition(Transition.Expand + Transition.Fade),
-                Caption("Android : Switch Material. iOS : UISwitch. Pris en charge par Native<T>."))
+                Caption("Android: Material Switch. iOS: UISwitch. Provided through Native<T>."))
                 .Enter(_entered, 2));
 
     private XenoComponent Meter(int level) =>

@@ -34,7 +34,10 @@ public readonly record struct Thickness(float Start, float Top, float End, float
 /// </remarks>
 public sealed class Modifiers
 {
+    /// <summary>Space inside the view: the background covers it.</summary>
     public Bindable<Thickness>? Padding { get; set; }
+    /// <summary>Space outside the view: the background does not cover it.</summary>
+    public Bindable<Thickness>? Margin { get; set; }
     public Bindable<uint>? Background { get; set; }
     public Bindable<float>? CornerRadius { get; set; }
     public Bindable<uint>? TextColor { get; set; }
@@ -64,6 +67,9 @@ public sealed class Modifiers
     /// constant is skipped so platform default padding (buttons) is kept.
     /// </summary>
     internal bool HasPadding => Padding is { } padding && (padding.IsDynamic || !padding.Current.IsZero);
+
+    /// <summary>True when a margin must be applied: a computation, or a non-zero constant.</summary>
+    internal bool HasMargin => Margin is { } margin && (margin.IsDynamic || !margin.Now.IsZero);
 
     /// <summary>True when text is bold now or may become bold.</summary>
     internal bool MayBeBold => Bold is { } bold && (bold.IsDynamic || bold.Current);

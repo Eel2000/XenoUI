@@ -25,6 +25,10 @@ internal sealed class AndroidNavigationHost : INavigationHost
     private readonly AndroidBackend _backend;
     private readonly XenoApp _app;
     private readonly List<(XenoPage Page, View View)> _pages = new();
+    private (int Left, int Top, int Right, int Bottom) _insets;
+
+    /// <summary>The theme's status bar colour, painted behind the status bar while the action bar is visible.</summary>
+    internal int ThemeStatusBarColor { get; set; }
 
     public AndroidNavigationHost(Activity activity, FrameLayout root, AndroidBackend backend, XenoApp app)
     {
@@ -42,8 +46,14 @@ internal sealed class AndroidNavigationHost : INavigationHost
             Clickable = true,
         };
         ApplyWindowBackground(container);
+        container.SetPadding(_insets.Left, _insets.Top, _insets.Right, _insets.Bottom);
         var content = (View)page.Render(_backend);
-        page.BindBackground(argb => container.SetBackgroundColor(new Color(unchecked((int)argb))));
+        page.BindBackground(argb =>
+        {
+            container.SetBackgroundColor(new Color(unchecked((int)argb)));
+            if (_pages.Count > 0 && ReferenceEquals(_pages[^1].Page, page))
+                UpdateSystemBars(page);
+        });
         container.AddView(content, new FrameLayout.LayoutParams(Match, Match));
 
         View? previous = _pages.Count > 0 ? _pages[^1].View : null;
@@ -103,11 +113,88 @@ internal sealed class AndroidNavigationHost : INavigationHost
         _pages.Clear();
     }
 
+    /// <summary>Window insets (status bar + action bar, navigation bar, keyboard), applied to every page.</summary>
+    internal void ApplyInsets(int left, int top, int right, int bottom)
+    {
+        _insets = (left, top, right, bottom);
+        foreach (var (_, view) in _pages)
+            view.SetPadding(left, top, right, bottom);
+    }
+
     private void UpdateChrome(XenoPage page)
     {
         if (page.Title != null)
             _activity.Title = page.Title;
-        _activity.ActionBar?.SetDisplayHomeAsUpEnabled(_pages.Count > 1);
+        if (_activity.ActionBar is { } bar)
+        {
+            bar.SetDisplayHomeAsUpEnabled(_pages.Count > 1);
+            if (page.ShowsNavigationBar != bar.IsShowing)
+            {
+                if (page.ShowsNavigationBar) bar.Show();
+                else bar.Hide();
+                // The top inset changes with the bar: ask for a new dispatch.
+                _root.RequestApplyInsets();
+            }
+        }
+        UpdateSystemBars(page);
+    }
+
+    /// <summary>
+    /// Dark status / navigation bar icons on a light page, light icons on a dark page or under the
+    /// (dark) action bar. The bars themselves are transparent: the page background shows through.
+    /// </summary>
+    private void UpdateSystemBars(XenoPage page)
+    {
+        if (_activity.Window is not { } window)
+            return;
+        bool lightPage = IsLight(Theme.Current.Background);
+        bool actionBarShown = page.ShowsNavigationBar && _activity.ActionBar != null;
+        // With the action bar shown, the status bar is the theme's own colour on Android 11-14 (icons follow
+        // its luminance) and part of the dark action bar on Android 15 (light icons).
+        bool themeStrip = actionBarShown && OperatingSystem.IsAndroidVersionAtLeast(30) &&
+            !OperatingSystem.IsAndroidVersionAtLeast(35);
+        bool lightStatus = actionBarShown ? themeStrip && IsLight(unchecked((uint)ThemeStatusBarColor)) : lightPage;
+
+        if (OperatingSystem.IsAndroidVersionAtLeast(29))
+            window.NavigationBarContrastEnforced = false;
+
+        // Android 11-14 draw nothing behind a transparent status bar above the action bar: the action bar
+        // keeps the theme's colour there. Android 15 extends the action bar under the status bar by itself.
+        if (OperatingSystem.IsAndroidVersionAtLeast(30) && !OperatingSystem.IsAndroidVersionAtLeast(35))
+        {
+#pragma warning disable CA1422
+            window.SetStatusBarColor(page.ShowsNavigationBar && _activity.ActionBar != null
+                ? new Color(ThemeStatusBarColor)
+                : Color.Transparent);
+#pragma warning restore CA1422
+        }
+
+        if (OperatingSystem.IsAndroidVersionAtLeast(30))
+        {
+            var controller = window.InsetsController;
+            if (controller == null)
+                return;
+            var light = (int)WindowInsetsControllerAppearance.LightStatusBars;
+            var lightNav = (int)WindowInsetsControllerAppearance.LightNavigationBars;
+            controller.SetSystemBarsAppearance(lightStatus ? light : 0, light);
+            controller.SetSystemBarsAppearance(lightPage ? lightNav : 0, lightNav);
+        }
+        else
+        {
+#pragma warning disable CA1422 // Android 7-10 fallback; API 30+ uses WindowInsetsController.
+            var flags = (int)window.DecorView.SystemUiFlags;
+            flags = lightStatus ? flags | (int)SystemUiFlags.LightStatusBar : flags & ~(int)SystemUiFlags.LightStatusBar;
+            if (OperatingSystem.IsAndroidVersionAtLeast(26))
+                flags = lightPage ? flags | (int)SystemUiFlags.LightNavigationBar : flags & ~(int)SystemUiFlags.LightNavigationBar;
+            window.DecorView.SystemUiFlags = (SystemUiFlags)flags;
+#pragma warning restore CA1422
+        }
+    }
+
+    private static bool IsLight(uint argb)
+    {
+        float r = (argb >> 16) & 0xFF, g = (argb >> 8) & 0xFF, b = argb & 0xFF;
+        return (0.299f * r + 0.587f * g + 0.114f * b) / 255f > 0.5f;
     }
 
     private void ApplyWindowBackground(View view)

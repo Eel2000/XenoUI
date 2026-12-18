@@ -198,7 +198,9 @@ authoring environment had no .NET SDK). The core tests are ready to run:
 - Android: pages are views inside a single Activity, not yet AndroidX Fragments; `ListView` rather than
   `RecyclerView` (no AndroidX dependency for now). List insertions are not animated.
 - iOS: `UITableView` reloads the whole list on every change (no batched updates yet).
-- On Android 15+ edge-to-edge, the top of the screen is left to the action bar: to be checked on a device.
+- Edge-to-edge: checked on a Galaxy A15 (Android 15) and a Galaxy S20 (Android 13). The host requests it on
+  Android 11+, makes the system bars transparent and pads every page with the insets; see
+  [Spacing, margins and window insets](spacing-and-insets.md). Not yet checked on an iPhone.
 - ~~`Show` and `.Visible()` on the same node conflict~~: fixed, `.Visible()` on a `Show` is folded into its
   condition (plan 0.10).
 - No Roslyn generator yet: the runtime works in "interpreted" mode, without reflection.
@@ -211,3 +213,9 @@ authoring environment had no .NET SDK). The core tests are ready to run:
 3. Android navigation with Fragments, `RecyclerView` with an animated keyed diff.
 4. Bring back `Xeno.SDK` and the templates for the native runtime.
 5. Native headless previews (§ 8).
+
+## Developer guides
+
+- [Gallery sample guide](gallery-guide.md): what the gallery contains, how each page is built, patterns and pitfalls.
+- [Spacing, margins and window insets](spacing-and-insets.md): padding, margin, gap, clipping, insets and the
+  per-page navigation bar.

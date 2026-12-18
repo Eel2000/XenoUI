@@ -39,6 +39,35 @@ public static class ModifierExtensions
         return node;
     }
 
+    /// <summary>
+    /// Space outside the view, between its edges (and its background) and its neighbours or parent.
+    /// Padding is inside: the background covers it. See docs/experimental/spacing-and-insets.md.
+    /// </summary>
+    public static T Margin<T>(this T node, float all) where T : XenoComponent
+    {
+        node.Mods.Margin = Thickness.All(all);
+        return node;
+    }
+
+    public static T Margin<T>(this T node, float horizontal, float vertical) where T : XenoComponent
+    {
+        node.Mods.Margin = Thickness.Symmetric(horizontal, vertical);
+        return node;
+    }
+
+    public static T Margin<T>(this T node, float start, float top, float end, float bottom) where T : XenoComponent
+    {
+        node.Mods.Margin = new Thickness(start, top, end, bottom);
+        return node;
+    }
+
+    /// <summary>Margin computed from states: re-applied when they change.</summary>
+    public static T Margin<T>(this T node, Func<Thickness> margin) where T : XenoComponent
+    {
+        node.Mods.Margin = new Bindable<Thickness>(margin);
+        return node;
+    }
+
     /// <summary>Space between the children of a <c>Column</c>, <c>Row</c> or <c>ForEach</c>.</summary>
     public static T Gap<T>(this T node, float gap) where T : XenoComponent
     {

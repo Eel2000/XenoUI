@@ -12,7 +12,7 @@ public static partial class PlatformWidgets
     {
         XenoComponent? view = null;
         CreateToggle(on, label, ref view);
-        return view ?? Button(() => $"{label} : {(on.Value ? "oui" : "non")}", () => on.Value = !on.Value);
+        return view ?? Button(() => $"{label}: {(on.Value ? "yes" : "no")}", () => on.Value = !on.Value);
     }
 
     static partial void CreateToggle(State<bool> on, string label, ref XenoComponent? view);

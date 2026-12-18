@@ -37,27 +37,44 @@ public static class ThemeStyles
         return node;
     }
 
-    /// <summary>Applies a button variant: background, text color and corner radius from the theme.</summary>
+    /// <summary>
+    /// Applies a button variant: background, text color and corner radius from the theme. While the
+    /// button's <c>Enabled</c> modifier is false it takes the disabled look (Material 3: container at 12 %
+    /// and label at 38 % of OnSurface), the same on both platforms.
+    /// </summary>
     public static ButtonNode Variant(this ButtonNode node, ButtonVariant variant)
     {
         var mods = node.Mods;
-        mods.Background = new Bindable<uint>(() => variant switch
-        {
-            ButtonVariant.Primary => Theme.Current.Primary,
-            ButtonVariant.Tonal => Theme.Current.SurfaceVariant,
-            ButtonVariant.Danger => Theme.Current.Error,
-            _ => Theme.Current.Surface,
-        });
-        mods.TextColor = new Bindable<uint>(() => variant switch
-        {
-            ButtonVariant.Primary => Theme.Current.OnPrimary,
-            ButtonVariant.Tonal => Theme.Current.OnSurfaceVariant,
-            ButtonVariant.Danger => Theme.Current.OnError,
-            _ => Theme.Current.Primary,
-        });
+        mods.Background = new Bindable<uint>(() => !IsEnabled(mods)
+            ? variant == ButtonVariant.Plain ? Theme.Current.Surface : WithAlpha(Theme.Current.OnSurface, DisabledContainerAlpha)
+            : variant switch
+            {
+                ButtonVariant.Primary => Theme.Current.Primary,
+                ButtonVariant.Tonal => Theme.Current.SurfaceVariant,
+                ButtonVariant.Danger => Theme.Current.Error,
+                _ => Theme.Current.Surface,
+            });
+        mods.TextColor = new Bindable<uint>(() => !IsEnabled(mods)
+            ? WithAlpha(Theme.Current.OnSurface, DisabledContentAlpha)
+            : variant switch
+            {
+                ButtonVariant.Primary => Theme.Current.OnPrimary,
+                ButtonVariant.Tonal => Theme.Current.OnSurfaceVariant,
+                ButtonVariant.Danger => Theme.Current.OnError,
+                _ => Theme.Current.Primary,
+            });
         mods.CornerRadius = new Bindable<float>(() => Theme.Current.Shapes.Medium);
         return node;
     }
+
+    // Material 3 disabled opacities: 12 % container, 38 % content.
+    private const byte DisabledContainerAlpha = 0x1F;
+    private const byte DisabledContentAlpha = 0x61;
+
+    // Read inside the color computations, so Enabled set after the variant (or changing later) is followed.
+    private static bool IsEnabled(Modifiers mods) => mods.Enabled is not { } enabled || enabled.Current;
+
+    private static uint WithAlpha(uint argb, byte alpha) => (argb & 0x00FFFFFFu) | ((uint)alpha << 24);
 
     public static ButtonNode Primary(this ButtonNode node) => node.Variant(ButtonVariant.Primary);
     public static ButtonNode Tonal(this ButtonNode node) => node.Variant(ButtonVariant.Tonal);

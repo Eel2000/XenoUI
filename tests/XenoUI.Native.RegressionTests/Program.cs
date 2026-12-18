@@ -71,6 +71,9 @@ var tests = new (string Name, Action Body)[]
     ("explicit modifiers beat theme defaults", ExplicitModifiersWin),
     ("text styles come from the typography", TextStylesUseTypography),
     ("button variants follow the theme", ButtonVariantsFollowTheme),
+    ("a disabled themed button takes the disabled look live", DisabledButtonLook),
+    ("margin is separate from padding, constant or live, zero skipped", MarginModifier),
+    ("a page can hide the native navigation bar", NavigationBarFlag),
     ("the page background follows the theme", PageBackgroundFollowsTheme),
     // ADR-010 N1 / N2 / N3 (core)
     ("animation specs and transitions compose", AnimTypes),
@@ -922,6 +925,49 @@ static void ButtonVariantsFollowTheme()
     app.SetColorMode(ColorMode.Dark);
     Equal(ColorScheme.Dark.Error, danger.Background);
     Equal(ColorScheme.Dark.SurfaceVariant, tonal.Background);
+}
+
+static void DisabledButtonLook()
+{
+    var app = new TestApp();
+    var enabled = UseState(false);
+    var primary = MountFresh(Button("a", () => { }).Variant(ButtonVariant.Primary).Enabled(enabled));
+    var plain = MountFresh(Button("b", () => { }).Plain().Enabled(() => enabled.Value));
+    uint onSurface = ColorScheme.Light.OnSurface & 0x00FFFFFFu;
+    Equal(onSurface | 0x1F000000u, primary.Background);
+    Equal(onSurface | 0x61000000u, primary.TextColor);
+    Equal(ColorScheme.Light.Surface, plain.Background);
+    Equal(onSurface | 0x61000000u, plain.TextColor);
+    enabled.Value = true;
+    Equal(ColorScheme.Light.Primary, primary.Background);
+    Equal(ColorScheme.Light.OnPrimary, primary.TextColor);
+    Equal(ColorScheme.Light.Primary, plain.TextColor);
+    enabled.Value = false;
+    app.SetColorMode(ColorMode.Dark);
+    Equal((ColorScheme.Dark.OnSurface & 0x00FFFFFFu) | 0x1F000000u, primary.Background);
+}
+
+static void MarginModifier()
+{
+    var both = MountFresh(Text("x").Padding(4, 6).Margin(10, 20));
+    Equal(Thickness.Symmetric(4, 6), both.Padding);
+    Equal(Thickness.Symmetric(10, 20), both.Margin);
+
+    var none = MountFresh(Text("y").Margin(0));
+    Equal(null, none.Margin);
+
+    var size = UseState(8f);
+    var live = MountFresh(Text("z").Margin(() => Thickness.All(size.Value)));
+    Equal(Thickness.All(8), live.Margin);
+    size.Value = 24;
+    Equal(Thickness.All(24), live.Margin);
+    Equal(null, live.Padding);
+}
+
+static void NavigationBarFlag()
+{
+    Equal(true, new HomeTestPage().ShowsNavigationBar);
+    Equal(false, new HomeTestPage { ShowsNavigationBar = false }.ShowsNavigationBar);
 }
 
 static void PageBackgroundFollowsTheme()

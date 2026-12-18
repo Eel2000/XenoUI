@@ -1,3 +1,4 @@
+using NativeSample.Gallery;
 namespace NativeSample.Pages;
 
 public sealed record Fruit(int Id, string Name, int Likes);
@@ -11,12 +12,12 @@ public sealed record Fruit(int Id, string Name, int Likes);
 /// touch only the rows concerned.</item>
 /// </list>
 /// </summary>
-public sealed class ListPage : XenoPage
+public sealed class ListPage : GalleryPage
 {
     private static readonly string[] Names =
     [
-        "Mangue", "Ananas", "Banane", "Papaye", "Goyave", "Fruit de la passion",
-        "Avocat", "Orange", "Citron", "Pastèque", "Corossol", "Safou",
+        "Mango", "Pineapple", "Banana", "Papaya", "Guava", "Passion fruit",
+        "Avocado", "Orange", "Lemon", "Watermelon", "Soursop", "African plum",
     ];
 
     private readonly State<IReadOnlyList<Fruit>> _items = UseList(
@@ -25,24 +26,24 @@ public sealed class ListPage : XenoPage
     private readonly State<bool> _virtualized = UseState(true);
     private int _nextId = 201;
 
-    public ListPage() => Title = "Liste";
+    public ListPage() => Title = "List";
 
-    public override XenoComponent Body() =>
+    protected override XenoComponent Content() =>
         Column(
             Row(
-                TextField(_newName, "Nouvel élément").Weight(1),
-                Button("Ajouter", Add).Enabled(() => _newName.Value.Trim().Length > 0)
+                TextField(_newName, "New item").Weight(1),
+                Button("Add", Add).Enabled(() => _newName.Value.Trim().Length > 0)
             ).Gap(8).CrossAxis(CrossAxisAlignment.Center),
 
             Row(
-                Button("Mélanger", Shuffle),
-                Button("Inverser", () => _items.Value = _items.Value.Reverse().ToArray()),
-                Button("Vider", () => _items.Value = Array.Empty<Fruit>())
+                Button("Shuffle", Shuffle),
+                Button("Reverse", () => _items.Value = _items.Value.Reverse().ToArray()),
+                Button("Clear", () => _items.Value = Array.Empty<Fruit>())
             ).Gap(8),
 
             Row(
-                Text(() => $"{_items.Value.Count} éléments").Weight(1),
-                Button(() => _virtualized.Value ? "Mode : LazyColumn" : "Mode : ForEach",
+                Text(() => $"{_items.Value.Count} items").Weight(1),
+                Button(() => _virtualized.Value ? "Mode: LazyColumn" : "Mode: ForEach",
                     () => _virtualized.Value = !_virtualized.Value)
             ).CrossAxis(CrossAxisAlignment.Center),
 
@@ -67,8 +68,8 @@ public sealed class ListPage : XenoPage
         Row(
             Text(() => fruit.Value.Name).Weight(1),
             Text(() => fruit.Value.Likes == 0 ? "" : $"♥ {fruit.Value.Likes}"),
-            Button("♥", () => Like(fruit.Peek().Id)).AccessibilityLabel("Aimer"),
-            Button("✕", () => Remove(fruit.Peek().Id)).AccessibilityLabel("Supprimer")
+            Button("♥", () => Like(fruit.Peek().Id)).AccessibilityLabel("Like"),
+            Button("✕", () => Remove(fruit.Peek().Id)).AccessibilityLabel("Remove")
         )
         .Gap(8)
         .CrossAxis(CrossAxisAlignment.Center)

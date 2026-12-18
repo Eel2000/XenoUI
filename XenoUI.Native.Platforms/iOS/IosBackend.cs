@@ -245,8 +245,47 @@ internal sealed class IosBackend : NativeBackend
         return Finish(box, node);
     }
 
-    public override void AddToBox(object box, object child, XenoComponent childNode) =>
-        Pin((UIView)child, (UIView)box);
+    /// <summary>
+    /// A Box child fills the box, unless it has a width or a height: then it keeps that size at the
+    /// top-start corner (as a FrameLayout child on Android) and the box grows to hold it.
+    /// </summary>
+    public override void AddToBox(object box, object child, XenoComponent childNode)
+    {
+        var view = (UIView)child;
+        var container = (UIView)box;
+        var mods = childNode.ModifiersOrNull;
+        if (mods?.Width == null && mods?.Height == null)
+        {
+            Pin(view, container);
+            return;
+        }
+
+        view.TranslatesAutoresizingMaskIntoConstraints = false;
+        container.AddSubview(view);
+        var constraints = new List<NSLayoutConstraint>
+        {
+            view.TopAnchor.ConstraintEqualTo(container.TopAnchor),
+            view.LeadingAnchor.ConstraintEqualTo(container.LeadingAnchor),
+        };
+        AddEdge(constraints, container.TrailingAnchor, view.TrailingAnchor, sized: mods.Width != null);
+        AddEdge(constraints, container.BottomAnchor, view.BottomAnchor, sized: mods.Height != null);
+        NSLayoutConstraint.ActivateConstraints(constraints.ToArray());
+    }
+
+    private static void AddEdge<T>(List<NSLayoutConstraint> constraints, NSLayoutAnchor<T> outer, NSLayoutAnchor<T> inner, bool sized)
+        where T : NSObject
+    {
+        if (!sized)
+        {
+            constraints.Add(outer.ConstraintEqualTo(inner));
+            return;
+        }
+        // Required: the box holds the child. Low priority: the box hugs it when nothing else sizes it.
+        constraints.Add(outer.ConstraintGreaterThanOrEqualTo(inner));
+        var hug = outer.ConstraintEqualTo(inner);
+        hug.Priority = (float)UILayoutPriority.DefaultLow;
+        constraints.Add(hug);
+    }
 
     public override object CreateSlot(XenoComponent node)
     {
@@ -264,12 +303,13 @@ internal sealed class IosBackend : NativeBackend
                 subview.RemoveFromSuperview();
         }
 
-        if (content == null)
+        if (content == null || contentNode == null)
         {
             container.Hidden = container.Subviews.Length == 0;
             return;
         }
-        Pin((UIView)content, container);
+        // Same placement rules as a direct child of a Box: fill, unless the branch has its own size.
+        AddToBox(container, content, contentNode);
         container.Hidden = false;
     }
 
@@ -407,6 +447,32 @@ internal sealed class IosBackend : NativeBackend
             });
         }
 
+        // Margin: one more transparent container around the view and its background (Android: layout params).
+        UIView shell = outer;
+        if (mods.HasMargin)
+        {
+            shell = new UIView { TranslatesAutoresizingMaskIntoConstraints = false };
+            outer.TranslatesAutoresizingMaskIntoConstraints = false;
+            shell.AddSubview(outer);
+            var top = outer.TopAnchor.ConstraintEqualTo(shell.TopAnchor);
+            var leading = outer.LeadingAnchor.ConstraintEqualTo(shell.LeadingAnchor);
+            // A sized view keeps its size: the trailing and bottom edges may leave extra room.
+            var trailing = mods.Width != null
+                ? shell.TrailingAnchor.ConstraintGreaterThanOrEqualTo(outer.TrailingAnchor)
+                : shell.TrailingAnchor.ConstraintEqualTo(outer.TrailingAnchor);
+            var bottom = mods.Height != null
+                ? shell.BottomAnchor.ConstraintGreaterThanOrEqualTo(outer.BottomAnchor)
+                : shell.BottomAnchor.ConstraintEqualTo(outer.BottomAnchor);
+            NSLayoutConstraint.ActivateConstraints([top, leading, trailing, bottom]);
+            Binding.Apply(mods.Margin!.Value, m =>
+            {
+                top.Constant = F(m.Top);
+                leading.Constant = F(m.Start);
+                trailing.Constant = F(m.End);
+                bottom.Constant = F(m.Bottom);
+            });
+        }
+
         if (mods.Background is { } background)
             Binding.Apply(background, argb => outer.BackgroundColor = ToColor(argb));
         if (mods.CornerRadius is { } radius)
@@ -427,7 +493,7 @@ internal sealed class IosBackend : NativeBackend
             Binding.Apply(height, value => constraint.Constant = F(value));
         }
 
-        Binding.Apply(mods.Visible, visible => outer.Hidden = !visible);
+        Binding.Apply(mods.Visible, visible => shell.Hidden = !visible);
 
         // ADR-010 N3: the first write is direct, later ones animate with the node's spec (A1).
         bool mounted = false;
@@ -473,6 +539,6 @@ internal sealed class IosBackend : NativeBackend
         if (mods.AccessibilityLabel is { } label)
             view.AccessibilityLabel = label;
 
-        return outer;
+        return shell;
     }
 }

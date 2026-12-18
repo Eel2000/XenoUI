@@ -16,6 +16,8 @@ internal static class GallerySmoke
         [
             new HomePage(), new TypographyPage(), new InputsPage(),
             new LayoutPage(), new MotionPage(), new ListPage(), new CounterPage(),
+            new SpacingPage(), new BottomBarPage(), new DrawerPage(), new PageEnterPage(),
+            new EnterDemoPage { Style = 4 }, new ShowcasePage(), new StressPage(),
         ];
 
         foreach (var page in pages)
@@ -39,11 +41,14 @@ internal static class GallerySmoke
                 click();
             app.SetColorMode(ColorMode.Light);
             backend.FinishExits();
-        }
 
-        foreach (var page in pages)
+            // Each page releases everything it created, on its own: a leak names its page. Pages a button
+            // navigated to (the page-enter demo) are torn down with the app stack first.
+            app.Shutdown();
             page.Destroy();
-        Equal(baseline, Reactive.LiveEffectCount);
+            backend.FinishExits();
+            Equal(page.GetType().Name, baseline, Reactive.LiveEffectCount);
+        }
     }
 
     private static IEnumerable<Action> Clicks(FakeView view)
@@ -57,9 +62,9 @@ internal static class GallerySmoke
 
     private static int CountViews(FakeView view) => 1 + view.Children.Sum(CountViews);
 
-    private static void Equal(int expected, int actual)
+    private static void Equal(string page, int expected, int actual)
     {
         if (expected != actual)
-            throw new Exception($"Expected {expected} live effects after destroying the pages, got {actual}.");
+            throw new Exception($"{page}: expected {expected} live effects after Destroy, got {actual}.");
     }
 }

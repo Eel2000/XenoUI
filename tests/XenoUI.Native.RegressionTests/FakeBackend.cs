@@ -11,6 +11,7 @@ internal sealed class FakeView(string kind)
     public uint? TextColor { get; set; }
     public bool Visible { get; set; } = true;
     public Thickness? Padding { get; set; }
+    public Thickness? Margin { get; set; }
     public float? CornerRadius { get; set; }
     public float? FontSize { get; set; }
     public bool Bold { get; set; }
@@ -206,6 +207,8 @@ internal sealed class FakeBackend : NativeBackend
             return view;
         if (mods.HasPadding)
             Binding.Apply(mods.Padding, padding => view.Padding = padding);
+        if (mods.HasMargin)
+            Binding.Apply(mods.Margin!.Value, margin => view.Margin = margin);
         Binding.Apply(mods.CornerRadius, radius => view.CornerRadius = radius);
         Binding.Apply(mods.FontSize, size => view.FontSize = size);
         Binding.Apply(mods.Bold, bold => view.Bold = bold);

@@ -51,6 +51,41 @@ public static class Ui
             .TranslationY(() => entered.Value ? 0f : 28f)
             .Animate(Anim.Tween(380 + index * 90, Easing.Decelerate));
 
+    /// <summary>
+    /// Entrance chosen by <paramref name="style"/> (0 fade, 1 slide, 2 zoom, 3 cascade, 4 spring), played when
+    /// <paramref name="entered"/> turns true. Alpha, scale and translation run on the platform animators.
+    /// </summary>
+    public static T EnterAs<T>(this T node, State<bool> entered, int index, int style) where T : XenoComponent
+    {
+        float dy = style switch { 1 => 80f, 3 => 28f, 4 => 140f, _ => 0f };
+        float from = style == 2 ? 0.85f : 1f;
+        Anim spec = style switch
+        {
+            0 => Anim.Tween(600, Easing.Decelerate),
+            1 => Anim.Tween(450, Easing.Emphasized),
+            2 => Anim.Tween(450, Easing.Emphasized),
+            3 => Anim.Tween(380 + index * 90, Easing.Decelerate),
+            _ => Anim.Spring(Math.Max(0.4f, 0.62f - index * 0.04f), Stiffness.Low),
+        };
+        return node.Alpha(() => entered.Value ? 1f : 0f)
+            .TranslationY(() => entered.Value ? 0f : dy)
+            .Scale(() => entered.Value ? 1f : from)
+            .Animate(spec);
+    }
+
+    /// <summary>
+    /// The only chrome left on a gallery page: a back arrow in the top-start corner, with no title and no
+    /// background. The page below it owns the rest of the screen.
+    /// </summary>
+    public static StackNode BackBar(Action back) =>
+        Row(
+            Text("←", 26)
+                .TextColor(() => Theme.Current.OnSurface)
+                .Padding(16, 10)
+                .OnClick(back)
+                .AccessibilityLabel("Back"))
+            .CrossAxis(CrossAxisAlignment.Center);
+
     /// <summary>A page: scrolling column of cards on the themed background.</summary>
     public static ScrollNode Page(params ReadOnlySpan<XenoComponent> cards) =>
         Scroll(

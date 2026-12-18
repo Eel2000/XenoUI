@@ -76,7 +76,13 @@ internal sealed class XenoPageViewController : UIViewController
         ]);
     }
 
-    public override void ViewDidDisappear(bool animated)
+    public override void ViewWillAppear(bool animated)
+    {
+        base.ViewWillAppear(animated);
+        NavigationController?.SetNavigationBarHidden(!_page.ShowsNavigationBar, animated);
+    }
+
+        public override void ViewDidDisappear(bool animated)
     {
         base.ViewDidDisappear(animated);
         if (IsMovingFromParentViewController)

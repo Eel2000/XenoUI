@@ -49,6 +49,13 @@ internal sealed class AndroidBackend : NativeBackend
             // Keep the label as written (the platform theme upper-cases it).
             TransformationMethod = null,
         };
+        // An explicit padding sizes the button, as on iOS (ContentEdgeInsets): drop the platform's 88dp
+        // minimum width, which otherwise squeezes a row of chips. The 48dp minimum height stays (touch target).
+        if (node.ModifiersOrNull is { HasPadding: true })
+        {
+            button.SetMinWidth(0);
+            button.SetMinimumWidth(0);
+        }
         ApplyTextStyle(button, node);
         Binding.Apply(node.Label, label => button.Text = label);
         if (node.OnClick is { } onClick)
@@ -134,8 +141,19 @@ internal sealed class AndroidBackend : NativeBackend
             stack.ShowDividers = ShowDividers.Middle;
         }
 
+        DrawOutside(stack);
         ApplyCommon(stack, node);
         return stack;
+    }
+
+    /// <summary>
+    /// Lets children draw past this container, as UIKit does (no clipsToBounds): a scaled, rotated or
+    /// translated child is not cut at the padding or the bounds. A corner radius still clips (ClipToOutline).
+    /// </summary>
+    private static void DrawOutside(ViewGroup group)
+    {
+        group.SetClipChildren(false);
+        group.SetClipToPadding(false);
     }
 
     // Views playing their exit stay in the parent but do not count in indices (ADR-010 A5).
@@ -206,6 +224,7 @@ internal sealed class AndroidBackend : NativeBackend
     public override object CreateBox(XenoComponent node)
     {
         var box = new FrameLayout(_context);
+        DrawOutside(box);
         ApplyCommon(box, node);
         return box;
     }
@@ -220,6 +239,7 @@ internal sealed class AndroidBackend : NativeBackend
     {
         var slot = new FrameLayout(_context) { Visibility = ViewStates.Gone };
         slot.Tag = SlotTag;
+        DrawOutside(slot);
         ApplyCommon(slot, node);
         return slot;
     }
@@ -240,7 +260,16 @@ internal sealed class AndroidBackend : NativeBackend
                 frame.Visibility = ViewStates.Gone;
             return;
         }
-        frame.AddView((View)content, new FrameLayout.LayoutParams(Match, contentNode.FillsMainAxis ? Match : Wrap));
+        // The branch keeps its own size, margin and corner placement, as a direct child of a Box would.
+        var mods = contentNode.ModifiersOrNull;
+        var layout = new FrameLayout.LayoutParams(
+            mods?.Width is { } w ? Px(w.Now) : Match,
+            mods?.Height is { } h ? Px(h.Now) : contentNode.FillsMainAxis ? Match : Wrap)
+        {
+            Gravity = GravityFlags.Top | GravityFlags.Start,
+        };
+        SetMargins(layout, mods);
+        frame.AddView((View)content, layout);
         frame.Visibility = ViewStates.Visible;
     }
 
@@ -297,7 +326,7 @@ internal sealed class AndroidBackend : NativeBackend
                 else width = 0;
             }
 
-            return new LinearLayout.LayoutParams(width, height, weight)
+            var linear = new LinearLayout.LayoutParams(width, height, weight)
             {
                 Gravity = stack.Cross switch
                 {
@@ -306,11 +335,31 @@ internal sealed class AndroidBackend : NativeBackend
                     _ => vertical ? GravityFlags.Start : GravityFlags.Top,
                 },
             };
+            SetMargins(linear, mods);
+            return linear;
         }
 
-        return new FrameLayout.LayoutParams(
+        var frame = new FrameLayout.LayoutParams(
             mods?.Width is { } fw ? Px(fw.Now) : Match,
-            mods?.Height is { } fh ? Px(fh.Now) : Match);
+            mods?.Height is { } fh ? Px(fh.Now) : Match)
+        {
+            // A sized child sits at the top-start corner of its Box, as on iOS.
+            Gravity = GravityFlags.Top | GravityFlags.Start,
+        };
+        SetMargins(frame, mods);
+        return frame;
+    }
+
+    /// <summary>Margin = the parent's layout params (outside the view and its background).</summary>
+    private void SetMargins(ViewGroup.MarginLayoutParams layout, Modifiers? mods)
+    {
+        if (mods is not { HasMargin: true })
+            return;
+        var m = mods.Margin!.Value.Now;
+        layout.MarginStart = Px(m.Start);
+        layout.TopMargin = Px(m.Top);
+        layout.MarginEnd = Px(m.End);
+        layout.BottomMargin = Px(m.Bottom);
     }
 
     private void ApplyTextStyle(TextView view, XenoComponent node)
@@ -368,6 +417,18 @@ internal sealed class AndroidBackend : NativeBackend
             Binding.Apply(width, value => ResizeLayoutParams(view, Px(value), horizontal: true));
         if (mods.Height is { IsDynamic: true } height)
             Binding.Apply(height, value => ResizeLayoutParams(view, Px(value), horizontal: false));
+        // A constant margin is set once in CreateLayoutParams; a computed one updates the params in place.
+        if (mods.Margin is { IsDynamic: true } margin)
+            Binding.Apply(margin, value =>
+            {
+                if (view.LayoutParameters is not ViewGroup.MarginLayoutParams layout)
+                    return;
+                layout.MarginStart = Px(value.Start);
+                layout.TopMargin = Px(value.Top);
+                layout.MarginEnd = Px(value.End);
+                layout.BottomMargin = Px(value.Bottom);
+                view.LayoutParameters = layout;
+            });
 
         if (mods.Background.HasValue || mods.CornerRadius.HasValue)
             ApplyBackground(view, ripple: node is ButtonNode || mods.OnClick != null, mods);

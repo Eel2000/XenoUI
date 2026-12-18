@@ -9,7 +9,12 @@ public sealed class HomePage : XenoPage
     private readonly State<bool> _entered = UseState(false);
     private readonly State<ColorMode> _mode = UseState(ColorMode.System);
 
-    public HomePage() => Title = "XenoUI";
+    public HomePage()
+    {
+        Title = "XenoUI";
+        // The home page draws its own hero: no native navigation bar.
+        ShowsNavigationBar = false;
+    }
 
     public override void OnActivated() => _entered.Value = true;
 
@@ -17,8 +22,8 @@ public sealed class HomePage : XenoPage
         Page(
             Column(
                 Text("XenoUI", 40).Bold().TextColor(() => Theme.Current.OnPrimary),
-                Text("Galerie du runtime natif").Style(TextStyle.Title).TextColor(() => Theme.Current.OnPrimary),
-                Text("Du C# déclaratif, de vraies vues Android et UIKit. Pas de rendu Skia.")
+                Text("Native runtime gallery").Style(TextStyle.Title).TextColor(() => Theme.Current.OnPrimary),
+                Text("Declarative C#, real Android and UIKit views. No Skia rendering.")
                     .TextColor(() => Theme.Current.OnPrimary))
                 .Gap(6)
                 .Padding(22)
@@ -28,21 +33,39 @@ public sealed class HomePage : XenoPage
                 .Enter(_entered, 0),
 
             Card(
-                CardTitle("Apparence"),
+                CardTitle("Appearance"),
                 Row(
-                    Chip("Système", () => _mode.Value == ColorMode.System, () => SetMode(ColorMode.System)),
-                    Chip("Clair", () => _mode.Value == ColorMode.Light, () => SetMode(ColorMode.Light)),
-                    Chip("Sombre", () => _mode.Value == ColorMode.Dark, () => SetMode(ColorMode.Dark))
+                    Chip("System", () => _mode.Value == ColorMode.System, () => SetMode(ColorMode.System)),
+                    Chip("Light", () => _mode.Value == ColorMode.Light, () => SetMode(ColorMode.Light)),
+                    Chip("Dark", () => _mode.Value == ColorMode.Dark, () => SetMode(ColorMode.Dark))
                 ).Gap(8),
-                Caption("Bascule en direct : aucune page n'est reconstruite."))
+                Caption("Switches live: no page is rebuilt."))
                 .Enter(_entered, 1),
 
-            NavCard("Aa", "Texte et boutons", "Styles typographiques, variantes, états", 2, App.Navigate<TypographyPage>),
-            NavCard("⌨", "Saisie", "Champs, validation, interrupteur natif", 3, App.Navigate<InputsPage>),
-            NavCard("▦", "Mise en page", "Row, Column, Box, poids, modifieurs réactifs", 4, App.Navigate<LayoutPage>),
-            NavCard("✦", "Mouvement", "Propriétés animées, transitions, cartes extensibles", 5, App.Navigate<MotionPage>),
-            NavCard("☰", "Listes", "LazyColumn recyclée et ForEach animé, 200 lignes", 6, App.Navigate<ListPage>),
-            NavCard("±", "Réactivité", "Un état, un effet : le compteur", 7, App.Navigate<CounterPage>));
+            SectionTitle("Components"),
+            NavCard("Aa", "Text and buttons", "Type styles, variants, states", 2, App.Navigate<TypographyPage>),
+            NavCard("⌨", "Input", "Fields, validation, native switch", 3, App.Navigate<InputsPage>),
+            NavCard("▦", "Layout", "Row, Column, Box, weights, reactive modifiers", 4, App.Navigate<LayoutPage>),
+            NavCard("▣", "Spacing", "Padding, margin, gap and system insets", 5, App.Navigate<SpacingPage>),
+            NavCard("✦", "Motion", "Animated properties, transitions, expandable cards", 6, App.Navigate<MotionPage>),
+            NavCard("☰", "Lists", "Recycled LazyColumn and animated ForEach, 200 rows", 7, App.Navigate<ListPage>),
+            NavCard("±", "Reactivity", "One state, one effect: the counter", 8, App.Navigate<CounterPage>),
+
+            SectionTitle("Navigation"),
+            NavCard("▤", "Bottom bar", "Four tabs, a badge, a spring indicator", 9, App.Navigate<BottomBarPage>),
+            NavCard("◧", "Drawer", "Side menu: scrim, sliding panel, entries", 10, App.Navigate<DrawerPage>),
+
+            SectionTitle("Page animation"),
+            NavCard("▷", "Content entrance", "Fade, slide, zoom, cascade or spring on arrival", 11, App.Navigate<PageEnterPage>),
+
+            SectionTitle("Showcase"),
+            NavCard("✈", "Booking", "Form, seat map, pricing, payment, 3 steps", 12, App.Navigate<ShowcasePage>),
+            NavCard("⚠", "Robustness", "Hostile text, deep nesting, 240 cells, mutations", 13, App.Navigate<StressPage>));
+
+    private static TextNode SectionTitle(string title) =>
+        Text(title).Style(TextStyle.Label).Bold()
+            .TextColor(() => Theme.Current.Primary)
+            .Margin(6, 8, 0, 0);
 
     private void SetMode(ColorMode mode)
     {

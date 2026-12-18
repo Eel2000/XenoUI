@@ -15,6 +15,12 @@ public abstract class XenoPage
     /// <summary>Title shown by the native navigation bar (action bar / navigation item).</summary>
     public string? Title { get; set; }
 
+    /// <summary>
+    /// False hides the native navigation bar (action bar / <c>UINavigationBar</c>) while this page is on top.
+    /// The page then starts right below the status bar; its background still runs edge to edge.
+    /// </summary>
+    public bool ShowsNavigationBar { get; set; } = true;
+
     /// <summary>Describes the page. Runs once, when the page is first shown.</summary>
     public abstract XenoComponent Body();
 
