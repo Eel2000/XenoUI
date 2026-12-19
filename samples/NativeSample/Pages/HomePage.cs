@@ -51,6 +51,10 @@ public sealed class HomePage : XenoPage
             NavCard("☰", "Lists", "Recycled LazyColumn and animated ForEach, 200 rows", 7, App.Navigate<ListPage>),
             NavCard("±", "Reactivity", "One state, one effect: the counter", 8, App.Navigate<CounterPage>),
 
+            SectionTitle("Data"),
+            NavCard("⇅", "Network", "HttpClient, JSON, loading and error states", 14, App.Navigate<NetworkPage>),
+            NavCard("▥", "Database", "SQLite: notes that survive restarts", 15, App.Navigate<DatabasePage>),
+
             SectionTitle("Navigation"),
             NavCard("▤", "Bottom bar", "Four tabs, a badge, a spring indicator", 9, App.Navigate<BottomBarPage>),
             NavCard("◧", "Drawer", "Side menu: scrim, sliding panel, entries", 10, App.Navigate<DrawerPage>),
